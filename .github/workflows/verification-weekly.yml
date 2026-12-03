@@ -44,9 +44,8 @@ jobs:
           workflow_file=$(basename "${WORKFLOW_REF%@*}")
           previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_file/runs?event=schedule&status=completed&per_page=1" \
             --jq '.workflow_runs[0].head_sha // ""')
-          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          printf 'Previous scheduled run: %s\nCurrent main: %s\n' "${previous:-<none>}" "$current"
-          if [[ "$previous" == "$current" ]]; then echo 'run=false'; else echo 'run=true'; fi >> "$GITHUB_OUTPUT"
+          printf 'Previous scheduled run: %s\nCurrent main: %s\n' "${previous:-<none>}" "$GITHUB_SHA"
+          if [[ "$previous" == "$GITHUB_SHA" ]]; then echo 'run=false'; else echo 'run=true'; fi >> "$GITHUB_OUTPUT"
 
   required:
     name: Required CI
