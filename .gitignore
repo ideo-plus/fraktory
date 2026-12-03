@@ -1,0 +1,5 @@
+/target/
+.mcp.json
+.codex/
+.claude/
+.idea/
