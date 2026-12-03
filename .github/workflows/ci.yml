@@ -198,7 +198,7 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         with:
           path: verification/lean/.lake/packages
-          key: lean-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean/lake-manifest.json') }}
+          key: lean-deps-no-ci-env-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean/lake-manifest.json') }}
       - uses: actions/cache@v5
         if: steps.changes.outputs.changed == 'true'
         with:
