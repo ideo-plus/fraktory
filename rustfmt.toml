@@ -1,0 +1,17 @@
+# 安定版の rustfmt で利用できる整形設定。
+edition = "2021"
+
+# --- 基本 ---
+max_width = 120
+tab_spaces = 2
+newline_style = "Unix"
+use_small_heuristics = "Max"
+
+# --- インポート整形 ---
+reorder_imports = true
+reorder_modules = true
+
+# --- 関数・式整形 ---
+fn_params_layout = "Tall"
+match_block_trailing_comma = true
+match_arm_leading_pipes = "Always"
