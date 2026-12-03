@@ -1,0 +1,63 @@
+name: Lean Verification
+
+# Charon、Aeneas、Lean の検査は Fraktory CI Gate に含めない。必須の検査を遅くしないためである。
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "verification/**"
+      - "scripts/verify-lean.sh"
+      - "mise.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/lean-verification.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Charon, Aeneas and Lean
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+          install: false
+      - name: Resolve cache keys
+        id: keys
+        shell: bash
+        run: |
+          aeneas_version=$(sed -n 's/.*"github:AeneasVerif\/aeneas" = { version = "\([^"]*\)".*/\1/p' mise.toml)
+          if [[ -z "$aeneas_version" ]]; then
+            echo '::error::The Aeneas version is not pinned in mise.toml.'
+            exit 1
+          fi
+          printf 'aeneas=%s\n' "$aeneas_version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: ~/.local/share/mise/installs
+          key: lean-verification-mise-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.rustup/toolchains/nightly-*
+            ~/.rustup/update-hashes/nightly-*
+          key: lean-verification-rustup-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.aeneas }}
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/mathlib
+          key: lean-verification-mathlib-${{ hashFiles('verification/lean/lake-manifest.json') }}
+      - name: Verify the Lean proofs
+        run: mise run verify-lean

@@ -10,3 +10,9 @@ run = "cargo test -p fraktory-core --test quint_connect --locked -- --nocapture"
 [tasks.check-model]
 description = "Quint の導入確認用モデルを型検査する"
 run = "quint typecheck crates/fraktory-core/tests/models/quint_connect_smoke.qnt"
+
+[tasks.verify-lean]
+description = "Rust を Charon と Aeneas で Lean に変換し、Lean の証明を検査する"
+# 必須の検査の mise install に含めないよう、タスクだけが使う道具としてここで固定する。
+tools = { "github:AeneasVerif/aeneas" = { version = "nightly-2026.12.03-bdd300b", asset_pattern = "aeneas-*.tar.gz" }, "github:leanprover/lean4" = "4.36.0" }
+run = "scripts/verify-lean.sh"
