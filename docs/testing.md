@@ -33,10 +33,10 @@ Aislop が依存する `tar` は、既知の脆弱性を修正した版に固定
 
 ## 導入確認用のモデルとテスト
 
-- `crates/fraktory-core/tests/models/quint_connect_smoke.qnt` は、値の加算とリセットを定義するモデルです。
-- `crates/fraktory-core/tests/quint_connect.rs` は、モデルの操作を再生し、カウンターの値を照合します。
+- `crates/fraktory-domain/tests/models/quint_connect_smoke.qnt` は、値の加算とリセットを定義するモデルです。
+- `crates/fraktory-domain/tests/quint_connect.rs` は、モデルの操作を再生し、カウンターの値を照合します。
 
-このカウンターは接続の導入確認用です。`fraktory-core` の機能を実装したら、その機能のモデルと、実装を操作する `Driver` を追加します。`State` には照合する状態を定義します。
+このカウンターは接続の導入確認用です。`fraktory-domain` の機能を実装したら、その機能のモデルと、実装を操作する `Driver` を追加します。`State` には照合する状態を定義します。
 
 導入確認用テストは乱数の種を `42` に固定し、8本の操作列を最大16ステップずつ生成します。別の乱数の種で実行するには、テストの `#[quint_run]` に指定した `seed` を変更します。
 

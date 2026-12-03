@@ -1,6 +1,6 @@
 //! Aeneas による Lean での形式検証の導入確認用 crate。
 //!
-//! ここにある型は、`fraktory-core` に検証できる型ができるまでのダミーの検証対象である。
+//! ここにある型は、`fraktory-domain` に検証できる型ができるまでのダミーの検証対象である。
 //! Charon、Aeneas、Lean の流れが通ることだけを確かめる。証明は `verification/lean` にある。
 //! 本体の型ができたら、検証対象をそちらへ移し、この crate は消す。
 #![deny(missing_docs)]

@@ -4,7 +4,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 
 ## 検証対象はダミーです
 
-`crates/fraktory-verification-smoke` の上限つきカウンター `BoundedCounter` は、`fraktory-core` に検証できる型ができるまでのダミーの検証対象です。製品のコードではありません。`fraktory-core` の公開 API を変えずに変換と証明の流れを確かめるため、別の crate（`publish = false`）に置いています。本体の型ができたら検証対象をそちらへ移し、この crate は削除します。
+`crates/fraktory-verification-smoke` の上限つきカウンター `BoundedCounter` は、`fraktory-domain` に検証できる型ができるまでのダミーの検証対象です。製品のコードではありません。`fraktory-domain` の公開 API を変えずに変換と証明の流れを確かめるため、別の crate（`publish = false`）に置いています。本体の型ができたら検証対象をそちらへ移し、この crate は削除します。
 
 検証対象をテストのコードに置く案は採りませんでした。固定している Charon 0.1.332 にはテストのコードだけを変換するオプション（`--test`）がありません。`charon cargo -- --lib --tests` で試したところ、結合テストが使う `quint_connect` や `serde` まで変換対象に入り、LLBC が約33万行になりました。
 
