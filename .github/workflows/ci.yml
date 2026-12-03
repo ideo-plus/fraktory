@@ -205,7 +205,6 @@ jobs:
             exit 0
           fi
           mise run verify-lean check-generated
-          (cd verification/lean && mise x github:leanprover/lean4@4.36.0 -- lake build aeneas:optRelease -v 2>&1 | grep -E 'optRelease|curl|tar |error' ) || true
           mise run lean-build
           df -h /
           du -sh verification/lean/.lake/packages verification/lean/.lake/build ~/.cache/mathlib

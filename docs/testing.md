@@ -20,7 +20,7 @@ mise exec -- cargo test --workspace --locked
 
 ## GitHub Actions で実行する検査
 
-GitHub Actions は Rust の整形、Clippy による静的解析、Quint の型検査、ワークスペース全体のテストを実行します。Aislop のコード検査も実行し、`main` への変更提案では `Fraktory CI Gate` に結果をまとめます。
+GitHub Actions は Rust の整形、Clippy による静的解析、Quint の型検査と不変条件の検査、ワークスペース全体のテストを実行します。Aislop のコード検査も実行し、`main` への変更提案では `Fraktory CI Gate` に結果をまとめます。
 
 Aislop の検査を手元で実行するには、`mise install` のあとに次を実行します。
 
@@ -45,6 +45,24 @@ QUINT_VERBOSE=1 mise run test-model
 ```
 
 `QUINT_VERBOSE=1` を指定すると、再生した操作と非決定的に選んだ値を表示します。
+
+週1回の検査では、種をランダムにして200本の操作列を照合します。手元で実行するには次を使います。失敗したときは、ログに出た種を `QUINT_SEED` に指定すると再現できます。
+
+```sh
+mise run test-model-random
+QUINT_SEED=0x2da5ed42 mise run test-model-random
+```
+
+## 不変条件の検査
+
+導入確認用のモデルには、値が負にならないという不変条件 `countIsNonNegative` があります。`quint verify` は Apalache を使って、指定した手数までのすべての実行でこの条件が成り立つことを確かめます。Apalache は初回に Quint が取得します。実行には Java が必要です。
+
+```sh
+mise run verify-model
+QUINT_VERIFY_MAX_STEPS=20 mise run verify-model
+```
+
+必須の CI では `--max-steps 5` で、週1回の検査では `--max-steps 20` で実行します。
 
 詳細は [Quint Connect の公式ドキュメント](https://docs.rs/quint-connect/0.1.2/quint_connect/)を参照してください。
 

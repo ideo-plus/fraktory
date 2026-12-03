@@ -80,7 +80,39 @@ mise の GitHub バックエンドは、Linux では同じリリースにある 
 
 ## CI
 
-`.github/workflows/lean-verification.yml` で、変換と証明の検査を必須の検査とは別に実行します。`Fraktory CI Gate` には含めません。Rust のコード、`verification/`、この仕組みの設定を変えた変更提案と、`main` への push で動きます。
+Actions の利用時間（非公開組織の Free プランでは月2000分）に収まるように、検査を2つに分けています。
+
+### 変更提案ごとの検査（`ci.yml` の `Lean proofs`）
+
+`main` への変更提案、マージキュー、`main` への push で毎回動き、`Fraktory CI Gate` の必須の検査に含まれます。ジョブの最初に、比較元（変更提案の base など）からの差分に次のファイルが含まれるかを調べます。含まれなければ、何もせずに成功します。
+
+- `crates/fraktory-verification-smoke/`（検証対象の crate）
+- `verification/lean/`（証明、`lean-toolchain`、`lakefile.toml`、`lake-manifest.json`）
+- `mise.toml`（Charon、Aeneas、Lean の版）
+- `scripts/verify-lean.sh`、`.github/workflows/ci.yml`、`.github/workflows/main-pr-ci.yml`
+
+変更の判定はトリガーの `paths` ではなくジョブの中で行います。トリガーで絞ると、スキップされたジョブが必須の検査を満たしたことになるためです。
+
+含まれていれば、生成し直したファイルがコミット済みのものと一致するかを確かめてから、証明を検査します。時間を縮めるために次をキャッシュします。
+
+| キャッシュ | キー | 内容 |
+| --- | --- | --- |
+| `verification/lean/.lake/packages` | `lake-manifest.json` | mathlib と Aeneas の Lean ライブラリのビルド結果。依存の版が変わるまで使い回す |
+| `verification/lean/.lake/build` | `lake-manifest.json` とコミット（前方一致で直前のものを復元） | 証明のビルド結果。変わったモジュールとそれに依存するモジュールだけを Lake が再ビルドする |
+| mise が入れた Aeneas と Lean | `mise.toml` | 道具 |
+| Charon が使う Rust の nightly | `mise.toml` | 道具 |
+
+`.lake` は展開後に約8GBになり、標準のランナーの空き（約14GB）では足りません。ジョブの初めに、使わない Android SDK と .NET を消して空きを作ります。
+
+### 週1回の検査（`verification-weekly.yml`）
+
+毎週日曜の 17:41（UTC）に動きます。前回の schedule の実行から `main` が進んでいなければ何もしません。手動（workflow_dispatch）でも実行でき、そのときは必須の CI もあわせて動かし、`quint verify` の深さ（`--max-steps`）を入力で指定できます。
+
+- `quint verify` を深く（既定では `--max-steps 20`）実行する。
+- 種をランダムにしたモデルベーステスト（200本の操作列）を実行し、使った種をログに出す。種は `QUINT_SEED` で固定して再現できる。
+- キャッシュを使わずに、Lean のファイルを生成し直して比べ、Aeneas の Lean ライブラリもソースからビルドして証明を検査する。
+
+schedule の実行が失敗したときは、issue を立てます。この job だけに `issues: write` の権限を与えています。
 
 ## 適用範囲の制約
 
