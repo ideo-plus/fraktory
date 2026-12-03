@@ -25,8 +25,8 @@ check_lean_version() {
   fi
 }
 
-check_aeneas_lean_version() {
-  local expected aeneas_root aeneas_lean
+check_aeneas_pins() {
+  local expected aeneas_root aeneas_lean aeneas_commit lake_rev
   expected=$(<"$lean_dir/lean-toolchain")
   aeneas_root=$(dirname "$(readlink -f "$(command -v aeneas)")")
   aeneas_lean=$(<"$aeneas_root/backends/lean/lean-toolchain")
@@ -34,10 +34,17 @@ check_aeneas_lean_version() {
     printf 'Lean の版が違います: verification/lean/lean-toolchain=%s Aeneas=%s\n' "$expected" "$aeneas_lean" >&2
     exit 1
   fi
+  aeneas_commit=$(aeneas -version | sed -n 's/^aeneas nightly-[0-9.]*-\([0-9a-f]*\)$/\1/p')
+  lake_rev=$(sed -n 's/^rev = "\([0-9a-f]*\)"$/\1/p' "$lean_dir/lakefile.toml")
+  if [[ -z "$aeneas_commit" || "$lake_rev" != "$aeneas_commit"* ]]; then
+    printf 'Aeneas のコミットが違います: mise.toml=%s verification/lean/lakefile.toml=%s\n' \
+      "${aeneas_commit:-<不明>}" "${lake_rev:-<不明>}" >&2
+    exit 1
+  fi
 }
 
 generate() {
-  check_aeneas_lean_version
+  check_aeneas_pins
   local rust_toolchain
   rust_toolchain=$(charon toolchain-version)
   rustup toolchain install "$rust_toolchain" --profile minimal \

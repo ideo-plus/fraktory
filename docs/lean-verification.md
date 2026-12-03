@@ -43,7 +43,7 @@ mise run verify-lean
 
 スクリプトは次の順に進み、どこかで失敗すれば0以外で終わります。
 
-1. 実行環境の Lean、`verification/lean/lean-toolchain`、Aeneas が想定する Lean の版が一致することを確かめます。
+1. 実行環境の Lean、`verification/lean/lean-toolchain`、Aeneas が想定する Lean の版が一致することと、`mise.toml` の Aeneas と `lakefile.toml` の Aeneas が同じコミットであることを確かめます。
 2. Charon で crate を LLBC に変換します。生成物は `target/charon` に置き、普段の `target` とは分けます。
 3. Aeneas で LLBC を Lean に変換します。`-abort-on-error` を付けているので、変換できない箇所があれば止まります。
 4. `lake build --try-cache --wfail` で証明を検査します。証明が通らない場合や、`sorry` が残っている場合は失敗します。
@@ -76,7 +76,7 @@ mise run verify-lean
 
 mise の GitHub バックエンドは、Linux では同じリリースにある `lean-build-aeneas-*.tar.gz` を誤って選びます。そのため `asset_pattern = "aeneas-*.tar.gz"` を指定しています。
 
-版を上げるときは、`mise.toml` の Aeneas の版と `verification/lean/lakefile.toml` の `rev` を、同じリリースのタグとコミットに揃えます。そのあと `verification/lean` で `lake update` を実行し、Aeneas の `backends/lean/lean-toolchain` に合わせて `lean-toolchain` と `mise.toml` の Lean の版を更新します。
+版を上げるときは、`mise.toml` の Aeneas の版と `verification/lean/lakefile.toml` の `rev` を、同じリリースのタグとコミットに揃えます。そのあと `verification/lean` で `lake update` を実行し、Aeneas の `backends/lean/lean-toolchain` に合わせて `lean-toolchain` と `mise.toml` の Lean の版を更新します。これらが揃っていなければ、`scripts/verify-lean.sh` が理由を出して止まります。
 
 ## CI
 
