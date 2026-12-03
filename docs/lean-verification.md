@@ -39,7 +39,7 @@ mise run verify-lean
 - Aeneas のリリース（Charon を同梱）と Lean 4.36.0 です。`mise.toml` の `verify-lean` タスクと `lean-build` タスクで固定しています。タスクだけが使う道具として指定しているため、`mise install` や必須の CI では取得しません。
 - Charon が使う Rust の nightly ツールチェーン（`nightly-2026-11-25` と `rustc-dev` などのコンポーネント）です。版は `charon toolchain-version` から決まり、スクリプトが `rustup` で入れます。
 - mathlib のビルド済みファイルです。`lake exe cache get` で `~/.cache/mathlib` に取得します（約460MB）。`verification/lean/.lake` は展開後に約8GBになります。
-- Aeneas の Lean ライブラリのビルド済みファイルです。Aeneas のリリースに含まれるものを `lake build --try-cache` で取得します。`--try-cache` を付けないと、GitHub Actions では取得せずにソースからビルドし、約5分かかりました。
+- Aeneas の Lean ライブラリのビルド済みファイルです。Aeneas のリリースに含まれるものを `lake build --try-cache` で取得します。
 
 スクリプトは次の順に進み、どこかで失敗すれば0以外で終わります。
 
@@ -97,12 +97,14 @@ Actions の利用時間（非公開組織の Free プランでは月2000分）�
 
 | キャッシュ | キー | 内容 |
 | --- | --- | --- |
-| `verification/lean/.lake/packages` | `lake-manifest.json` | mathlib と Aeneas の Lean ライブラリのビルド結果。依存の版が変わるまで使い回す |
+| `verification/lean/.lake/packages`（mathlib 自身のビルド済みファイルを除く） | `lake-manifest.json` | 依存のソースと、Aeneas などの Lean ライブラリのビルド結果。依存の版が変わるまで使い回す |
+| `~/.cache/mathlib` | `lake-manifest.json` | mathlib のビルド済みファイルのアーカイブ。`lake exe cache get` で展開する。展開後の約6GBを保存するより、復元が速い |
 | `verification/lean/.lake/build` | `lake-manifest.json` とコミット（前方一致で直前のものを復元） | 証明のビルド結果。変わったモジュールとそれに依存するモジュールだけを Lake が再ビルドする |
-| mise が入れた Aeneas と Lean | `mise.toml` | 道具 |
-| Charon が使う Rust の nightly | `mise.toml` | 道具 |
+| Charon が使う Rust の nightly | `mise.toml` | 道具。Aeneas と Lean は mise が毎回取得する（キャッシュから復元しても速くならなかった） |
 
-`.lake` は展開後に約8GBになり、標準のランナーの空き（約14GB）では足りません。ジョブの初めに、使わない Android SDK と .NET を消して空きを作ります。
+`.lake` は展開後に約8GBになり、標準のランナーの空き（約14GB）では足りません。使わない Android SDK と .NET を消して空きを作ります。消すのに約1分かかるので、場所をとらない生成と差分検査を先に済ませ、その間に進めます。
+
+`actions/cache` の `!` で始まる除外パターンでは mathlib の展開済みのファイルを除けなかったため、依存のキャッシュは `actions/cache/restore` と `actions/cache/save` に分け、保存の直前に展開済みのファイルを消しています。
 
 ### 週1回の検査（`verification-weekly.yml`）
 
@@ -122,6 +124,8 @@ schedule の実行が失敗したときは、issue を立てます。この job 
 - `&dyn Fn` の呼び出しは変換できず、その関数は中身のない宣言（axiom）になります。
 - `Option` に対する `?` は変換できますが、標準ライブラリの `Try` の実装が axiom として残ります。その関数について証明するには、Lean 側で `Try` のモデルを用意する必要があります。
 - `#[derive(Debug)]` は変換できます（`fmt` の呼び出しは Aeneas のモデルを使います）。
+
+GitHub Actions のランナーでは、Aeneas のリリースに含まれる Lean ライブラリのビルド済みファイルを取得して展開しても、Lake がソースからビルドし直します（約6分）。手元の macOS と、x86_64 の Linux の Docker コンテナでは、ビルドし直さずに使えました。原因はまだ分かっていません。CI では依存のキャッシュが効いている間はビルドし直さないので、影響は `lake-manifest.json` を変えた直後と週1回の検査に限られます。
 
 Aeneas の README は、次を現時点の制約として挙げています。
 
