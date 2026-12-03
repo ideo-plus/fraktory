@@ -154,13 +154,13 @@ jobs:
           fi
           printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
       # mathlib と Aeneas を展開した .lake は約8GBになり、標準のランナーの空き（約14GB）では足りない。
-      # 使わない SDK のうち大きいものだけを消して空ける。
-      - name: Free disk space
+      # 使わない SDK のうち大きいものを消して空ける。約1分かかるので、小さいキャッシュの復元と並行して進める。
+      - name: Start freeing disk space
         if: steps.changes.outputs.changed == 'true'
         run: |
           df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
-          df -h /
+          marker="$RUNNER_TEMP/disk-freed"
+          nohup bash -c "sudo rm -rf /usr/local/lib/android /usr/share/dotnet; touch '$marker'" >/dev/null 2>&1 &
       - uses: jdx/mise-action@v5
         if: steps.changes.outputs.changed == 'true'
         with:
@@ -171,22 +171,30 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         with:
           path: |
-            ~/.local/share/mise/installs/github-aeneas-verif-aeneas
-            ~/.local/share/mise/installs/github-leanprover-lean4
-          key: lean-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}
+            ~/.rustup/toolchains/nightly-*
+            ~/.rustup/update-hashes/nightly-*
+          key: charon-rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}
+      - name: Wait for the free disk space
+        if: steps.changes.outputs.changed == 'true'
+        timeout-minutes: 5
+        run: |
+          until [[ -e "$RUNNER_TEMP/disk-freed" ]]; do sleep 1; done
+          df -h /
+      # mathlib と Aeneas の依存は、依存の版が変わるまで使い回す。mathlib のビルド済みファイルは
+      # 展開後の 6GB ではなく、取得したアーカイブ（~/.cache/mathlib）を保存し、lake exe cache get で展開する。
       - uses: actions/cache@v5
         if: steps.changes.outputs.changed == 'true'
         with:
           path: |
-            ~/.rustup/toolchains/nightly-*
-            ~/.rustup/update-hashes/nightly-*
-          key: charon-rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}
-      # mathlib と Aeneas の Lean ライブラリのビルド結果は、依存の版が変わるまで使い回す。
+            verification/lean/.lake/packages
+            !verification/lean/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib
+            !verification/lean/.lake/packages/mathlib/.lake/build/ir/Mathlib
+          key: lean-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean/lake-manifest.json') }}
       - uses: actions/cache@v5
         if: steps.changes.outputs.changed == 'true'
         with:
-          path: verification/lean/.lake/packages
-          key: lean-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean/lake-manifest.json') }}
+          path: ~/.cache/mathlib
+          key: mathlib-archives-${{ hashFiles('verification/lean/lake-manifest.json') }}
       # 証明のビルド結果は直前のものを復元し、変わったモジュールだけを Lake に再ビルドさせる。
       - uses: actions/cache@v5
         if: steps.changes.outputs.changed == 'true'

@@ -5,7 +5,6 @@ name: Verification Weekly
 on:
   schedule:
     - cron: "41 17 * * 0"
-  pull_request:
   workflow_dispatch:
     inputs:
       quint_max_steps:
