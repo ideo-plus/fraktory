@@ -153,14 +153,14 @@ jobs:
             if [[ -n "$files" ]]; then changed=true; else changed=false; fi
           fi
           printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
-      # .lake は展開後に約8GBになり、ルートの空きでは足りない。空きの大きい /mnt に置く。
-      - name: Place the Lean build directory
+      # mathlib と Aeneas を展開した .lake は約8GBになり、標準のランナーの空き（約14GB）では足りない。
+      # 使わない SDK のうち大きいものだけを消して空ける。
+      - name: Free disk space
         if: steps.changes.outputs.changed == 'true'
         run: |
-          df -h / /mnt
-          sudo mkdir -p /mnt/lake
-          sudo chown "$(id -u):$(id -g)" /mnt/lake
-          ln -s /mnt/lake verification/lean/.lake
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          df -h /
       - uses: jdx/mise-action@v5
         if: steps.changes.outputs.changed == 'true'
         with:
@@ -207,5 +207,5 @@ jobs:
           mise run verify-lean check-generated
           (cd verification/lean && mise x github:leanprover/lean4@4.36.0 -- lake build aeneas:optRelease -v 2>&1 | grep -E 'optRelease|curl|tar |error' ) || true
           mise run lean-build
-          df -h / /mnt
-          du -sh /mnt/lake/packages /mnt/lake/build
+          df -h /
+          du -sh verification/lean/.lake/packages verification/lean/.lake/build ~/.cache/mathlib
