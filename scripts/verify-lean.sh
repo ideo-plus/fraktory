@@ -76,8 +76,10 @@ build() {
   fi
   check_lean_version
   cd "$lean_dir"
-  lake exe cache get
-  lake build "$cache_mode" --wfail
+  # Aeneas の lakefile は CI があると AeneasMeta を共有ライブラリにしない。リリースのビルド済みファイルは
+  # CI なしで作られているので、CI があると trace が食い違い、Aeneas の Lean ライブラリを作り直してしまう。
+  env -u CI lake exe cache get
+  env -u CI lake build "$cache_mode" --wfail
 }
 
 case "${1:-all}" in
