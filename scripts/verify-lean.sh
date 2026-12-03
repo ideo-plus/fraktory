@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Rust の crate を Charon と Aeneas で Lean に変換し、verification/lean の証明を検査する。
-# mise run verify-lean から呼ぶ。aeneas、charon、lean、lake は mise.toml のタスクで固定している。
+# mise の verify-lean タスクと lean-build タスクから呼ぶ。道具の版は mise.toml で固定している。
+#
+#   verify-lean.sh                     生成し直してから証明を検査する（手元で使う）
+#   verify-lean.sh generate            Lean のファイルを生成し直す
+#   verify-lean.sh check-generated     生成し直し、コミット済みのファイルと違えば失敗する
+#   verify-lean.sh build [--no-cache]  コミット済みの生成ファイルと証明を検査する
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
@@ -10,27 +15,74 @@ generated_dir="$lean_dir/FraktoryVerification/Generated"
 charon_target_dir="$repo_root/target/charon"
 llbc="$charon_target_dir/fraktory_verification_smoke.llbc"
 
-aeneas_root=$(dirname "$(readlink -f "$(command -v aeneas)")")
-expected_lean=$(<"$lean_dir/lean-toolchain")
-aeneas_lean=$(<"$aeneas_root/backends/lean/lean-toolchain")
-actual_lean="leanprover/lean4:v$(lean --version | sed -n 's/^Lean (version \([^,]*\),.*/\1/p')"
-if [[ "$expected_lean" != "$aeneas_lean" || "$expected_lean" != "$actual_lean" ]]; then
-  printf 'Lean のバージョンが揃っていません: verification/lean=%s Aeneas=%s 実行環境=%s\n' \
-    "$expected_lean" "$aeneas_lean" "$actual_lean" >&2
-  exit 1
-fi
+check_lean_version() {
+  local expected actual
+  expected=$(<"$lean_dir/lean-toolchain")
+  actual="leanprover/lean4:v$(lean --version | sed -n 's/^Lean (version \([^,]*\),.*/\1/p')"
+  if [[ "$expected" != "$actual" ]]; then
+    printf 'Lean の版が違います: verification/lean/lean-toolchain=%s 実行環境=%s\n' "$expected" "$actual" >&2
+    exit 1
+  fi
+}
 
-rust_toolchain=$(charon toolchain-version)
-rustup toolchain install "$rust_toolchain" --profile minimal \
-  --component rustc-dev --component llvm-tools --component rust-src --component miri
+check_aeneas_lean_version() {
+  local expected aeneas_root aeneas_lean
+  expected=$(<"$lean_dir/lean-toolchain")
+  aeneas_root=$(dirname "$(readlink -f "$(command -v aeneas)")")
+  aeneas_lean=$(<"$aeneas_root/backends/lean/lean-toolchain")
+  if [[ "$expected" != "$aeneas_lean" ]]; then
+    printf 'Lean の版が違います: verification/lean/lean-toolchain=%s Aeneas=%s\n' "$expected" "$aeneas_lean" >&2
+    exit 1
+  fi
+}
 
-mkdir -p "$charon_target_dir"
-(cd "$crate_dir" && CARGO_TARGET_DIR="$charon_target_dir" charon cargo --preset=aeneas --dest-file "$llbc")
+generate() {
+  check_aeneas_lean_version
+  local rust_toolchain
+  rust_toolchain=$(charon toolchain-version)
+  rustup toolchain install "$rust_toolchain" --profile minimal \
+    --component rustc-dev --component llvm-tools --component rust-src --component miri
 
-rm -rf "$generated_dir"
-mkdir -p "$generated_dir"
-aeneas -backend lean -abort-on-error -dest "$generated_dir" "$llbc"
+  mkdir -p "$charon_target_dir"
+  (cd "$crate_dir" && CARGO_TARGET_DIR="$charon_target_dir" charon cargo --preset=aeneas --dest-file "$llbc")
 
-cd "$lean_dir"
-lake exe cache get
-lake build --wfail
+  rm -rf "$generated_dir"
+  mkdir -p "$generated_dir"
+  aeneas -backend lean -abort-on-error -dest "$generated_dir" "$llbc"
+}
+
+check_generated() {
+  generate
+  local untracked
+  untracked=$(git -C "$repo_root" ls-files --others --exclude-standard -- "$generated_dir")
+  if [[ -n "$untracked" ]] || ! git -C "$repo_root" --no-pager diff --exit-code -- "$generated_dir" >&2; then
+    [[ -z "$untracked" ]] || printf 'コミットされていないファイル:\n%s\n' "$untracked" >&2
+    echo 'コミット済みの Lean のファイルが Rust のコードと合っていません。mise run verify-lean を実行し、生成されたファイルをコミットしてください。' >&2
+    exit 1
+  fi
+}
+
+build() {
+  local cache_mode=--try-cache
+  if [[ "${1:-}" == --no-cache ]]; then
+    cache_mode=--no-cache
+  fi
+  check_lean_version
+  cd "$lean_dir"
+  lake exe cache get
+  lake build "$cache_mode" --wfail
+}
+
+case "${1:-all}" in
+  all)
+    generate
+    build
+    ;;
+  generate) generate ;;
+  check-generated) check_generated ;;
+  build) build "${2:-}" ;;
+  *)
+    printf '使い方: %s [all|generate|check-generated|build [--no-cache]]\n' "$0" >&2
+    exit 2
+    ;;
+esac

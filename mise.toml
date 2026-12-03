@@ -7,12 +7,28 @@ description = "Quint のモデルと Rust の動作を照合する"
 depends = ["check-model"]
 run = "cargo test -p fraktory-core --test quint_connect --locked -- --nocapture"
 
+[tasks.test-model-random]
+description = "種をランダムにして、Quint のモデルと Rust の動作を多くの操作列で照合する（QUINT_SEED で種を固定できる）"
+depends = ["check-model"]
+run = "cargo test -p fraktory-core --test quint_connect --locked -- --ignored --nocapture"
+
 [tasks.check-model]
 description = "Quint の導入確認用モデルを型検査する"
 run = "quint typecheck crates/fraktory-core/tests/models/quint_connect_smoke.qnt"
 
+[tasks.verify-model]
+description = "Quint の導入確認用モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）"
+depends = ["check-model"]
+run = "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant countIsNonNegative crates/fraktory-core/tests/models/quint_connect_smoke.qnt"
+
+# 次の2つのタスクの道具は、必須の検査の mise install に含めないよう、タスクだけが使う道具として固定する。
+# Lean の版を変えるときは、両方のタスクと verification/lean/lean-toolchain を揃える。揃っていなければスクリプトが止める。
 [tasks.verify-lean]
 description = "Rust を Charon と Aeneas で Lean に変換し、Lean の証明を検査する"
-# 必須の検査の mise install に含めないよう、タスクだけが使う道具としてここで固定する。
 tools = { "github:AeneasVerif/aeneas" = { version = "nightly-2026.12.03-bdd300b", asset_pattern = "aeneas-*.tar.gz" }, "github:leanprover/lean4" = "4.36.0" }
 run = "scripts/verify-lean.sh"
+
+[tasks.lean-build]
+description = "コミット済みの生成ファイルと証明を Lean で検査する"
+tools = { "github:leanprover/lean4" = "4.36.0" }
+run = "scripts/verify-lean.sh build"

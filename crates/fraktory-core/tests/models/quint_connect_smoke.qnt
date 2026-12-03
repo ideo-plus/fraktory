@@ -12,4 +12,7 @@ module quint_connect_smoke {
   action reset = count' = 0
 
   action step = any { add, reset }
+
+  // 加算は正の値だけなので、値は負にならない。
+  val countIsNonNegative = count >= 0
 }
