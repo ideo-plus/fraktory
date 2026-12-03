@@ -2,6 +2,14 @@
 node = "24.22.0"
 "npm:@informalsystems/quint" = "0.32.0"
 
+[tasks.install-hooks]
+description = "main への直接 push を止める pre-push フックを、すべての git worktree に効くように入れる"
+run = "scripts/install-hooks.sh"
+
+[tasks.test-hooks]
+description = "一時的な bare リポジトリに push して、pre-push フックが main への push だけを止めることを確かめる"
+run = "scripts/test-pre-push.sh"
+
 [tasks.test-model]
 description = "Quint のモデルと Rust の動作を照合する"
 depends = ["check-model"]
