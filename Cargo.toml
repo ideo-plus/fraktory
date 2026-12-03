@@ -1,3 +1,3 @@
 [workspace]
-members = ["crates/fraktory-core", "crates/fraktory-verification-smoke"]
+members = ["crates/fraktory-domain", "crates/fraktory-verification-smoke"]
 resolver = "2"
