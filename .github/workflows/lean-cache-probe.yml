@@ -1,0 +1,63 @@
+name: Lean cache probe
+
+# 一時的な実験。Aeneas の Lean ライブラリのビルド済みファイルを、Lake が再ビルドせずに使えるかを測る。
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [official-ci-unset, official-ci-set, macos-built-ci-set]
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+          install: false
+          cache: false
+      - name: Build and count the rebuilt Aeneas modules
+        env:
+          VARIANT: ${{ matrix.variant }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd verification/lean
+          if [[ "$VARIANT" == official-ci-unset ]]; then unset CI; else export CI=true; fi
+          echo "CI=${CI:-<unset>}"
+          with_lean() { mise x github:leanprover/lean4@4.36.0 -- "$@"; }
+          with_lean lake exe cache get > /dev/null
+          aeneas_build=.lake/packages/aeneas/backends/lean/.lake/build
+          if [[ "$VARIANT" == macos-built-ci-set ]]; then
+            gh release download lean-cache-probe-20261204 --repo "$GITHUB_REPOSITORY" --pattern '*.tar.zst' --dir "$RUNNER_TEMP"
+            mkdir -p "$aeneas_build" .lake/build
+            tar --zstd -xf "$RUNNER_TEMP/aeneas-build-macos-arm64-ci.tar.zst" -C "$aeneas_build"
+            tar --zstd -xf "$RUNNER_TEMP/project-build-macos-arm64-ci.tar.zst" -C .lake/build
+            mode=--no-cache
+          else
+            with_lean lake build aeneas:optRelease
+            mode=--try-cache
+          fi
+          trace="$aeneas_build/lib/lean/Aeneas/Std/Primitives.trace"
+          cp "$trace" "$RUNNER_TEMP/before.trace"
+          start=$(date +%s)
+          with_lean lake build "$mode" --wfail > "$RUNNER_TEMP/build.log" 2>&1 || { tail -30 "$RUNNER_TEMP/build.log"; exit 1; }
+          echo "lake build took $(( $(date +%s) - start ))s"
+          echo "Rebuilt Aeneas modules: $(grep -c 'Built Aeneas' "$RUNNER_TEMP/build.log" || true)"
+          echo "Rebuilt project modules: $(grep -c 'Built FraktoryVerification' "$RUNNER_TEMP/build.log" || true)"
+          if diff <(jq -S .inputs "$RUNNER_TEMP/before.trace") <(jq -S .inputs "$trace") > "$RUNNER_TEMP/trace.diff"; then
+            echo 'Trace inputs of Aeneas.Std.Primitives are unchanged.'
+          else
+            echo 'Trace inputs of Aeneas.Std.Primitives changed:'
+            head -40 "$RUNNER_TEMP/trace.diff"
+          fi
