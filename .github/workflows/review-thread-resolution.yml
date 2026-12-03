@@ -1,0 +1,41 @@
+name: Review Thread Resolution
+
+on:
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited, deleted]
+  issue_comment:
+    types: [created, edited, deleted]
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to refresh. Leave empty to refresh all open main PRs.
+        required: false
+        type: string
+      wait_for_other_checks:
+        description: Refresh the review status (true) or fail the run when comments are unresolved (false).
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  refresh:
+    uses: j5ik2o/ci/.github/workflows/review-thread-resolution.yml@v2
+    permissions:
+      contents: read
+      statuses: write
+      issues: read
+      pull-requests: read
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      wait_for_other_checks: ${{ (github.event_name != 'workflow_dispatch' || inputs.wait_for_other_checks) && 'true' || 'false' }}
+      base_branch: main
+      required_context: Check unresolved comments
+      extra_ignored_auto_report_author_patterns: |
+        coderabbitai	Review limit reached
+        cursor	Bugbot couldn't run - usage limit reached
+        chatgpt-codex-connector	Codex Review Summary
+      ci_ref: v2

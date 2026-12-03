@@ -18,6 +18,19 @@ mise run test-model
 mise exec -- cargo test --workspace --locked
 ```
 
+## GitHub Actions で実行する検査
+
+GitHub Actions は Rust の整形、Clippy による静的解析、Quint の型検査、ワークスペース全体のテストを実行します。Aislop のコード検査も実行し、`main` への変更提案では `Fraktory CI Gate` に結果をまとめます。
+
+Aislop の検査を手元で実行するには、`mise install` のあとに次を実行します。
+
+```sh
+mise exec -- npm ci --ignore-scripts
+mise exec -- npm run check:aislop
+```
+
+Aislop が依存する `tar` は、既知の脆弱性を修正した版に固定しています。
+
 ## 導入確認用のモデルとテスト
 
 - `crates/fraktory-core/tests/models/quint_connect_smoke.qnt` は、値の加算とリセットを定義するモデルです。

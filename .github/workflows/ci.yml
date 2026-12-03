@@ -1,0 +1,141 @@
+name: CI
+
+on:
+  pull_request:
+    branches-ignore: [main]
+  push:
+    branches: [main]
+  workflow_call:
+    outputs:
+      check-result:
+        description: Outcome of the workspace tests
+        value: ${{ jobs.check.outputs.test-result }}
+      aislop-result:
+        description: Outcome of the Aislop check
+        value: ${{ jobs.aislop.outputs.check-result }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Rust and Quint
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    outputs:
+      test-result: ${{ steps.workspace_tests.outcome }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify pull request test merge parents
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          checkout_sha=$(git rev-parse --verify HEAD)
+          # The commit header still contains both parent IDs in a shallow checkout.
+          parents=$(git cat-file commit "$checkout_sha" | awk '
+            /^$/ { body = 1 }
+            !body && /^parent / { print $2 }
+          ')
+          printf 'Checkout SHA: %s\nCheckout parents:\n%s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
+            "$checkout_sha" "$parents" "$BASE_SHA" "$HEAD_SHA"
+          if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$parents" != "$BASE_SHA"$'\n'"$HEAD_SHA" ]]; then
+            echo '::error::The checkout is not a test merge of the event base and head.'
+            exit 1
+          fi
+      - name: Install Rust checks
+        run: rustup component add rustfmt clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+      - name: Resolve the Quint evaluator
+        id: evaluator
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
+            echo "::error::The pinned Quint evaluator is for Linux X64, not $RUNNER_OS $RUNNER_ARCH."
+            exit 1
+          fi
+          quint_root=$(mise where npm:@informalsystems/quint)
+          version=$(mise exec -- node -p 'require(process.argv[1]).QUINT_EVALUATOR_VERSION' \
+            "$quint_root/node_modules/@informalsystems/quint/dist/src/rust/binaryManager.js")
+          case "$version" in
+            v0.6.0)
+              archive_sha256=61755a09d5052d93a4e75e840059edfd0d3674aeda164b9d2464be3d6e21b1c2
+              executable_sha256=b2efdeac5713d153e41bf2143b94ed75d888fdd5637f4a5d61a04c695313510a
+              ;;
+            *)
+              echo "::error::No checksums are pinned for Quint evaluator $version."
+              exit 1
+              ;;
+          esac
+          {
+            printf 'version=%s\n' "$version"
+            printf 'dir=%s/.quint/rust-evaluator-%s\n' "$HOME" "$version"
+            printf 'archive_sha256=%s\n' "$archive_sha256"
+            printf 'executable_sha256=%s\n' "$executable_sha256"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        id: evaluator_cache
+        with:
+          path: ${{ steps.evaluator.outputs.dir }}
+          key: quint-evaluator-${{ runner.os }}-${{ runner.arch }}-${{ steps.evaluator.outputs.version }}-${{ steps.evaluator.outputs.executable_sha256 }}
+      - name: Download the Quint evaluator
+        if: steps.evaluator_cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.evaluator.outputs.version }}
+          EVALUATOR_DIR: ${{ steps.evaluator.outputs.dir }}
+          ARCHIVE_SHA256: ${{ steps.evaluator.outputs.archive_sha256 }}
+        run: |
+          archive="$RUNNER_TEMP/quint_evaluator.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/quint-co/quint/releases/download/evaluator/$VERSION/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" | sha256sum --check
+          mkdir -p "$EVALUATOR_DIR"
+          tar -xzf "$archive" -C "$EVALUATOR_DIR"
+      - name: Verify the Quint evaluator
+        shell: bash
+        env:
+          EVALUATOR_DIR: ${{ steps.evaluator.outputs.dir }}
+          EXECUTABLE_SHA256: ${{ steps.evaluator.outputs.executable_sha256 }}
+        run: |
+          test -x "$EVALUATOR_DIR/quint_evaluator"
+          printf '%s  %s\n' "$EXECUTABLE_SHA256" "$EVALUATOR_DIR/quint_evaluator" | sha256sum --check
+      - name: Rust formatting
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Quint model type check
+        run: mise run check-model
+      - name: Workspace tests
+        id: workspace_tests
+        run: mise exec -- cargo test --workspace --locked
+
+  aislop:
+    name: Aislop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      check-result: ${{ steps.aislop_check.outcome }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@aislop-check-v10
+      - name: Install Rust checks
+        run: rustup component add rustfmt clippy
+      - name: Install development dependencies
+        run: npm ci --ignore-scripts
+      - name: Aislop check
+        id: aislop_check
+        run: npm run check:aislop

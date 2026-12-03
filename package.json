@@ -1,0 +1,15 @@
+{
+  "name": "fraktory",
+  "private": true,
+  "scripts": {
+    "check:aislop": "node scripts/aislop-check-bootstrap.mjs check"
+  },
+  "devDependencies": {
+    "aislop": "0.22.2"
+  },
+  "overrides": {
+    "aislop": {
+      "tar": "8.1.0"
+    }
+  }
+}
