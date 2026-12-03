@@ -3,3 +3,8 @@ name = "fraktory-core"
 version = "0.0.0"
 edition = "2021"
 publish = false
+
+[dev-dependencies]
+anyhow = "1.0"
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }
