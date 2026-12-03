@@ -12,7 +12,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 
 - `crates/fraktory-verification-smoke/src/lib.rs` は、変換する Rust のコードです。
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
-- `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。毎回生成し直すため、Git では管理しません。
+- `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Smoke.lean` は、生成されたコードについての証明です。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
@@ -25,19 +25,28 @@ mise trust
 mise run verify-lean
 ```
 
+`verify-lean` は Lean のファイルを生成し直してから証明を検査します。Rust のコードを変えたら、生成し直されたファイルもコミットします。用途に合わせて、次の形でも実行できます。
+
+| コマンド | すること |
+| --- | --- |
+| `mise run verify-lean generate` | Lean のファイルを生成し直すだけ |
+| `mise run verify-lean check-generated` | 生成し直し、コミット済みのファイルと違えば失敗する |
+| `mise run lean-build` | コミット済みの生成ファイルと証明を検査する（Aeneas と Rust の nightly は使わない） |
+| `mise run lean-build --no-cache` | Aeneas の Lean ライブラリもビルド済みのものを使わずにビルドして検査する |
+
 初回は次のものを取得するので時間がかかります。2回目以降は、手元の macOS（Apple Silicon）で十数秒で終わりました。
 
-- Aeneas のリリース（Charon を同梱）と Lean 4.36.0 です。`mise.toml` の `verify-lean` タスクで固定しています。タスクだけが使う道具として指定しているため、`mise install` や必須の CI では取得しません。
+- Aeneas のリリース（Charon を同梱）と Lean 4.36.0 です。`mise.toml` の `verify-lean` タスクと `lean-build` タスクで固定しています。タスクだけが使う道具として指定しているため、`mise install` や必須の CI では取得しません。
 - Charon が使う Rust の nightly ツールチェーン（`nightly-2026-11-25` と `rustc-dev` などのコンポーネント）です。版は `charon toolchain-version` から決まり、スクリプトが `rustup` で入れます。
 - mathlib のビルド済みファイルです。`lake exe cache get` で `~/.cache/mathlib` に取得します（約460MB）。`verification/lean/.lake` は展開後に約8GBになります。
-- Aeneas の Lean ライブラリのビルド済みファイルです。Aeneas のリリースに含まれるものを `lake build` が取得します。
+- Aeneas の Lean ライブラリのビルド済みファイルです。Aeneas のリリースに含まれるものを `lake build --try-cache` で取得します。`--try-cache` を付けないと、GitHub Actions では取得せずにソースからビルドし、約5分かかりました。
 
 スクリプトは次の順に進み、どこかで失敗すれば0以外で終わります。
 
 1. 実行環境の Lean、`verification/lean/lean-toolchain`、Aeneas が想定する Lean の版が一致することを確かめます。
 2. Charon で crate を LLBC に変換します。生成物は `target/charon` に置き、普段の `target` とは分けます。
 3. Aeneas で LLBC を Lean に変換します。`-abort-on-error` を付けているので、変換できない箇所があれば止まります。
-4. `lake build --wfail` で証明を検査します。証明が通らない場合や、`sorry` が残っている場合は失敗します。
+4. `lake build --try-cache --wfail` で証明を検査します。証明が通らない場合や、`sorry` が残っている場合は失敗します。
 
 ### Rust のツールチェーン
 
@@ -61,8 +70,8 @@ mise run verify-lean
 
 | 方式 | 結果 |
 | --- | --- |
-| Aeneas のリリース（mise の GitHub バックエンド） | 採用しました。Charon と Charon が要求する Rust の版の情報が同梱されています。macOS（Apple Silicon）と Linux（x86_64、aarch64）向けがあります。 |
-| Nix（Aeneas の flake） | 手元の macOS で、固定したコミットを Nix でビルドしました。Aeneas 用のバイナリキャッシュがないため、Charon（Rust）と Aeneas（OCaml）をソースからビルドすることになり、時間がかかります。 |
+| Aeneas のリリース（mise の GitHub バックエンド） | 採用しました。Charon と、Charon が要求する Rust の版の情報が同梱されています。取得は GitHub Actions で約10秒でした。macOS（Apple Silicon）と Linux（x86_64、aarch64）向けのリリースがあり、試したのは macOS と Linux x86_64 です。 |
+| Nix（Aeneas の flake） | 固定したコミットを手元の macOS（Apple Silicon）でビルドでき、約10分（605秒）かかりました。Aeneas 用のバイナリキャッシュがないため、Charon（Rust）と Aeneas（OCaml）をソースからビルドします。 |
 | ソースからのビルド（opam と `make`） | 試していません。OCaml 5 と opam の環境を別に用意する必要があり、リリースと Nix より手間がかかります。 |
 
 mise の GitHub バックエンドは、Linux では同じリリースにある `lean-build-aeneas-*.tar.gz` を誤って選びます。そのため `asset_pattern = "aeneas-*.tar.gz"` を指定しています。
