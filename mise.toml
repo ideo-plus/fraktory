@@ -1,0 +1,10 @@
+[tools]
+node = "24.22.0"
+"npm:@informalsystems/quint" = "0.32.0"
+
+[tasks.test-model]
+description = "Quint のモデルと Rust の動作を照合する"
+run = [
+  "quint typecheck crates/fraktory-core/tests/models/quint_connect_smoke.qnt",
+  "cargo test -p fraktory-core --test quint_connect --locked -- --nocapture",
+]
