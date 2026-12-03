@@ -47,3 +47,7 @@ QUINT_VERBOSE=1 mise run test-model
 `QUINT_VERBOSE=1` を指定すると、再生した操作と非決定的に選んだ値を表示します。
 
 詳細は [Quint Connect の公式ドキュメント](https://docs.rs/quint-connect/0.1.2/quint_connect/)を参照してください。
+
+## Lean による形式検証
+
+Charon と Aeneas で Rust のコードを Lean に変換し、Lean で証明を検査する手順は [lean-verification.md](lean-verification.md) にまとめています。
