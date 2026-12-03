@@ -1,0 +1,20 @@
+name: Lean Cache Keepalive
+
+# Actions のキャッシュは7日間使われないと消える。変更提案は main のキャッシュを読めるので、
+# 5日ごとに main で Lean の検査を動かし、mathlib と Aeneas の依存のキャッシュを使う（なければ作る）。
+on:
+  schedule:
+    - cron: "23 18 */5 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lean:
+    name: Lean proofs on main
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      lean-only: true

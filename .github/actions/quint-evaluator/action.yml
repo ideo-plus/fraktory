@@ -1,0 +1,59 @@
+name: Quint evaluator
+description: Quint の Rust 評価器を、固定したチェックサムで確かめてから用意する。mise で Quint を入れたあとに使う。
+runs:
+  using: composite
+  steps:
+    - name: Resolve the Quint evaluator
+      id: evaluator
+      shell: bash
+      run: |
+        if [[ "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
+          echo "::error::The pinned Quint evaluator is for Linux X64, not $RUNNER_OS $RUNNER_ARCH."
+          exit 1
+        fi
+        quint_root=$(mise where npm:@informalsystems/quint)
+        version=$(mise exec -- node -p 'require(process.argv[1]).QUINT_EVALUATOR_VERSION' \
+          "$quint_root/node_modules/@informalsystems/quint/dist/src/rust/binaryManager.js")
+        case "$version" in
+          v0.6.0)
+            archive_sha256=61755a09d5052d93a4e75e840059edfd0d3674aeda164b9d2464be3d6e21b1c2
+            executable_sha256=b2efdeac5713d153e41bf2143b94ed75d888fdd5637f4a5d61a04c695313510a
+            ;;
+          *)
+            echo "::error::No checksums are pinned for Quint evaluator $version."
+            exit 1
+            ;;
+        esac
+        {
+          printf 'version=%s\n' "$version"
+          printf 'dir=%s/.quint/rust-evaluator-%s\n' "$HOME" "$version"
+          printf 'archive_sha256=%s\n' "$archive_sha256"
+          printf 'executable_sha256=%s\n' "$executable_sha256"
+        } >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v5
+      id: evaluator_cache
+      with:
+        path: ${{ steps.evaluator.outputs.dir }}
+        key: quint-evaluator-${{ runner.os }}-${{ runner.arch }}-${{ steps.evaluator.outputs.version }}-${{ steps.evaluator.outputs.executable_sha256 }}
+    - name: Download the Quint evaluator
+      if: steps.evaluator_cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.evaluator.outputs.version }}
+        EVALUATOR_DIR: ${{ steps.evaluator.outputs.dir }}
+        ARCHIVE_SHA256: ${{ steps.evaluator.outputs.archive_sha256 }}
+      run: |
+        archive="$RUNNER_TEMP/quint_evaluator.tar.gz"
+        curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+          "https://github.com/quint-co/quint/releases/download/evaluator/$VERSION/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz"
+        printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" | sha256sum --check
+        mkdir -p "$EVALUATOR_DIR"
+        tar -xzf "$archive" -C "$EVALUATOR_DIR"
+    - name: Verify the Quint evaluator
+      shell: bash
+      env:
+        EVALUATOR_DIR: ${{ steps.evaluator.outputs.dir }}
+        EXECUTABLE_SHA256: ${{ steps.evaluator.outputs.executable_sha256 }}
+      run: |
+        test -x "$EVALUATOR_DIR/quint_evaluator"
+        printf '%s  %s\n' "$EXECUTABLE_SHA256" "$EVALUATOR_DIR/quint_evaluator" | sha256sum --check

@@ -37,9 +37,12 @@ jobs:
           CI_RESULT: ${{ needs.ci.result }}
           CHECK_RESULT: ${{ needs.ci.outputs.check-result }}
           AISLOP_RESULT: ${{ needs.ci.outputs.aislop-result }}
+          LEAN_RESULT: ${{ needs.ci.outputs.lean-result }}
         run: |
-          if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$AISLOP_RESULT" != success ]]; then
-            printf 'Required CI returned workflow=%s, tests=%s, aislop=%s\n' \
-              "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" "${AISLOP_RESULT:-<missing>}" >&2
+          if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$AISLOP_RESULT" != success \
+            || "$LEAN_RESULT" != success ]]; then
+            printf 'Required CI returned workflow=%s, tests=%s, aislop=%s, lean=%s\n' \
+              "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" "${AISLOP_RESULT:-<missing>}" \
+              "${LEAN_RESULT:-<missing>}" >&2
             exit 1
           fi

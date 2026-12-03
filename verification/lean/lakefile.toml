@@ -1,0 +1,12 @@
+name = "fraktory_verification"
+defaultTargets = ["FraktoryVerification"]
+
+# Aeneas の Lean ライブラリは、mise.toml の verify-lean タスクで固定した Aeneas と同じコミットを使う。
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+rev = "bdd300bddcc9704c6c46273d38478ed30af1c5f3"
+subDir = "backends/lean"
+
+[[lean_lib]]
+name = "FraktoryVerification"

@@ -1,0 +1,122 @@
+name: Verification Weekly
+
+# 週に1回、main を深く検査する。schedule では、前回の schedule の実行から main が進んだときだけ動く。
+# workflow_dispatch では、必須の CI もあわせて全部を動かし、Quint の検査の深さを入力で変えられる。
+on:
+  schedule:
+    - cron: "41 17 * * 0"
+  workflow_dispatch:
+    inputs:
+      quint_max_steps:
+        description: quint verify の --max-steps
+        required: false
+        default: 20
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-weekly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: Detect changes on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.changes.outputs.run }}
+    steps:
+      - name: Compare main with the previous scheduled run
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          if [[ "$EVENT_NAME" != schedule ]]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          workflow_file=$(basename "${WORKFLOW_REF%@*}")
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_file/runs?event=schedule&status=completed&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""')
+          printf 'Previous scheduled run: %s\nCurrent main: %s\n' "${previous:-<none>}" "$GITHUB_SHA"
+          if [[ "$previous" == "$GITHUB_SHA" ]]; then echo 'run=false'; else echo 'run=true'; fi >> "$GITHUB_OUTPUT"
+
+  required:
+    name: Required CI
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  model:
+    name: Deep Quint checks
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+      - uses: ./.github/actions/quint-evaluator
+      - name: Quint invariants
+        env:
+          QUINT_VERIFY_MAX_STEPS: ${{ inputs.quint_max_steps || 20 }}
+        run: mise run verify-model
+      - name: Model-based tests with a random seed
+        run: mise run test-model-random
+
+  lean-from-scratch:
+    name: Lean from scratch
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # mathlib と Aeneas を展開した .lake は約8GBになり、標準のランナーの空き（約14GB）では足りない。
+      # 使わない SDK のうち大きいものだけを消して空ける。
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          df -h /
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+          install: false
+          cache: false
+      - name: Regenerate the Lean files without caches
+        run: mise run verify-lean check-generated
+      - name: Build the Aeneas library and the proofs without the Lake cache
+        run: mise run lean-build --no-cache
+
+  report:
+    name: Open an issue on failure
+    needs: [changes, model, lean-from-scratch]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "週1回の検証が失敗しました（$(date -u +%Y-%m-%d)）" \
+            --body "Verification Weekly が失敗しました。ログを確認してください: $RUN_URL"

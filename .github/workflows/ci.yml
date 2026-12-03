@@ -6,6 +6,12 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      lean-only:
+        description: Lean の検査だけを動かす（キャッシュを保つための定期実行で使う）
+        required: false
+        default: false
+        type: boolean
     outputs:
       check-result:
         description: Outcome of the workspace tests
@@ -13,6 +19,9 @@ on:
       aislop-result:
         description: Outcome of the Aislop check
         value: ${{ jobs.aislop.outputs.check-result }}
+      lean-result:
+        description: Outcome of the Lean proof and generated file checks
+        value: ${{ jobs.lean.outputs.check-result }}
 
 permissions:
   contents: read
@@ -20,6 +29,7 @@ permissions:
 jobs:
   check:
     name: Rust and Quint
+    if: ${{ !inputs.lean-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     outputs:
@@ -72,72 +82,26 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           version: "2026.10.17"
-      - name: Resolve the Quint evaluator
-        id: evaluator
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
-            echo "::error::The pinned Quint evaluator is for Linux X64, not $RUNNER_OS $RUNNER_ARCH."
-            exit 1
-          fi
-          quint_root=$(mise where npm:@informalsystems/quint)
-          version=$(mise exec -- node -p 'require(process.argv[1]).QUINT_EVALUATOR_VERSION' \
-            "$quint_root/node_modules/@informalsystems/quint/dist/src/rust/binaryManager.js")
-          case "$version" in
-            v0.6.0)
-              archive_sha256=61755a09d5052d93a4e75e840059edfd0d3674aeda164b9d2464be3d6e21b1c2
-              executable_sha256=b2efdeac5713d153e41bf2143b94ed75d888fdd5637f4a5d61a04c695313510a
-              ;;
-            *)
-              echo "::error::No checksums are pinned for Quint evaluator $version."
-              exit 1
-              ;;
-          esac
-          {
-            printf 'version=%s\n' "$version"
-            printf 'dir=%s/.quint/rust-evaluator-%s\n' "$HOME" "$version"
-            printf 'archive_sha256=%s\n' "$archive_sha256"
-            printf 'executable_sha256=%s\n' "$executable_sha256"
-          } >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v5
-        id: evaluator_cache
-        with:
-          path: ${{ steps.evaluator.outputs.dir }}
-          key: quint-evaluator-${{ runner.os }}-${{ runner.arch }}-${{ steps.evaluator.outputs.version }}-${{ steps.evaluator.outputs.executable_sha256 }}
-      - name: Download the Quint evaluator
-        if: steps.evaluator_cache.outputs.cache-hit != 'true'
-        shell: bash
-        env:
-          VERSION: ${{ steps.evaluator.outputs.version }}
-          EVALUATOR_DIR: ${{ steps.evaluator.outputs.dir }}
-          ARCHIVE_SHA256: ${{ steps.evaluator.outputs.archive_sha256 }}
-        run: |
-          archive="$RUNNER_TEMP/quint_evaluator.tar.gz"
-          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
-            "https://github.com/quint-co/quint/releases/download/evaluator/$VERSION/quint_evaluator-x86_64-unknown-linux-gnu.tar.gz"
-          printf '%s  %s\n' "$ARCHIVE_SHA256" "$archive" | sha256sum --check
-          mkdir -p "$EVALUATOR_DIR"
-          tar -xzf "$archive" -C "$EVALUATOR_DIR"
-      - name: Verify the Quint evaluator
-        shell: bash
-        env:
-          EVALUATOR_DIR: ${{ steps.evaluator.outputs.dir }}
-          EXECUTABLE_SHA256: ${{ steps.evaluator.outputs.executable_sha256 }}
-        run: |
-          test -x "$EVALUATOR_DIR/quint_evaluator"
-          printf '%s  %s\n' "$EXECUTABLE_SHA256" "$EVALUATOR_DIR/quint_evaluator" | sha256sum --check
+      - uses: ./.github/actions/quint-evaluator
       - name: Rust formatting
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Quint model type check
-        run: mise run check-model
+      - uses: actions/cache@v5
+        with:
+          path: ~/.quint/apalache-dist-*
+          key: apalache-${{ runner.os }}-${{ hashFiles('mise.toml') }}
+      - name: Show the Java runtime for Apalache
+        run: java -version
+      - name: Quint model type check and invariants
+        run: mise run verify-model
       - name: Workspace tests
         id: workspace_tests
         run: mise exec -- cargo test --workspace --locked
 
   aislop:
     name: Aislop
+    if: ${{ !inputs.lean-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -158,3 +122,115 @@ jobs:
       - name: Aislop check
         id: aislop_check
         run: npm run check:aislop
+
+  lean:
+    name: Lean proofs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      check-result: ${{ steps.lean.outcome }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # トリガーの paths で絞ると、スキップされたジョブが必須の検査を満たしてしまう。ジョブの中で判定する。
+      - name: Detect changes to the verified code and tools
+        id: changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT_NAME" in
+            pull_request) base=$PR_BASE ;;
+            merge_group) base=$MERGE_GROUP_BASE ;;
+            push) base=$PUSH_BEFORE ;;
+            *) base= ;;
+          esac
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "No comparable base for $EVENT_NAME; running the Lean checks."
+            changed=true
+          else
+            files=$(git diff --name-only "$base" HEAD -- \
+              crates/fraktory-verification-smoke verification/lean mise.toml scripts/verify-lean.sh \
+              .github/workflows/ci.yml .github/workflows/main-pr-ci.yml)
+            printf 'Changed files since %s:\n%s\n' "$base" "${files:-<none>}"
+            if [[ -n "$files" ]]; then changed=true; else changed=false; fi
+          fi
+          printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
+      # mathlib と Aeneas を展開した .lake は約8GBになり、標準のランナーの空き（約14GB）では足りない。
+      # 使わない SDK を消して空ける。約1分かかるので、場所をとらない生成と差分検査の間に進める。
+      - name: Start freeing disk space
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          df -h /
+          marker="$RUNNER_TEMP/disk-freed"
+          nohup bash -c "sudo rm -rf /usr/local/lib/android /usr/share/dotnet; touch '$marker'" >/dev/null 2>&1 &
+      - uses: jdx/mise-action@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          version: "2026.10.17"
+          install: false
+          cache: false
+      - uses: actions/cache@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          path: |
+            ~/.rustup/toolchains/nightly-*
+            ~/.rustup/update-hashes/nightly-*
+          key: charon-rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}
+      - name: Check the generated Lean files
+        if: steps.changes.outputs.changed == 'true'
+        run: mise run verify-lean check-generated
+      - name: Wait for the free disk space
+        if: steps.changes.outputs.changed == 'true'
+        timeout-minutes: 5
+        run: |
+          until [[ -e "$RUNNER_TEMP/disk-freed" ]]; do sleep 1; done
+          df -h /
+      # mathlib と Aeneas の依存は、依存の版が変わるまで使い回す。mathlib のビルド済みファイルは
+      # 展開後の約6GBではなく、取得したアーカイブ（~/.cache/mathlib）を保存し、lake exe cache get で展開する。
+      - uses: actions/cache/restore@v5
+        id: deps_cache
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          path: verification/lean/.lake/packages
+          key: lean-deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean/lake-manifest.json') }}
+      - uses: actions/cache@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          path: ~/.cache/mathlib
+          key: mathlib-archives-${{ hashFiles('verification/lean/lake-manifest.json') }}
+      # 証明のビルド結果は直前のものを復元し、変わったモジュールだけを Lake に再ビルドさせる。
+      - uses: actions/cache@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          path: verification/lean/.lake/build
+          key: lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean/lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean/lake-manifest.json') }}-
+      - name: Check the proofs
+        id: lean
+        env:
+          CHANGED: ${{ steps.changes.outputs.changed }}
+        run: |
+          if [[ "$CHANGED" != true ]]; then
+            echo 'The verified code and the tools are unchanged; skipping the Lean checks.'
+            exit 0
+          fi
+          mise run lean-build
+          df -h /
+      - name: Drop the expanded mathlib files from the dependency cache
+        if: steps.changes.outputs.changed == 'true' && steps.deps_cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf verification/lean/.lake/packages/mathlib/.lake/build/lib/lean/Mathlib \
+            verification/lean/.lake/packages/mathlib/.lake/build/ir/Mathlib
+          du -sh verification/lean/.lake/packages
+      - uses: actions/cache/save@v5
+        if: steps.changes.outputs.changed == 'true' && steps.deps_cache.outputs.cache-hit != 'true'
+        with:
+          path: verification/lean/.lake/packages
+          key: ${{ steps.deps_cache.outputs.cache-primary-key }}
