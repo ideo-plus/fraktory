@@ -5,6 +5,7 @@ name: Verification Nightly
 on:
   schedule:
     - cron: "41 17 * * *"
+  pull_request:
   workflow_dispatch:
     inputs:
       quint_max_steps:
