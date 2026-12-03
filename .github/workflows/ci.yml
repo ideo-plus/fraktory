@@ -6,6 +6,12 @@ on:
   push:
     branches: [main]
   workflow_call:
+    inputs:
+      lean-only:
+        description: Lean の検査だけを動かす（キャッシュを保つための定期実行で使う）
+        required: false
+        default: false
+        type: boolean
     outputs:
       check-result:
         description: Outcome of the workspace tests
@@ -23,6 +29,7 @@ permissions:
 jobs:
   check:
     name: Rust and Quint
+    if: ${{ !inputs.lean-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     outputs:
@@ -94,6 +101,7 @@ jobs:
 
   aislop:
     name: Aislop
+    if: ${{ !inputs.lean-only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
