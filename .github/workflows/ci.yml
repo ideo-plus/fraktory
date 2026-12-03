@@ -47,6 +47,25 @@ jobs:
             echo '::error::The checkout is not a test merge of the event base and head.'
             exit 1
           fi
+      - name: Verify merge group head
+        if: ${{ github.event_name == 'merge_group' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          checkout_sha=$(git rev-parse --verify HEAD)
+          # Parents depend on the merge method and on queue grouping, so only log them.
+          parents=$(git cat-file commit "$checkout_sha" | awk '
+            /^$/ { body = 1 }
+            !body && /^parent / { print $2 }
+          ')
+          printf 'Checkout SHA: %s\nCheckout parents:\n%s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
+            "$checkout_sha" "$parents" "$BASE_SHA" "$HEAD_SHA"
+          if [[ -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
+            echo '::error::The checkout is not the merge group head.'
+            exit 1
+          fi
       - name: Install Rust checks
         run: rustup component add rustfmt clippy
       - uses: Swatinem/rust-cache@v2
