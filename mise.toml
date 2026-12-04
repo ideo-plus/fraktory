@@ -1,3 +1,7 @@
+# takt を共有配備のフォーク版に固定する。理由は docs/takt/README.md にある。
+[env]
+_.path = ["/Users/j5ik2o/local/takt-custom/bin"]
+
 [tools]
 node = "24.22.0"
 "npm:@informalsystems/quint" = "0.32.0"
