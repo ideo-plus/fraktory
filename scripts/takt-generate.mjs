@@ -97,6 +97,8 @@ function parseSteps(yaml, source) {
       if (match[2] === '>-') {
         folded = match[1];
         step.fields[folded] = '';
+      } else if (/^[|>]/.test(match[2] ?? '')) {
+        throw new Error(`${source} の工程 ${step.name} の ${match[1]} は読めない書き方（${match[2]}）。>- か1行で書く`);
       } else if (match[2] === undefined) {
         list = match[1];
         step.lists[list] = [];

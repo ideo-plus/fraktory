@@ -3,9 +3,10 @@
 #
 #   scripts/takt/merge-pr.sh [--dry-run]
 #
-# 標準出力には Outcome（SUCCESS、RETRY、FAIL）の1語だけを改行なしで書き、理由は標準エラーに書く。
-#   SUCCESS  マージした。または自動マージかマージキューに入ったことを確かめた
-#   RETRY    CI がまだ終わっていない
+# 標準出力には Outcome（SUCCESS、PARTIAL_SUCCESS、RETRY、FAIL）の1語だけを改行なしで書き、理由は標準エラーに書く。
+#   SUCCESS          マージした（MERGED を確かめた）
+#   PARTIAL_SUCCESS  自動マージを設定したか、マージキューに入れた。マージはまだ終わっていない
+#   RETRY            CI がまだ終わっていない
 #   FAIL     CI が失敗した、未解決のレビュースレッドがある、HEAD が食い違う、マージを拒否された
 # --dry-run はマージの前で止まり、確認の結果だけを返す。
 #
@@ -92,10 +93,10 @@ if auto_error=$(gh pr merge "$number" --auto --squash --match-head-commit "$head
     finish SUCCESS "PR #$number をマージした（--auto、HEAD $head）"
   fi
   if [[ "$in_queue" == true ]]; then
-    finish SUCCESS "PR #$number をマージキューに入れた（HEAD $head）"
+    finish PARTIAL_SUCCESS "PR #$number をマージキューに入れた（HEAD $head）"
   fi
   if [[ "$auto_enabled" == true ]]; then
-    finish SUCCESS "PR #$number に自動マージを設定した（HEAD $head）"
+    finish PARTIAL_SUCCESS "PR #$number に自動マージを設定した（HEAD $head）"
   fi
   finish FAIL "gh pr merge --auto は成功したが、マージも自動マージもキューも確かめられない（$after）"
 fi

@@ -14,4 +14,4 @@ manager:
   workflows:
     - default: 普通の機能追加や不具合の修正。計画からレビューまで一通り行う
     - simple: 1〜2 ファイルで済む小さな修正。軽い流れで進める
-    - fraktory-domain-vo:fraktory-domain の値オブジェクトを、設計と独立レビュー、RED の確認、実装とレビュー、検査ゲートの順で作る
+    - fraktory-domain-vo: fraktory-domain の値オブジェクトを、設計と独立レビュー、RED の確認、実装とレビュー、検査ゲートの順で作る

@@ -45,13 +45,14 @@ run_logged() {
 
 base_commit() {
   local ref
-  for ref in origin/main main; do
+  # TAKT はタスクを origin を外した複製で動かし、base を refs/takt/base/main か手元の main に置く。
+  for ref in refs/takt/base/main refs/remotes/origin/main refs/heads/main; do
     if git rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then
       git merge-base HEAD "$ref"
       return
     fi
   done
-  printf 'base のブランチ（origin/main か main）が見つからない\n' >&2
+  printf 'base（refs/takt/base/main、origin/main、main）が見つからない\n' >&2
   exit 1
 }
 
@@ -146,7 +147,12 @@ case "$gate" in
     fi
     write_diff "$log_dir/in-diff.patch"
     status=0
+    rm -rf "$log_dir/mutants.out"
     run_logged mise run mutants-diff --output "$log_dir" --in-diff "$log_dir/in-diff.patch" || status=$?
+    # cargo-mutants は時間切れ（3）を見逃し（2）より優先して返すので、3 でも missed.txt を見る。
+    if [[ "$status" == 3 && -s "$log_dir/mutants.out/missed.txt" ]]; then
+      status=2
+    fi
     case "$status" in
       0) finish SUCCESS "差分の変異をすべて見分けた" ;;
       3) finish PARTIAL_SUCCESS "見逃しはないが、時間切れの変異がある（$log_dir/mutants.out/timeout.txt）" ;;

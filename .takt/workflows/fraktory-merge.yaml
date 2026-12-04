@@ -1,7 +1,7 @@
 # 元にした builtin: takt 0.77.0 の builtins/ja/workflows/merge-review-fix-simple.yaml
 #
-# builtin との差分は次の (a)-(e) だけである。builtin を更新したら、新しい版との diff を取り、
-# (a)-(e) を除いた差分をこのファイルへ取り込む。
+# builtin との差分は次の (a)-(g) だけである。builtin を更新したら、新しい版との diff を取り、
+# (a)-(g) を除いた差分をこのファイルへ取り込む。
 #   (a) name と description
 #   (b) この冒頭コメント
 #   (c) max_steps を 75 から 225 にする。TAKT は builtin 名のマージ workflow にだけ、競合の再同期の
@@ -12,9 +12,14 @@
 #       自動マージとマージキューを試し、使えなければ HEAD を固定した通常のマージに落とす。
 #       CI 待ちなら wait_ci へ戻る
 #   (e) merge_failed のコメントを、merge-pr.sh の理由（標準エラー）を載せる形にする
+#   (f) repository_identity: true を足す。TAKT は origin を外した複製でマージ工程を動かすので、
+#       merge-pr.sh の gh が対象のリポジトリを GH_REPO で知るために要る
+#   (g) 自動マージを設定したか、マージキューに入れたとき（PARTIAL_SUCCESS）のために merge_pending を足す。
+#       マージがまだ終わっていないので、merged の「マージした」というコメントは使わない
 name: fraktory-merge
 description: ベースブランチを同期し、AIによる競合解消時は1体のレビュアーでレビュー・修正・検証を行い、CacciaとCI通過後に、自動マージかマージキュー、使えなければ HEAD を固定した通常のマージでPRをマージする
 max_steps: 225
+repository_identity: true
 initial_step: identify
 steps:
   - name: identify
@@ -123,6 +128,8 @@ steps:
     rules:
       - condition: when(context.merge.result.exit_code == 0 && context.merge.result.stdout == "SUCCESS")
         next: merged
+      - condition: when(context.merge.result.exit_code == 0 && context.merge.result.stdout == "PARTIAL_SUCCESS")
+        next: merge_pending
       - condition: when(context.merge.result.exit_code == 0 && context.merge.result.stdout == "RETRY")
         next: wait_ci
       - condition: when(true)
@@ -313,6 +320,18 @@ steps:
         body: "TAKT merged this PR after base synchronization and CI passed for head {context:wait_ci.status.headSha}."
     rules:
       - condition: when(effect.merged.comment_pr.success == true)
+        next: COMPLETE
+      - condition: when(true)
+        next: ABORT
+  - name: merge_pending
+    description: 自動マージを設定したか、マージキューに入れたことをPRにコメントする。マージはまだ終わっていない
+    mode: system
+    effects:
+      - type: comment_pr
+        pr: "{context:identify.pr.number}"
+        body: "TAKT enabled auto-merge or added this PR to the merge queue for head {context:wait_ci.status.headSha}; the merge has not completed yet. {context:merge.result.stderr}"
+    rules:
+      - condition: when(effect.merge_pending.comment_pr.success == true)
         next: COMPLETE
       - condition: when(true)
         next: ABORT
