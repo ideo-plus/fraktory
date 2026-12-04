@@ -88,7 +88,9 @@ policy の `coding`、`testing` と knowledge の `architecture` は、`.takt/fa
 
 ## 検査ゲート
 
-`scripts/takt/gate.sh <ゲート>` は、base からの差分で対象を決める。base は `refs/takt/base/main`、`origin/main`、`main` の順に探す。TAKT はタスクを `origin` を外した複製で動かし、base を `refs/takt/base/main` か手元の `main` に置くためである。コミットしていない変更と未追跡のファイルも差分に含める（TAKT は workflow の完了までコミットしない）。
+`scripts/takt/gate.sh <ゲート>` は、base からの差分で対象を決める。コミットしていない変更と未追跡のファイルも差分に含める（TAKT は workflow の完了までコミットしない）。
+
+TAKT はタスクを `origin` を外した複製で動かし、基点のブランチを、複製元から fetch したときは `refs/takt/base/<基点>` に、しなかったときは `clone --branch` で写した `refs/heads/<基点>` に置く。ゴールのタスクの基点はゴールのブランチ（`takt/<日時>-goal-<ゴールの ID の先頭8桁>`）で、その複製に `main` は無い。基点の名前は固定コマンドに渡らないので、`gate.sh` は `refs/takt/base/*`、`origin/main`、`main`、`takt/*-goal-<ゴールの ID の先頭8桁>` の順に ref を探し、最初に見つかったものと HEAD の merge-base を base にする。同じ順位に候補が複数あれば、推測せずに止まる。複製の形ごとの選び方は `mise run test-takt-gate-base` で確かめられる（CI でも動く）。
 
 | ゲート | 動かすもの | SKIPPED になるとき |
 |--------|------------|--------------------|
@@ -102,6 +104,24 @@ policy の `coding`、`testing` と knowledge の `architecture` は、`.takt/fa
 `.qnt` の変異検査の本体（`mutate-model`）は #18 の PR1 で作る。判定は「失敗すれば拒否」ではなく、最初に食い違った action と項目を名指して照合する（knowledge `quint-mbt`）。
 
 ログは `.takt/gate-logs/<ゲート>.log` に書き、FAIL のときは `.takt/gate-logs/last-failure.txt` に、ゲートの名前、ログのパス、理由を書く。`fix` 工程はこれを読む。TAKT は固定コマンドに `HOME` を渡さないので、スクリプトが利用者のホームを補う。標準出力と標準エラーの合計が 64KiB を超えると TAKT が工程ごと失敗させるので、標準エラーにはログの末尾だけを出す。
+
+## 工程の権限
+
+TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits`）で、Bash は承認が要る。TAKT は非対話なので、承認の要るコマンドは拒否される。workflow の工程には権限を書けないので、`.takt/config.yaml` の `provider_profiles.claude-sdk.step_permission_overrides` で、cargo、rustfmt、mise、gh を実行する工程だけを `full` にしている。
+
+| 工程 | workflow |
+|------|----------|
+| `design` | `fraktory-domain-vo` |
+| `write_tests` | `fraktory-domain-vo` と builtin の `development-core` |
+| `fix` | `fraktory-domain-vo` と builtin の `development-remediation-dynamic` |
+| `implement`、`reimplement` | builtin の `development-implement-dynamic` |
+| `fix-retry` | builtin の `development-remediation-dynamic` |
+
+上書きのキーは工程名だけで、`workflow_call` で呼んだ workflow の工程にも同じ名前で当たる。そのため `write_tests` と `fix` は2か所に効く。設計レビュー、計画、専門レビュー、修正の確認、最終ゲートは読むだけなので `edit` のままにする。builtin の計画やレビューの工程は `capabilities: readonly` で、許可済みのツール（SDK の `allowedTools`）に Bash を持つので、`full` にしなくてもコマンドを実行できる。`full` にすると、`edit: false` の工程でもファイルの書き込みを止めるものがなくなる。
+
+`full` の工程が外へ出ないよう、全工程ルール（`prompts/rules/fraktory-domain-rules.md`）に、作業をクローンの中に限ること、`gh` はそのタスクの issue と PR を読むことにだけ使うことを書いている。全工程ルールは `workflow_call` で呼んだ workflow の工程にも載る。
+
+解決された権限は、読み取りだけの `takt workflow inspect fraktory-domain-vo` の `permissionMode` で確かめられる。
 
 ## マージ（fraktory-merge）
 

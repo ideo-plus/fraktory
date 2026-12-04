@@ -44,15 +44,30 @@ run_logged() {
 }
 
 base_commit() {
-  local ref
-  # TAKT はタスクを origin を外した複製で動かし、base を refs/takt/base/main か手元の main に置く。
-  for ref in refs/takt/base/main refs/remotes/origin/main refs/heads/main; do
-    if git rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then
-      git merge-base HEAD "$ref"
-      return
+  local pattern refs hex='[0-9a-f]'
+  # TAKT はタスクを origin を外した複製で動かし、基点のブランチを、複製元から fetch したときは
+  # refs/takt/base/<基点> に、しなかったときは clone --branch で写した refs/heads/<基点> に置く。
+  # ゴールのタスクの基点はゴールのブランチ（takt/<日時>-goal-<ゴールの ID の先頭8桁>）で、その複製に main は無い。
+  # 基点の名前は固定コマンドに渡らないので、ref から決める。候補が複数あれば推測せずに止める。
+  for pattern in refs/takt/base/ refs/remotes/origin/main refs/heads/main \
+    "refs/heads/takt/*-goal-$hex$hex$hex$hex$hex$hex$hex$hex"; do
+    if [[ "$pattern" == */ || "$pattern" == *'*'* ]]; then
+      refs=$(git for-each-ref --format='%(refname)' "$pattern")
+    elif git show-ref --verify --quiet "$pattern"; then
+      # for-each-ref は refs/heads/main で refs/heads/main/topic にも当たるので、固定の名前は完全一致で見る。
+      refs=$pattern
+    else
+      continue
     fi
+    [[ -z "$refs" ]] && continue
+    if [[ "$refs" == *$'\n'* ]]; then
+      printf 'base の候補が複数ある: %s\n' "$(tr '\n' ' ' <<<"$refs")" >&2
+      exit 1
+    fi
+    git merge-base HEAD "$refs"
+    return
   done
-  printf 'base（refs/takt/base/main、origin/main、main）が見つからない\n' >&2
+  printf 'base（refs/takt/base/*、origin/main、main、takt/*-goal-<ID の8桁>）が見つからない\n' >&2
   exit 1
 }
 
