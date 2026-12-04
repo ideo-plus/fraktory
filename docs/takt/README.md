@@ -2,6 +2,8 @@
 
 fraktory の開発は TAKT で回す。最終的には fraktory 自身で fraktory を開発する（セルフホスト）ので、TAKT の資産は Attractor の DOT パイプラインへ移しやすい形にしてある。決定事項は #19 にある。
 
+`takt` は `mise.toml` の `[env]` で PATH の先頭に置いた共有配備のフォーク版（`/Users/j5ik2o/local/takt-custom/bin`）を使う。上流の npm 版はゴールへのタスク投入などフォークの機能を持たないので、`mise exec -- takt` か mise を有効にしたシェルで呼ぶ。
+
 ## 置き場所
 
 | もの | 置き場所 | 正本か |
