@@ -88,6 +88,9 @@ feature_head=$(git rev-parse HEAD)
 other_head=1111111111111111111111111111111111111111
 pr24_head=2424242424242424242424242424242424242424
 
+# --auto が拒まれ、HEAD を固定した通常のマージに落ちたときの gh pr merge の呼び出し。
+merged() { printf 'pr merge %s --auto --squash --match-head-commit %s|pr merge %s --squash --match-head-commit %s' "$1" "$2" "$1" "$2"; }
+
 # PR #21 の gh pr checks の実際の出力に近い形。最後の「Check unresolved comments」が commit status である。
 checks_json() {
   jq -n --arg gate "$1" --arg comments "$2" '[
@@ -115,12 +118,12 @@ setup() {
   printf '%s' "$5" >"$stub/unresolved"
 }
 
-# expect <期待の Outcome> <期待の gh pr merge の引数。マージしないなら -> <説明> -- <merge-pr.sh の引数...>
+# expect <期待の Outcome> <期待の gh pr merge の呼び出しを | でつないだもの。呼ばないなら -> <説明> -- <merge-pr.sh の引数...>
 expect() {
   local want=$1 want_merge=$2 label=$3 output rc=0 merges
   shift 4
   output=$(PATH="$work/bin:$PATH" GH_STUB_DIR=$stub "$work/merge-pr.sh" "$@" 2>"$stub/stderr") || rc=$?
-  merges=$(grep -E '^pr merge [0-9]+ --squash' "$stub/calls" | paste -sd'|' - || true)
+  merges=$(grep -E '^pr merge ' "$stub/calls" | paste -sd'|' - || true)
   if [[ $rc -eq 0 && $output == "$want" && ${merges:--} == "$want_merge" ]]; then
     printf 'ok  %-8s %s\n' "$want" "$label"
   else
@@ -130,7 +133,7 @@ expect() {
 }
 
 setup no-arg feature pass pass 0
-expect SUCCESS "pr merge 30 --squash --match-head-commit $feature_head" '番号なし: 今のブランチの PR を手元の HEAD でマージする' --
+expect SUCCESS "$(merged 30 "$feature_head")" '番号なし: 今のブランチの PR を手元の HEAD でマージする' --
 
 setup no-arg-dry feature pass pass 0
 expect SUCCESS - '番号なし、--dry-run: 確かめるだけでマージしない' -- --dry-run
@@ -143,13 +146,13 @@ setup no-arg-no-pr main pass pass 0
 expect FAIL - '番号なし: 今のブランチに PR が無ければ FAIL を返す' --
 
 setup number-other-branch main pass pass 0
-expect SUCCESS "pr merge 24 --squash --match-head-commit $pr24_head" '番号あり: ブランチ名が PR と違う作業ツリーでも、PR の HEAD でマージする' -- 24
+expect SUCCESS "$(merged 24 "$pr24_head")" '番号あり: ブランチ名が PR と違う作業ツリーでも、PR の HEAD でマージする' -- 24
 
 setup number-dry main pass pass 0
 expect SUCCESS - '番号あり、--dry-run: 確かめるだけでマージしない' -- --dry-run 24
 
 setup number-on-other-pr feature pass pass 0
-expect SUCCESS "pr merge 24 --squash --match-head-commit $pr24_head" '番号あり: 今のブランチに別の PR があっても、渡した番号の PR をマージする' -- 24
+expect SUCCESS "$(merged 24 "$pr24_head")" '番号あり: 今のブランチに別の PR があっても、渡した番号の PR をマージする' -- 24
 
 setup number-missing main pass pass 0
 expect FAIL - '番号あり: 無い PR なら FAIL を返す' -- 99
