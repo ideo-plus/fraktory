@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -58,6 +58,21 @@ function applyReplacement(source, replace) {
   return source.replace(replace.from, () => replace.to);
 }
 
+/** base からの path を解決する。base の中に収まらない path は DefinitionError にする。 */
+function containedPath(base, path) {
+  const resolved = resolve(base, path);
+  const fromBase = relative(base, resolved);
+  if (fromBase === '' || fromBase === '..' || fromBase.startsWith(`..${sep}`) || isAbsolute(fromBase)) {
+    throw new DefinitionError(`spec ${JSON.stringify(path)} がリポジトリの中のファイルを指していない`);
+  }
+  return resolved;
+}
+
+/** 変異を写しにだけ書く。写しの外を指す spec は書く前に DefinitionError にする。 */
+function writeMutant(copy, spec, mutated) {
+  writeFileSync(containedPath(copy, spec), mutated);
+}
+
 function loadDefinition(path) {
   const definition = JSON.parse(readFileSync(resolve(root, path), 'utf8'));
   for (const key of ['spec', 'test']) {
@@ -65,6 +80,7 @@ function loadDefinition(path) {
       throw new DefinitionError(`${key} がない`);
     }
   }
+  containedPath(root, definition.spec);
   for (const key of ['actions', 'invariants', 'state_fields', 'mutants']) {
     if (!Array.isArray(definition[key]) || definition[key].length === 0) {
       throw new DefinitionError(`${key} が空でない配列でない`);
@@ -237,7 +253,7 @@ function judge(observation, expect) {
 function observeMutant(files, definition, source, mutant) {
   const mutated = applyReplacement(source, mutant.replace);
   return withRepositoryCopy(files, (copy) => {
-    writeFileSync(join(copy, definition.spec), mutated);
+    writeMutant(copy, definition.spec, mutated);
     const typecheck = run('quint', ['typecheck', definition.spec], { cwd: copy });
     if (typecheck.status !== 0) {
       throw new DefinitionError(`${mutant.id}: 変異の写しが型検査に通らない:\n${typecheck.output}`);
@@ -299,6 +315,26 @@ function selfCheck(definition, source, observations) {
     expectDefinitionError('対照3（0か所）', absent);
     expectDefinitionError('対照3（2か所以上）', repeated);
   }
+
+  withTemporaryDirectory((outer) => {
+    const copy = join(outer, 'copy');
+    mkdirSync(copy);
+    const escape = join(outer, 'escape.qnt');
+    for (const [label, spec] of [['対照4（../）', '../escape.qnt'], ['対照4（絶対パス）', escape]]) {
+      try {
+        writeMutant(copy, spec, '');
+        failures.push(`${label}: 写しの外を指す spec が定義の誤りとして弾かれなかった`);
+      } catch (error) {
+        if (!(error instanceof DefinitionError)) {
+          throw error;
+        }
+      }
+      if (existsSync(escape)) {
+        failures.push(`${label}: 写しの外にファイルを書いた`);
+        rmSync(escape);
+      }
+    }
+  });
   return failures;
 }
 
@@ -354,7 +390,7 @@ function main(definitionPath) {
     console.error(`自己検査の失敗: ${failure}`);
   }
   if (selfCheckFailures.length === 0) {
-    console.log('自己検査: 対照1、1b、2、3 はどれも期待どおり「拒否できない」か「定義の誤り」と判定された');
+    console.log('自己検査: 対照1、1b、2、3、4 はどれも期待どおり「拒否できない」か「定義の誤り」と判定された');
   }
 
   return survived === 0 && selfCheckFailures.length === 0 ? 0 : 1;
