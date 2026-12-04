@@ -9,8 +9,10 @@ workflow_system_commands:
 merge:
   workflow: fraktory-merge
 
-# manager がタスクに使ってよい workflow。書くとこの一覧だけになるので、builtin の default と simple も残す
+# auto_run: false で、takt-mcp の書き込みの道具が共有の manager daemon を自動で起動しないようにする（理由は docs/takt/README.md の「実行」）
+# workflows は manager がタスクに使ってよい workflow。書くとこの一覧だけになるので、builtin の default と simple も残す
 manager:
+  auto_run: false
   workflows:
     - default: 普通の機能追加や不具合の修正。計画からレビューまで一通り行う
     - simple: 1〜2 ファイルで済む小さな修正。軽い流れで進める

@@ -119,6 +119,8 @@ policy の `coding`、`testing` と knowledge の `architecture` は、`.takt/fa
 
 ## 実行
 
+TAKT のタスクは、リポジトリのルートで `takt run` を使って実行し、共有の manager daemon は使わない。2026-12-04 に、共有の daemon が自動で起動した直後に止まり、#18 の PR1 の実行も消えたためである。そこで `.takt/config.yaml` に `manager.auto_run: false` を置き、takt-mcp の書き込みの道具が daemon を自動で起動しないようにしている。
+
 TAKT のタスクは、通常の割当（Claude Opus）で流す。`.takt/config.yaml` の `manager.workflows` に `fraktory-domain-vo` を入れてあるので、ゴールのタスクとして投入できる。手元で1回流すときは次のようにする。
 
 ```sh
