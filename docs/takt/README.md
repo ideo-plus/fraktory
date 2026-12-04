@@ -127,15 +127,19 @@ TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits
 
 `.takt/config.yaml` の `merge.workflow` で、マージに `fraktory-merge` を使う。builtin の `merge-review-fix-simple` を写し、`merge` 工程を `scripts/takt/merge-pr.sh` に替えてある（差分はファイルの冒頭に書いてある）。TAKT はマージ工程も `origin` を外した複製で動かすので、`repository_identity: true` を宣言し、`gh` に対象のリポジトリを `GH_REPO` で渡している。
 
+`merge-pr.sh` の使い方は `scripts/takt/merge-pr.sh [--dry-run] [<PR 番号>]` である。`fraktory-merge` の `merge` 工程は引数なしで呼ぶ。手でマージするときは PR 番号を渡す。
+
 `merge-pr.sh` は次の順に進む。
 
-1. PR が OPEN で、PR の HEAD が手元の HEAD と一致することを確かめる。
-2. 必須のチェック `Fraktory CI Gate` を確かめる。終わっていなければ RETRY（`wait_ci` へ戻る）、通っていなければ FAIL。ほかのチェック（取り消された古い実行など）では止めない。
+1. PR を読み、OPEN であることを確かめる。PR 番号を渡さなければ、今のブランチの PR を探し、PR の HEAD が手元の HEAD と一致することも確かめる。PR 番号を渡せば、ブランチ名や手元の HEAD は見ず、読んだ PR の HEAD を 4 と 5 の `--match-head-commit` に使う。PR を読めなければ FAIL。
+2. 必須のチェック `Fraktory CI Gate` と `Check unresolved comments` を、この順に確かめる。終わっていないか、まだ無ければ RETRY（`wait_ci` へ戻る）、通っていなければ FAIL。ほかのチェック（取り消された古い実行など）では止めない。`Check unresolved comments` は `review-thread-resolution.yml` が載せる commit status で、未返信のレビューコメントがあると failure になる。fraktory（Free の非公開）にはブランチ保護が無いので、マージの前に止めるのはこのスクリプトだけである。
 3. 未解決のレビュースレッドが1件でもあれば FAIL。
 4. `gh pr merge --auto --squash --match-head-commit <HEAD>` を試す。マージされたら SUCCESS、自動マージが設定されたかマージキューに入ったら PARTIAL_SUCCESS を返す。PARTIAL_SUCCESS のときは、マージがまだ終わっていないことを `merge_pending` 工程が PR にコメントする。
 5. `--auto` が拒否されたら（今の fraktory は Free の非公開で拒否される）、`gh pr merge --squash --match-head-commit <HEAD>` で通常のマージに落とし、MERGED になったことを確かめる。
 
-`--dry-run` を付けると、4 の前で止まり、確認の結果だけを返す。
+`--dry-run` を付けると、4 の前で止まり、確認の結果だけを返す。引数の誤りは Outcome を書かずに終了コード 2 で止まる。
+
+`gh` をスタブに差し替えて Outcome とマージの引数を確かめるテストが `mise run test-takt-merge-pr`（`scripts/takt/test-merge-pr.sh`）にある。CI でも動く。
 
 ## 実行
 

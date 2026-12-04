@@ -89,6 +89,8 @@ jobs:
         run: mise run check-takt-generated
       - name: TAKT gate base
         run: mise run test-takt-gate-base
+      - name: TAKT merge-pr
+        run: mise run test-takt-merge-pr
       - name: Rust formatting
         run: cargo fmt --all --check
       - name: Clippy
