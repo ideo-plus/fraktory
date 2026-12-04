@@ -40,3 +40,16 @@ run = "scripts/verify-lean.sh"
 description = "コミット済みの生成ファイルと証明を Lean で検査する"
 tools = { "github:leanprover/lean4" = "4.36.0" }
 run = "scripts/verify-lean.sh build"
+
+[tasks.mutants-diff]
+description = "差分に当たる変異だけで cargo-mutants を流す（TAKT の検査ゲートが使う。差分のファイルは --in-diff で渡す）"
+tools = { "cargo:cargo-mutants" = "27.1.0" }
+run = "cargo mutants --workspace"
+
+[tasks.takt-generate]
+description = "prompts/ と workflow から、TAKT の facet、全工程ルール、Attractor の DOT を生成し直す"
+run = "node scripts/takt-generate.mjs"
+
+[tasks.check-takt-generated]
+description = "TAKT の facet、全工程ルール、DOT が正本から生成したものと一致するかを確かめる"
+run = "node scripts/takt-generate.mjs --check"

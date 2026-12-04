@@ -1,0 +1,319 @@
+# fraktory-domain の値オブジェクトを作る workflow。
+#
+# 各工程は Attractor の Node の種類1つに対応し、Outcome（SUCCESS、PARTIAL_SUCCESS、RETRY、FAIL、
+# SKIPPED）を返して、それで分岐する。同じ流れの DOT は docs/takt/fraktory-domain-vo.dot、工程と
+# Node の対応表は docs/takt/README.md にある。工程を変えたら、両方を合わせて直す。
+#
+# facet と全工程ルールは prompts/ が正本で、.takt/facets/ と .takt/workflows/rules/ は
+# scripts/takt-facets.mjs が生成する。persona だけは builtin の facet を名前で使う。
+name: fraktory-domain-vo
+description: >-
+  fraktory-domain の値オブジェクトを、設計と独立レビュー、失敗するテスト（RED）の確認、builtin の
+  development-core による計画・実装・レビュー、検査ゲート（Rust、Quint、.qnt の変異、Lean、
+  cargo-mutants --in-diff）の順で作る。
+max_steps: 120
+initial_step: design
+
+all_steps:
+  rules:
+    - ref: fraktory-domain-rules
+      position: before_instruction
+
+loop_monitors:
+  - cycle:
+      - design
+      - design_review
+    threshold: 3
+    judge:
+      persona: supervisor
+      instruction: fraktory-loop-judge
+      rules:
+        - condition: SUCCESS（前進している）
+          next: design
+        - condition: FAIL（前進していない）
+          next: ABORT
+  - cycle:
+      - write_tests
+      - verify_red
+    threshold: 3
+    judge:
+      persona: supervisor
+      instruction: fraktory-loop-judge
+      rules:
+        - condition: SUCCESS（前進している）
+          next: write_tests
+        - condition: FAIL（前進していない）
+          next: ABORT
+  - cycle:
+      - fix
+      - gate_rust
+    ignore_steps:
+      - gate_quint
+      - gate_qnt_mutants
+      - gate_lean
+      - gate_mutants
+    threshold: 4
+    judge:
+      persona: supervisor
+      instruction: fraktory-loop-judge
+      rules:
+        - condition: SUCCESS（前進している）
+          next: fix
+        - condition: FAIL（前進していない）
+          next: ABORT
+
+steps:
+  - name: design
+    description: 決定事項から設計ファイル（docs/design/）を書く。Attractor の codergen Node
+    edit: true
+    persona: planner
+    policy:
+      - coding
+      - testing
+      - design-planning
+    knowledge:
+      - attractor-vo-design
+      - architecture
+      - proptest
+      - quint-mbt
+      - aeneas-lean
+      - cargo-mutants
+    instruction: fraktory-design
+    rules:
+      - condition: SUCCESS（設計ファイルを書き、決定事項だけで決められない問いが残っていない）
+        next: design_review
+      - condition: FAIL（決定事項どうしが矛盾する、または決定事項だけでは設計を決められない）
+        next: ABORT
+
+  - name: design_review
+    description: 設計の書き手とは別の目で設計ファイルを読む。Attractor の codergen Node
+    edit: false
+    persona: architecture-reviewer
+    policy:
+      - coding
+      - testing
+      - review
+    knowledge:
+      - attractor-vo-design
+      - architecture
+      - proptest
+      - quint-mbt
+      - aeneas-lean
+    instruction: fraktory-design-review
+    rules:
+      - condition: SUCCESS（設計を承認する。直す必要のある指摘がない）
+        next: write_tests
+      - condition: RETRY（設計を直せば解消する指摘がある）
+        next: design
+      - condition: FAIL（決定事項と衝突し、設計を直しても解消しない）
+        next: ABORT
+
+  - name: write_tests
+    description: 設計ファイルのテストを、実装より先に書く。Attractor の codergen Node
+    edit: true
+    persona: coder
+    policy:
+      - coding
+      - testing
+    knowledge:
+      - attractor-vo-design
+      - architecture
+      - proptest
+      - quint-mbt
+    instruction: fraktory-write-tests
+    rules:
+      - condition: SUCCESS（設計ファイルのテストを書き終えた）
+        next: verify_red
+      - condition: RETRY（設計ファイルの不足で、テストを書けない）
+        next: design
+      - condition: FAIL（決定事項と衝突し、テストを書けない）
+        next: ABORT
+
+  - name: verify_red
+    description: 書いたテストが実装の前に失敗することを確かめる。Attractor の tool Node
+    kind: system
+    system_inputs:
+      - type: command
+        as: result
+        command: scripts/takt/gate.sh red
+        timeout_ms: 1800000
+    rules:
+      - condition: when(context.verify_red.result.exit_code == 0 && context.verify_red.result.stdout == "SUCCESS")
+        next: develop
+      - condition: when(context.verify_red.result.exit_code == 0 && context.verify_red.result.stdout == "RETRY")
+        next: write_tests
+      - condition: when(true)
+        next: ABORT
+
+  - name: develop
+    description: >-
+      builtin の development-core で計画・実装・レビュー・裁定済み指摘の修正を行う。DOT ではこの呼び出しを
+      1つの codergen Node として扱う（中の工程は coding agent の内部とみなす）
+    kind: workflow_call
+    call: development-core
+    args:
+      implementation_pool: coding-facets
+      implementation_workflow: development-implement-dynamic
+      remediation_workflow: development-remediation-dynamic
+      plan_instruction: fraktory-plan
+      plan_report_format: scenario-based-plan
+      plan_knowledge:
+        - attractor-vo-design
+        - architecture
+        - task-decomposition
+      replan_instruction: scenario-based-replan-implementation
+      testing_instruction: fraktory-tests-present
+      testing_report_format: scenario-based-test-report
+      testing_knowledge:
+        - attractor-vo-design
+        - architecture
+        - unit-testing
+        - proptest
+        - quint-mbt
+      development_knowledge:
+        - attractor-vo-design
+        - architecture
+        - implementation-semantics
+        - proptest
+        - quint-mbt
+        - aeneas-lean
+      fix_plan_instruction: scenario-based-fix-plan-from-review-resolution
+      fix_replan_instruction: scenario-based-fix-replan
+      fix_verification_replan_instruction: scenario-based-verification-replan
+      fix_plan_report_format: scenario-based-fix-plan
+      final_gate_instruction: scenario-based-supervise-review-resolution
+      implementation_companions:
+        fixed:
+          - ai-antipattern-review-companion
+          - testing-review-companion
+        pool: []
+        moderator: review-companion-moderator
+      reviewer_suite: development-review
+      review_policy_additions: []
+      review_policy:
+        - coding
+        - testing
+        - review
+        - architecture
+      review_knowledge:
+        - attractor-vo-design
+        - architecture
+        - unit-testing
+        - proptest
+        - quint-mbt
+    rules:
+      - condition: COMPLETE
+        next: gate_rust
+      - condition: ABORT
+        next: ABORT
+
+  - name: gate_rust
+    description: cargo fmt、clippy、ワークスペースのテスト。Attractor の tool Node
+    kind: system
+    system_inputs:
+      - type: command
+        as: result
+        command: scripts/takt/gate.sh rust
+        timeout_ms: 1800000
+    rules:
+      - condition: when(context.gate_rust.result.exit_code == 0 && context.gate_rust.result.stdout == "SUCCESS")
+        next: gate_quint
+      - condition: when(context.gate_rust.result.exit_code == 0 && context.gate_rust.result.stdout == "FAIL")
+        next: fix
+      - condition: when(true)
+        next: ABORT
+
+  - name: gate_quint
+    description: Quint の型検査、不変条件、モデルと Rust の照合（MBT）。Attractor の tool Node
+    kind: system
+    system_inputs:
+      - type: command
+        as: result
+        command: scripts/takt/gate.sh quint
+        timeout_ms: 1800000
+    rules:
+      - condition: when(context.gate_quint.result.exit_code == 0 && context.gate_quint.result.stdout == "SUCCESS")
+        next: gate_qnt_mutants
+      - condition: when(context.gate_quint.result.exit_code == 0 && context.gate_quint.result.stdout == "SKIPPED")
+        next: gate_qnt_mutants
+      - condition: when(context.gate_quint.result.exit_code == 0 && context.gate_quint.result.stdout == "FAIL")
+        next: fix
+      - condition: when(true)
+        next: ABORT
+
+  - name: gate_qnt_mutants
+    description: .qnt の変異を、最初に食い違った action と項目で拒否できるか。Attractor の tool Node
+    kind: system
+    system_inputs:
+      - type: command
+        as: result
+        command: scripts/takt/gate.sh qnt-mutants
+        timeout_ms: 1800000
+    rules:
+      - condition: when(context.gate_qnt_mutants.result.exit_code == 0 && context.gate_qnt_mutants.result.stdout == "SUCCESS")
+        next: gate_lean
+      - condition: when(context.gate_qnt_mutants.result.exit_code == 0 && context.gate_qnt_mutants.result.stdout == "SKIPPED")
+        next: gate_lean
+      - condition: when(context.gate_qnt_mutants.result.exit_code == 0 && context.gate_qnt_mutants.result.stdout == "FAIL")
+        next: fix
+      - condition: when(true)
+        next: ABORT
+
+  - name: gate_lean
+    description: Charon と Aeneas で Lean に変換し、証明を検査する。Attractor の tool Node
+    kind: system
+    system_inputs:
+      - type: command
+        as: result
+        command: scripts/takt/gate.sh lean
+        timeout_ms: 3600000
+    rules:
+      - condition: when(context.gate_lean.result.exit_code == 0 && context.gate_lean.result.stdout == "SUCCESS")
+        next: gate_mutants
+      - condition: when(context.gate_lean.result.exit_code == 0 && context.gate_lean.result.stdout == "SKIPPED")
+        next: gate_mutants
+      - condition: when(context.gate_lean.result.exit_code == 0 && context.gate_lean.result.stdout == "FAIL")
+        next: fix
+      - condition: when(true)
+        next: ABORT
+
+  - name: gate_mutants
+    description: 差分に当たる変異だけで cargo-mutants を流す（--in-diff）。Attractor の tool Node
+    kind: system
+    system_inputs:
+      - type: command
+        as: result
+        command: scripts/takt/gate.sh mutants
+        timeout_ms: 3600000
+    rules:
+      - condition: when(context.gate_mutants.result.exit_code == 0 && context.gate_mutants.result.stdout == "SUCCESS")
+        next: COMPLETE
+      - condition: when(context.gate_mutants.result.exit_code == 0 && context.gate_mutants.result.stdout == "PARTIAL_SUCCESS")
+        next: COMPLETE
+      - condition: when(context.gate_mutants.result.exit_code == 0 && context.gate_mutants.result.stdout == "SKIPPED")
+        next: COMPLETE
+      - condition: when(context.gate_mutants.result.exit_code == 0 && context.gate_mutants.result.stdout == "FAIL")
+        next: fix
+      - condition: when(true)
+        next: ABORT
+
+  - name: fix
+    description: 失敗した検査ゲートの原因を直し、検査をはじめからやり直す。Attractor の codergen Node
+    edit: true
+    persona: coder
+    policy:
+      - coding
+      - testing
+    knowledge:
+      - attractor-vo-design
+      - architecture
+      - proptest
+      - quint-mbt
+      - aeneas-lean
+      - cargo-mutants
+    instruction: fraktory-fix-gate
+    rules:
+      - condition: SUCCESS（失敗の原因を直した）
+        next: gate_rust
+      - condition: FAIL（決定事項か設計を変えないと直せない）
+        next: ABORT
