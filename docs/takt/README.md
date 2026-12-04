@@ -1,0 +1,126 @@
+# TAKT の workflow と Attractor の対応
+
+fraktory の開発は TAKT で回す。最終的には fraktory 自身で fraktory を開発する（セルフホスト）ので、TAKT の資産は Attractor の DOT パイプラインへ移しやすい形にしてある。決定事項は #19 にある。
+
+## 置き場所
+
+| もの | 置き場所 | 正本か |
+|------|----------|--------|
+| 工程のプロンプト（instruction、knowledge、policy） | `prompts/instructions/`、`prompts/knowledge/`、`prompts/policies/` | 正本。frontmatter も TAKT の指示行も持たない Markdown |
+| 全工程に全文で載せる短い規約 | `prompts/rules/` | 正本 |
+| TAKT が名前で引く facet | `.takt/facets/{instructions,knowledge,policies}/` | 生成物 |
+| TAKT の全工程ルール | `.takt/workflows/rules/` | 生成物 |
+| workflow | `.takt/workflows/fraktory-domain-vo.yaml`、`.takt/workflows/fraktory-merge.yaml` | 正本 |
+| 同じ流れの DOT | `docs/takt/fraktory-domain-vo.dot` | 生成物 |
+| persona | builtin の facet を名前で使う | TAKT に残す |
+| 検査ゲートとマージ | `scripts/takt/gate.sh`、`scripts/takt/merge-pr.sh` | 正本 |
+
+生成物は `mise run takt-generate`（`node scripts/takt-generate.mjs`）で作り直してコミットする。CI は `--check` で正本と食い違えば落とす。生成物を手で直さない。
+
+### prompts/ を名前で引ける facet に写す理由
+
+TAKT 0.77.0 で試した結果（#19）、fraktory 自身の工程からは `prompts/*.md` をパスで読めた。しかし builtin の `development-core` に `workflow_call` の引数で渡す facet は、パスでは渡せない。引数のパスは呼ばれる側（builtin の workflows ディレクトリ）を基準に解決されて失敗する。シンボリックリンクは拒否され、`{{include:}}` は `.takt/facets/partials/` の中しか読めない。そこで `prompts/` を正本にして、名前で引ける写しを生成する。
+
+builtin を継承する facet（policy の `coding` と `testing`、knowledge の `architecture`、instruction の `fraktory-plan` と `fraktory-tests-present`）は、生成時に本文の後ろへ `{extends: <親>}` の1行を足す。継承する親は `scripts/takt-generate.mjs` の `BUILTIN_PARENTS` に書く。本文を親より先に置くのは、TAKT がプロンプトに policy と knowledge の先頭 2,000 字しか載せないからである（全文は run の snapshot に書かれ、工程はそれを読む）。`{extends:}` の親は project、global（`~/.takt/facets/`）、builtin の順で探されるので、global に同じ名前の facet を置くと builtin の代わりにそれが使われる。
+
+必ず守らせる短い規約（no_std、parse と new の形、serde なし）は `prompts/rules/fraktory-domain-rules.md` に置く。TAKT の全工程ルール（`all_steps.rules`）は、`workflow_call` で呼んだ `development-core` の工程にも全文で載る。
+
+## Outcome
+
+工程の結果は Attractor の Outcome（SUCCESS、PARTIAL_SUCCESS、RETRY、FAIL、SKIPPED）にそろえ、分岐もそれで決める。
+
+| TAKT の工程 | 結果の返し方 | TAKT の条件 | DOT の辺の条件 |
+|-------------|--------------|-------------|----------------|
+| agent（codergen） | 応答の1行目に Outcome を書き、TAKT の判定でその条件を選ぶ | `SUCCESS（…）` のように Outcome で始まる条件 | `outcome=success` など（小文字） |
+| system（tool） | `scripts/takt/gate.sh` が標準出力に Outcome の1語だけを改行なしで書く | `when(context.<工程>.result.stdout == "SUCCESS")` | `context.tool.output=SUCCESS` |
+| system で判定できなかった | スクリプトが 0 以外で終わる | `when(true)` → ABORT | `outcome=fail` → exit |
+| workflow_call | 呼ばれた workflow が COMPLETE か ABORT を返す | `COMPLETE`、`ABORT` | `outcome=success`、`outcome=fail` |
+
+TAKT の ABORT と COMPLETE は、DOT ではどちらも `exit` への辺になる。どの工程にも `goal_gate=true` を付けてあるので、FAIL のまま `exit` に着いたときはパイプラインが失敗で終わる。
+
+## 工程と Node の対応（fraktory-domain-vo）
+
+| 工程 | TAKT の種類 | Attractor の Node | 結果と行き先 |
+|------|-------------|-------------------|--------------|
+| `design` | agent（planner、編集あり） | codergen（`box`） | SUCCESS → `design_review`、FAIL → 終了 |
+| `design_review` | agent（architecture-reviewer、読み取りのみ） | codergen（`box`） | SUCCESS → `write_tests`、RETRY → `design`、FAIL → 終了 |
+| `write_tests` | agent（coder、編集あり） | codergen（`box`） | SUCCESS → `verify_red`、RETRY → `design`、FAIL → 終了 |
+| `verify_red` | system（`gate.sh red`） | tool（`parallelogram`） | SUCCESS（テストが失敗した）→ `develop`、RETRY（最初から通った）→ `write_tests` |
+| `develop` | workflow_call（builtin の `development-core`） | codergen（`box`） | COMPLETE → `gate_rust`、ABORT → 終了 |
+| `gate_rust` | system（`gate.sh rust`） | tool | SUCCESS → `gate_quint`、FAIL → `fix` |
+| `gate_quint` | system（`gate.sh quint`） | tool | SUCCESS、SKIPPED → `gate_qnt_mutants`、FAIL → `fix` |
+| `gate_qnt_mutants` | system（`gate.sh qnt-mutants`） | tool | SUCCESS、SKIPPED → `gate_lean`、FAIL → `fix` |
+| `gate_lean` | system（`gate.sh lean`） | tool | SUCCESS、SKIPPED → `gate_mutants`、FAIL → `fix` |
+| `gate_mutants` | system（`gate.sh mutants`） | tool | SUCCESS、PARTIAL_SUCCESS、SKIPPED → 完了、FAIL → `fix` |
+| `fix` | agent（coder、編集あり） | codergen（`box`） | SUCCESS → `gate_rust`、FAIL → 終了 |
+
+DOT の codergen Node には、Attractor の `prompt` に工程の説明を入れ、独自の属性 `prompt_file`、`policy`、`knowledge`、`persona` に `prompts/` のパスを入れる。builtin の facet は `takt-builtin:<名前>` と書く。Attractor へ移すときは、これらのファイルの本文を `prompt` に展開する。
+
+### develop を1つの codergen Node として扱う
+
+`develop` は builtin の `development-core` を `workflow_call` で呼ぶ。中では計画、テストの追加、実装、専門レビュー、裁定済み指摘の修正、要件の確認が順に動く。DOT ではこれを1つの codergen Node として扱い、中の工程は coding agent の内部とみなす。そのぶん、DOT の粒度は `develop` のところだけ粗い。
+
+`development-implement` と `peer-review` を個別に呼んで Node を細かく対応させる案は採らなかった。決定事項（#19）は「builtin の `default` か `development-core` を `workflow_call` で呼び出す」で、builtin の計画・実装・レビューの流れと、その改良をそのまま受け取ることを優先した。個別に呼ぶと、`development-core` がつないでいる再計画（`replan`）と裁定の流れを、fraktory の側で写して保つことになる。
+
+`development-core` への引数は builtin の `default` と同じにし、次だけを替えている。
+
+| 引数 | 値 | 理由 |
+|------|----|------|
+| `plan_instruction` | `fraktory-plan` | 設計ファイルを正として計画させる |
+| `testing_instruction` | `fraktory-tests-present` | テストは書き済みで RED を確かめてある。消さず、足りない分だけ足させる |
+| `*_knowledge` | `attractor-vo-design`、`proptest`、`quint-mbt`、`aeneas-lean` を足す | 値オブジェクトの決定事項と検証の分担を渡す |
+
+policy の `coding`、`testing` と knowledge の `architecture` は、`.takt/facets/` に同じ名前の facet があるので、`development-core` の既定の引数のままでも fraktory の版が使われる。
+
+### 使わない Node の種類
+
+| Node | 使わない理由 |
+|------|--------------|
+| wait.human（`hexagon`） | TAKT のタスクは人の応答を待たずに流す（TAKT の `requires_user_input` は対話モードだけで効く）。人の判断が要るときは FAIL で止め、理由を応答に書く |
+| conditional（`diamond`） | TAKT は分岐を各工程の `rules` に持つ。DOT でも、各 Node から出る辺の条件で分岐し、分岐だけの Node を置かない |
+
+### DOT に表さないもの
+
+- `loop_monitors`: `design` と `design_review`、`write_tests` と `verify_red`、`fix` と検査ゲートの往復が上限に達したら、supervisor が前進しているかを判定し、前進していなければ止める。TAKT の実行時の見張りで、Node ではない。
+- `all_steps.rules`: 全工程に載せる規約。Attractor ではグラフ全体の属性かスタイルシートで表す。
+
+## 検査ゲート
+
+`scripts/takt/gate.sh <ゲート>` は、base（`origin/main` か `main` との分岐点）からの差分で対象を決める。コミットしていない変更と未追跡のファイルも差分に含める（TAKT は workflow の完了までコミットしない）。
+
+| ゲート | 動かすもの | SKIPPED になるとき |
+|--------|------------|--------------------|
+| `red` | `cargo test --workspace --no-fail-fast`。失敗すれば SUCCESS、通れば RETRY | なし（`.rs` と `.qnt` の変更がなければ RETRY） |
+| `rust` | `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --workspace` | なし |
+| `quint` | `mise run verify-model`、`mise run test-model` | `.rs` と `.qnt` の変更がない |
+| `qnt-mutants` | `mise run mutate-model` | `.qnt` の変更がない。変更があるのにタスクがなければ FAIL |
+| `lean` | `mise run verify-lean` | Lean の検証対象（`scripts/verify-lean.sh` の `crate_dir`）と `verification/lean/` の変更がない |
+| `mutants` | `mise run mutants-diff --in-diff <差分>`。missed は FAIL、時間切れだけなら PARTIAL_SUCCESS | `crates/*/src/` の変更がない |
+
+`.qnt` の変異検査の本体（`mutate-model`）は #18 の PR1 で作る。判定は「失敗すれば拒否」ではなく、最初に食い違った action と項目を名指して照合する（knowledge `quint-mbt`）。
+
+ログは `.takt/gate-logs/<ゲート>.log` に書き、FAIL のときは `.takt/gate-logs/last-failure.txt` に、ゲートの名前、ログのパス、理由を書く。`fix` 工程はこれを読む。TAKT は固定コマンドに `HOME` を渡さないので、スクリプトが利用者のホームを補う。標準出力と標準エラーの合計が 64KiB を超えると TAKT が工程ごと失敗させるので、標準エラーにはログの末尾だけを出す。
+
+## マージ（fraktory-merge）
+
+`.takt/config.yaml` の `merge.workflow` で、マージに `fraktory-merge` を使う。builtin の `merge-review-fix-simple` を写し、`merge` 工程だけを `scripts/takt/merge-pr.sh` に替えてある（差分はファイルの冒頭に書いてある）。
+
+`merge-pr.sh` は次の順に進む。
+
+1. PR が OPEN で、PR の HEAD が手元の HEAD と一致することを確かめる。
+2. CI を確かめる。終わっていなければ RETRY（`wait_ci` へ戻る）、失敗していれば FAIL。必須のチェック `Fraktory CI Gate` の成功がなければ FAIL。
+3. 未解決のレビュースレッドが1件でもあれば FAIL。
+4. `gh pr merge --auto --squash --match-head-commit <HEAD>` を試し、マージされたか、自動マージが設定されたか、マージキューに入ったかを確かめる。
+5. `--auto` が拒否されたら（今の fraktory は Free の非公開で拒否される）、`gh pr merge --squash --match-head-commit <HEAD>` で通常のマージに落とし、MERGED になったことを確かめる。
+
+`--dry-run` を付けると、4 の前で止まり、確認の結果だけを返す。
+
+## 実行
+
+TAKT のタスクは、通常の割当（Claude Opus）で流す。`.takt/config.yaml` の `manager.workflows` に `fraktory-domain-vo` を入れてあるので、ゴールのタスクとして投入できる。手元で1回流すときは次のようにする。
+
+```sh
+takt -w fraktory-domain-vo -t "<タスクの本文>"
+```
+
+`~/.takt` を変えずに試すときは、`TAKT_CONFIG_DIR` に別のディレクトリを指定し、そこへ `takt install claude-sdk` で provider を入れる。mock の provider（`--provider mock` と `TAKT_MOCK_SCENARIO`）を使うと、LLM を呼ばずに分岐だけを確かめられる。

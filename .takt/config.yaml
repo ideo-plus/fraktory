@@ -1,0 +1,14 @@
+# fraktory の TAKT 設定。~/.takt の設定に頼らず動くことを前提にする。
+language: ja
+base_branch: main
+
+# 検査ゲート（scripts/takt/gate.sh）とマージ（scripts/takt/merge-pr.sh）を system step の固定コマンドで動かす
+workflow_system_commands:
+  custom_scripts: true
+
+merge:
+  workflow: fraktory-merge
+
+manager:
+  workflows:
+    - fraktory-domain-vo: fraktory-domain の値オブジェクトを、設計と独立レビュー、RED の確認、実装とレビュー、検査ゲートの順で作る

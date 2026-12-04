@@ -85,6 +85,8 @@ jobs:
         with:
           version: "2026.10.17"
       - uses: ./.github/actions/quint-evaluator
+      - name: TAKT generated files
+        run: mise run check-takt-generated
       - name: Rust formatting
         run: cargo fmt --all --check
       - name: Clippy
