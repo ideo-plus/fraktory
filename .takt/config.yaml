@@ -9,6 +9,22 @@ workflow_system_commands:
 merge:
   workflow: fraktory-merge
 
+# claude-sdk の工程の既定は edit（SDK の acceptEdits）で、Bash は承認が要る。TAKT は非対話なので拒否される。
+# cargo、rustfmt、mise、gh を実行する工程だけを full にする。キーは工程名で、workflow_call で呼んだ
+# builtin の workflow の工程にも同じ名前で当たる（write_tests と fix は fraktory-domain-vo と builtin の両方）。
+# 読むだけの工程（設計レビュー、計画、レビュー、修正の確認、最終ゲート）は edit のままにする。
+# 作業をクローンの中に限ることは prompts/rules/fraktory-domain-rules.md に書いてある。
+provider_profiles:
+  claude-sdk:
+    default_permission_mode: edit
+    step_permission_overrides:
+      design: full # fraktory-domain-vo
+      write_tests: full # fraktory-domain-vo と development-core
+      fix: full # fraktory-domain-vo と development-remediation-dynamic
+      implement: full # development-implement-dynamic
+      reimplement: full # development-implement-dynamic
+      fix-retry: full # development-remediation-dynamic
+
 # auto_run: false で、takt-mcp の書き込みの道具が共有の manager daemon を自動で起動しないようにする（理由は docs/takt/README.md の「実行」）
 # workflows は manager がタスクに使ってよい workflow。書くとこの一覧だけになるので、builtin の default と simple も残す
 manager:

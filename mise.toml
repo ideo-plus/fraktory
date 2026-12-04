@@ -14,6 +14,10 @@ run = "scripts/install-hooks.sh"
 description = "一時的な bare リポジトリに push して、pre-push フックが main への push だけを止めることを確かめる"
 run = "scripts/test-pre-push.sh"
 
+[tasks.test-takt-gate-base]
+description = "TAKT がタスクに作る複製の形ごとに、検査ゲートが正しい base を選ぶことを確かめる"
+run = "scripts/takt/test-gate-base.sh"
+
 [tasks.test-model]
 description = "Quint のモデルと Rust の動作を照合する"
 depends = ["check-model"]
