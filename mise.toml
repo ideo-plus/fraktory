@@ -3,7 +3,7 @@
 _.path = ["/Users/j5ik2o/local/takt-custom/bin"]
 
 [tools]
-node = "24.22.0"
+node = "24.22.3"
 "npm:@informalsystems/quint" = "0.32.0"
 
 [tasks.install-hooks]
