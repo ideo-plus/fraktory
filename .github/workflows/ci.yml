@@ -101,6 +101,8 @@ jobs:
         run: java -version
       - name: Quint model type check and invariants
         run: mise run verify-model
+      - name: Quint model mutation testing
+        run: mise run mutate-model
       - name: Workspace tests
         id: workspace_tests
         run: mise exec -- cargo test --workspace --locked

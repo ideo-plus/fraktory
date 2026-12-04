@@ -1,0 +1,76 @@
+//! `FidelityMode` の受理と拒否、`parse` と `Display` の性質。
+
+#[path = "support/name_mutation.rs"]
+mod name_mutation;
+
+use fraktory_domain::attractor::{FidelityMode, ParseFidelityModeError};
+use name_mutation::mutated_name;
+use proptest::prelude::*;
+
+const NAMES: [&str; 6] = ["full", "truncate", "compact", "summary:low", "summary:medium", "summary:high"];
+
+const MODES_BY_NAME: [(&str, FidelityMode); 6] = [
+  ("full", FidelityMode::Full),
+  ("truncate", FidelityMode::Truncate),
+  ("compact", FidelityMode::Compact),
+  ("summary:low", FidelityMode::SummaryLow),
+  ("summary:medium", FidelityMode::SummaryMedium),
+  ("summary:high", FidelityMode::SummaryHigh),
+];
+
+fn any_fidelity_mode() -> impl Strategy<Value = FidelityMode> {
+  prop_oneof![
+    Just(FidelityMode::Full),
+    Just(FidelityMode::Truncate),
+    Just(FidelityMode::Compact),
+    Just(FidelityMode::SummaryLow),
+    Just(FidelityMode::SummaryMedium),
+    Just(FidelityMode::SummaryHigh),
+  ]
+}
+
+#[test]
+fn each_spec_name_parses_to_its_mode() {
+  for (name, mode) in MODES_BY_NAME {
+    assert_eq!(FidelityMode::parse(name), Ok(mode), "{name}");
+  }
+}
+
+#[test]
+fn empty_text_is_rejected_as_empty() {
+  assert_eq!(FidelityMode::parse(""), Err(ParseFidelityModeError::Empty));
+}
+
+#[test]
+fn variations_of_names_are_rejected_as_unlisted() {
+  for text in ["summary", "summary:", "summary_low", "summary:lowest"] {
+    assert_eq!(FidelityMode::parse(text), Err(ParseFidelityModeError::UnlistedName), "{text:?}");
+  }
+}
+
+proptest! {
+  #[test]
+  fn display_round_trips_through_parse(mode in any_fidelity_mode()) {
+    prop_assert_eq!(FidelityMode::parse(&mode.to_string()), Ok(mode));
+  }
+
+  #[test]
+  fn only_names_in_the_table_are_accepted(
+    text in prop_oneof![any::<String>(), proptest::sample::select(NAMES.to_vec()).prop_map(String::from), mutated_name(&NAMES)],
+  ) {
+    match FidelityMode::parse(&text) {
+      | Ok(mode) => prop_assert_eq!(mode.to_string(), text),
+      | Err(_) => prop_assert!(!NAMES.contains(&text.as_str()), "表の名前 {:?} が拒否された", text),
+    }
+  }
+
+  #[test]
+  fn name_broken_in_one_place_is_rejected_as_unlisted(text in mutated_name(&NAMES)) {
+    prop_assert_eq!(FidelityMode::parse(&text), Err(ParseFidelityModeError::UnlistedName));
+  }
+
+  #[test]
+  fn parse_does_not_panic_on_any_text(text in any::<String>()) {
+    let _ = FidelityMode::parse(&text);
+  }
+}

@@ -47,3 +47,8 @@
 #![deny(clippy::if_same_then_else)]
 #![deny(clippy::cmp_null)]
 #![deny(unreachable_pub)]
+#![no_std]
+
+extern crate alloc;
+
+pub mod attractor;

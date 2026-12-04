@@ -1,0 +1,74 @@
+//! `StageStatus` の受理と拒否、`parse` と `Display` の性質。
+
+#[path = "support/name_mutation.rs"]
+mod name_mutation;
+
+use fraktory_domain::attractor::{ParseStageStatusError, StageStatus};
+use name_mutation::mutated_name;
+use proptest::prelude::*;
+
+const NAMES: [&str; 5] = ["success", "partial_success", "retry", "fail", "skipped"];
+
+const STATUSES_BY_NAME: [(&str, StageStatus); 5] = [
+  ("success", StageStatus::Success),
+  ("partial_success", StageStatus::PartialSuccess),
+  ("retry", StageStatus::Retry),
+  ("fail", StageStatus::Fail),
+  ("skipped", StageStatus::Skipped),
+];
+
+fn any_stage_status() -> impl Strategy<Value = StageStatus> {
+  prop_oneof![
+    Just(StageStatus::Success),
+    Just(StageStatus::PartialSuccess),
+    Just(StageStatus::Retry),
+    Just(StageStatus::Fail),
+    Just(StageStatus::Skipped),
+  ]
+}
+
+#[test]
+fn each_spec_name_parses_to_its_status() {
+  for (name, status) in STATUSES_BY_NAME {
+    assert_eq!(StageStatus::parse(name), Ok(status), "{name}");
+  }
+}
+
+#[test]
+fn empty_text_is_rejected_as_empty() {
+  assert_eq!(StageStatus::parse(""), Err(ParseStageStatusError::Empty));
+}
+
+#[test]
+fn variations_of_names_are_rejected_as_unlisted() {
+  for text in ["SUCCESS", "partial-success"] {
+    assert_eq!(StageStatus::parse(text), Err(ParseStageStatusError::UnlistedName), "{text:?}");
+  }
+}
+
+proptest! {
+  #[test]
+  fn display_round_trips_through_parse(status in any_stage_status()) {
+    prop_assert_eq!(StageStatus::parse(&status.to_string()), Ok(status));
+  }
+
+  #[test]
+  fn only_names_in_the_table_are_accepted(
+    text in prop_oneof![any::<String>(), proptest::sample::select(NAMES.to_vec()).prop_map(String::from), mutated_name(&NAMES)],
+  ) {
+    match StageStatus::parse(&text) {
+      | Ok(status) => prop_assert_eq!(status.to_string(), text),
+      | Err(_) => prop_assert!(!NAMES.contains(&text.as_str()), "表の名前 {:?} が拒否された", text),
+    }
+  }
+
+  #[test]
+  fn name_broken_in_one_place_is_rejected_as_unlisted(text in mutated_name(&NAMES)) {
+    prop_assert_eq!(StageStatus::parse(&text), Err(ParseStageStatusError::UnlistedName));
+  }
+
+  #[test]
+  fn parse_does_not_panic_on_any_text(text in any::<String>()) {
+    let _ = StageStatus::parse(&text);
+  }
+}

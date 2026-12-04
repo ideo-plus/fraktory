@@ -1,0 +1,119 @@
+//! `HandlerType` の組み込みと独自の分類、`parse` と `Display` の性質。
+
+#[path = "support/name_mutation.rs"]
+mod name_mutation;
+
+use fraktory_domain::attractor::{BuiltInHandlerType, CustomHandlerType, HandlerType, ParseHandlerTypeError};
+use name_mutation::mutated_name;
+use proptest::prelude::*;
+
+const BUILT_IN_NAMES: [&str; 9] = [
+  "start",
+  "exit",
+  "codergen",
+  "wait.human",
+  "conditional",
+  "parallel",
+  "parallel.fan_in",
+  "tool",
+  "stack.manager_loop",
+];
+
+const BUILT_INS_BY_NAME: [(&str, BuiltInHandlerType); 9] = [
+  ("start", BuiltInHandlerType::Start),
+  ("exit", BuiltInHandlerType::Exit),
+  ("codergen", BuiltInHandlerType::Codergen),
+  ("wait.human", BuiltInHandlerType::WaitHuman),
+  ("conditional", BuiltInHandlerType::Conditional),
+  ("parallel", BuiltInHandlerType::Parallel),
+  ("parallel.fan_in", BuiltInHandlerType::ParallelFanIn),
+  ("tool", BuiltInHandlerType::Tool),
+  ("stack.manager_loop", BuiltInHandlerType::StackManagerLoop),
+];
+
+fn any_built_in_handler_type() -> impl Strategy<Value = BuiltInHandlerType> {
+  prop_oneof![
+    Just(BuiltInHandlerType::Start),
+    Just(BuiltInHandlerType::Exit),
+    Just(BuiltInHandlerType::Codergen),
+    Just(BuiltInHandlerType::WaitHuman),
+    Just(BuiltInHandlerType::Conditional),
+    Just(BuiltInHandlerType::Parallel),
+    Just(BuiltInHandlerType::ParallelFanIn),
+    Just(BuiltInHandlerType::Tool),
+    Just(BuiltInHandlerType::StackManagerLoop),
+  ]
+}
+
+/// 空でなく、組み込みの名前と一致しない文字列。組み込みの名前の近くの入力を混ぜる。
+fn custom_name() -> impl Strategy<Value = String> {
+  prop_oneof![any::<String>(), mutated_name(&BUILT_IN_NAMES)].prop_filter("空文字か組み込みの名前", |text| {
+    !text.is_empty() && !BUILT_IN_NAMES.contains(&text.as_str())
+  })
+}
+
+fn any_handler_type() -> impl Strategy<Value = HandlerType> {
+  prop_oneof![
+    any_built_in_handler_type().prop_map(HandlerType::BuiltIn),
+    custom_name().prop_map(|text| {
+      HandlerType::Custom(CustomHandlerType::parse(&text).expect("生成した名前は独自の名前として正しい"))
+    }),
+  ]
+}
+
+#[test]
+fn built_in_names_are_classified_as_built_in() {
+  for (name, built_in) in BUILT_INS_BY_NAME {
+    assert_eq!(HandlerType::parse(name), Ok(HandlerType::BuiltIn(built_in)), "{name}");
+  }
+}
+
+#[test]
+fn variations_of_built_in_names_are_classified_as_custom() {
+  for text in ["Tool", "tool "] {
+    match HandlerType::parse(text) {
+      | Ok(HandlerType::Custom(custom)) => assert_eq!(custom.to_string(), text),
+      | other => panic!("{text:?} は Custom になるはずが {other:?} だった"),
+    }
+  }
+}
+
+#[test]
+fn whitespace_only_names_are_classified_as_custom() {
+  for text in [" ", "\t", "\n"] {
+    match HandlerType::parse(text) {
+      | Ok(HandlerType::Custom(custom)) => assert_eq!(custom.to_string(), text),
+      | other => panic!("{text:?} は Custom になるはずが {other:?} だった"),
+    }
+  }
+}
+
+#[test]
+fn empty_text_is_rejected_as_empty() {
+  assert_eq!(HandlerType::parse(""), Err(ParseHandlerTypeError::Empty));
+}
+
+proptest! {
+  #[test]
+  fn display_round_trips_through_parse(handler in any_handler_type()) {
+    prop_assert_eq!(HandlerType::parse(&handler.to_string()), Ok(handler));
+  }
+
+  #[test]
+  fn parse_does_not_panic_on_any_text(text in any::<String>()) {
+    let _ = HandlerType::parse(&text);
+  }
+
+  #[test]
+  fn built_in_name_is_classified_as_built_in(built_in in any_built_in_handler_type()) {
+    prop_assert_eq!(HandlerType::parse(&built_in.to_string()), Ok(HandlerType::BuiltIn(built_in)));
+  }
+
+  #[test]
+  fn non_empty_non_built_in_name_is_classified_as_custom(text in custom_name()) {
+    match HandlerType::parse(&text) {
+      | Ok(HandlerType::Custom(custom)) => prop_assert_eq!(custom.to_string(), text),
+      | other => prop_assert!(false, "{:?} は Custom になるはずが {:?} だった", text, other),
+    }
+  }
+}

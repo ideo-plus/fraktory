@@ -1,0 +1,92 @@
+//! `BuiltInHandlerType` の受理と拒否、`parse` と `Display` の性質。
+
+#[path = "support/name_mutation.rs"]
+mod name_mutation;
+
+use fraktory_domain::attractor::{BuiltInHandlerType, ParseBuiltInHandlerTypeError};
+use name_mutation::mutated_name;
+use proptest::prelude::*;
+
+const NAMES: [&str; 9] = [
+  "start",
+  "exit",
+  "codergen",
+  "wait.human",
+  "conditional",
+  "parallel",
+  "parallel.fan_in",
+  "tool",
+  "stack.manager_loop",
+];
+
+const HANDLERS_BY_NAME: [(&str, BuiltInHandlerType); 9] = [
+  ("start", BuiltInHandlerType::Start),
+  ("exit", BuiltInHandlerType::Exit),
+  ("codergen", BuiltInHandlerType::Codergen),
+  ("wait.human", BuiltInHandlerType::WaitHuman),
+  ("conditional", BuiltInHandlerType::Conditional),
+  ("parallel", BuiltInHandlerType::Parallel),
+  ("parallel.fan_in", BuiltInHandlerType::ParallelFanIn),
+  ("tool", BuiltInHandlerType::Tool),
+  ("stack.manager_loop", BuiltInHandlerType::StackManagerLoop),
+];
+
+fn any_built_in_handler_type() -> impl Strategy<Value = BuiltInHandlerType> {
+  prop_oneof![
+    Just(BuiltInHandlerType::Start),
+    Just(BuiltInHandlerType::Exit),
+    Just(BuiltInHandlerType::Codergen),
+    Just(BuiltInHandlerType::WaitHuman),
+    Just(BuiltInHandlerType::Conditional),
+    Just(BuiltInHandlerType::Parallel),
+    Just(BuiltInHandlerType::ParallelFanIn),
+    Just(BuiltInHandlerType::Tool),
+    Just(BuiltInHandlerType::StackManagerLoop),
+  ]
+}
+
+#[test]
+fn each_spec_name_parses_to_its_handler_type() {
+  for (name, handler) in HANDLERS_BY_NAME {
+    assert_eq!(BuiltInHandlerType::parse(name), Ok(handler), "{name}");
+  }
+}
+
+#[test]
+fn empty_text_is_rejected_as_empty() {
+  assert_eq!(BuiltInHandlerType::parse(""), Err(ParseBuiltInHandlerTypeError::Empty));
+}
+
+#[test]
+fn variations_of_names_are_rejected_as_unlisted() {
+  for text in ["wait_human", "Tool", "tool ", "parallel.fan"] {
+    assert_eq!(BuiltInHandlerType::parse(text), Err(ParseBuiltInHandlerTypeError::UnlistedName), "{text:?}");
+  }
+}
+
+proptest! {
+  #[test]
+  fn display_round_trips_through_parse(handler in any_built_in_handler_type()) {
+    prop_assert_eq!(BuiltInHandlerType::parse(&handler.to_string()), Ok(handler));
+  }
+
+  #[test]
+  fn only_names_in_the_table_are_accepted(
+    text in prop_oneof![any::<String>(), proptest::sample::select(NAMES.to_vec()).prop_map(String::from), mutated_name(&NAMES)],
+  ) {
+    match BuiltInHandlerType::parse(&text) {
+      | Ok(handler) => prop_assert_eq!(handler.to_string(), text),
+      | Err(_) => prop_assert!(!NAMES.contains(&text.as_str()), "表の名前 {:?} が拒否された", text),
+    }
+  }
+
+  #[test]
+  fn name_broken_in_one_place_is_rejected_as_unlisted(text in mutated_name(&NAMES)) {
+    prop_assert_eq!(BuiltInHandlerType::parse(&text), Err(ParseBuiltInHandlerTypeError::UnlistedName));
+  }
+
+  #[test]
+  fn parse_does_not_panic_on_any_text(text in any::<String>()) {
+    let _ = BuiltInHandlerType::parse(&text);
+  }
+}

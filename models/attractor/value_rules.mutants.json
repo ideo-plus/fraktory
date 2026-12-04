@@ -1,0 +1,41 @@
+{
+  "spec": "models/attractor/value_rules.qnt",
+  "test": "value_rules_mbt",
+  "actions": ["init", "resolveShape"],
+  "state_fields": ["shape_text", "handler_text"],
+  "invariants": ["shapeMappingIsBijective", "namesAreDistinct", "terminalHandlersComeFromTerminalShapes"],
+  "mutants": [
+    {
+      "id": "house-maps-to-tool",
+      "replace": { "from": "| House => StackManagerLoop", "to": "| House => Tool" },
+      "expect": {
+        "violated_invariants": ["shapeMappingIsBijective"],
+        "mbt": { "action": "resolveShape", "item": "handler_text" }
+      }
+    },
+    {
+      "id": "mdiamond-maps-to-codergen",
+      "replace": { "from": "| Mdiamond => Start", "to": "| Mdiamond => Codergen" },
+      "expect": {
+        "violated_invariants": ["shapeMappingIsBijective", "terminalHandlersComeFromTerminalShapes"],
+        "mbt": { "action": "resolveShape", "item": "handler_text" }
+      }
+    },
+    {
+      "id": "fan-in-named-parallel",
+      "replace": { "from": "| ParallelFanIn => \"parallel.fan_in\"", "to": "| ParallelFanIn => \"parallel\"" },
+      "expect": {
+        "violated_invariants": ["namesAreDistinct"],
+        "mbt": { "action": "resolveShape", "item": "handler_text" }
+      }
+    },
+    {
+      "id": "parallelogram-capitalized",
+      "replace": { "from": "| Parallelogram => \"parallelogram\"", "to": "| Parallelogram => \"Parallelogram\"" },
+      "expect": {
+        "violated_invariants": [],
+        "mbt": { "action": "resolveShape", "item": "parse" }
+      }
+    }
+  ]
+}
