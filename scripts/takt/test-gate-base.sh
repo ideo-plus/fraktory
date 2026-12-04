@@ -82,6 +82,13 @@ expect "$work/main" SKIPPED 'main を基点にしたタスクで、変更なし'
 add_task_qnt "$work/main"
 expect "$work/main" FAIL 'main を基点にしたタスクで、.qnt を足した'
 
+clone_from_branch "$work/main-prefix" "$goal"
+add_task_qnt "$work/main-prefix"
+git -C "$work/main-prefix" add -A
+git_quiet -C "$work/main-prefix" -c user.email=test@example.com -c user.name=test commit -m task
+git -C "$work/main-prefix" update-ref refs/remotes/origin/main/topic HEAD
+expect "$work/main-prefix" FAIL 'origin/main/topic があっても origin/main とみなさない（.qnt をコミットした）'
+
 clone_from_branch "$work/two-goals" "$goal"
 git -C "$work/two-goals" branch takt/20261204T1200-goal-00000000 HEAD
 expect "$work/two-goals" ambiguous 'ゴールのブランチが2つある複製では、推測せずに止まる'

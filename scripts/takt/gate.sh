@@ -51,7 +51,14 @@ base_commit() {
   # 基点の名前は固定コマンドに渡らないので、ref から決める。候補が複数あれば推測せずに止める。
   for pattern in refs/takt/base/ refs/remotes/origin/main refs/heads/main \
     "refs/heads/takt/*-goal-$hex$hex$hex$hex$hex$hex$hex$hex"; do
-    refs=$(git for-each-ref --format='%(refname)' "$pattern")
+    if [[ "$pattern" == */ || "$pattern" == *'*'* ]]; then
+      refs=$(git for-each-ref --format='%(refname)' "$pattern")
+    elif git show-ref --verify --quiet "$pattern"; then
+      # for-each-ref は refs/heads/main で refs/heads/main/topic にも当たるので、固定の名前は完全一致で見る。
+      refs=$pattern
+    else
+      continue
+    fi
     [[ -z "$refs" ]] && continue
     if [[ "$refs" == *$'\n'* ]]; then
       printf 'base の候補が複数ある: %s\n' "$(tr '\n' ' ' <<<"$refs")" >&2
