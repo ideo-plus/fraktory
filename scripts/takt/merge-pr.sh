@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# TAKT の workflow fraktory-merge のマージ工程。今のブランチの PR をマージする。Attractor の tool Node にあたる。
+# TAKT の workflow fraktory-merge のマージ工程。PR をマージする。Attractor の tool Node にあたる。
 #
-#   scripts/takt/merge-pr.sh [--dry-run]
+#   scripts/takt/merge-pr.sh [--dry-run] [<PR 番号>]
+#
+# PR 番号を渡さなければ、今のブランチの PR を、その HEAD が手元の HEAD と一致するときだけマージする（TAKT はこちら）。
+# PR 番号を渡すと、ブランチ名や手元の HEAD に関係なくその PR を読み、読んだ PR の HEAD に固定してマージする。
 #
 # 標準出力には Outcome（SUCCESS、PARTIAL_SUCCESS、RETRY、FAIL）の1語だけを改行なしで書き、理由は標準エラーに書く。
 #   SUCCESS          マージした（MERGED を確かめた）
 #   PARTIAL_SUCCESS  自動マージを設定したか、マージキューに入れた。マージはまだ終わっていない
-#   RETRY            CI がまだ終わっていない
-#   FAIL     CI が失敗した、未解決のレビュースレッドがある、HEAD が食い違う、マージを拒否された
-# --dry-run はマージの前で止まり、確認の結果だけを返す。
+#   RETRY            必須のチェックがまだ終わっていないか、まだ無い
+#   FAIL             PR を読めない、必須のチェックが通っていない、未解決のレビュースレッドがある、
+#                    HEAD が食い違う、マージを拒否された
+# --dry-run はマージの前で止まり、確認の結果だけを返す。引数の誤りは Outcome を書かずに終了コード 2 で止まる。
 #
 # マージはマージキューと自動マージを前提にする。gh pr merge --auto を試し、自動マージが設定されたか、
 # キューに入ったかを確かめる。今の fraktory（Free の非公開）では --auto が拒否されるので、そのときは
-# --match-head-commit で HEAD を固定した通常のマージに落とす。どちらの経路でも、先に CI と
+# --match-head-commit で HEAD を固定した通常のマージに落とす。どちらの経路でも、先に必須のチェックと
 # 未解決のレビュースレッドを確かめる（自動マージが無効な場では --auto がすぐマージすることがあるため）。
 set -euo pipefail
 
@@ -22,11 +26,27 @@ if [[ -z "${HOME:-}" ]]; then
   export HOME
 fi
 
-required_check="Fraktory CI Gate"
+# Check unresolved comments は review-thread-resolution の workflow が載せる commit status で、
+# 未返信のレビューコメントがあると failure になる。fraktory にはブランチ保護が無いので、ここで止める。
+required_checks=("Fraktory CI Gate" "Check unresolved comments")
 dry_run=false
-if [[ "${1:-}" == --dry-run ]]; then
-  dry_run=true
-fi
+number=
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) dry_run=true ;;
+    '' | *[!0-9]*)
+      printf 'usage: %s [--dry-run] [<PR 番号>]\n' "$0" >&2
+      exit 2
+      ;;
+    *)
+      if [[ -n "$number" ]]; then
+        printf 'usage: %s [--dry-run] [<PR 番号>]\n' "$0" >&2
+        exit 2
+      fi
+      number=$arg
+      ;;
+  esac
+done
 
 finish() {
   printf 'merge: %s\n' "$2" >&2
@@ -34,26 +54,36 @@ finish() {
   exit 0
 }
 
-pr=$(gh pr view --json number,headRefOid,state --jq '"\(.number) \(.headRefOid) \(.state)"')
+# 番号が空なら gh は今のブランチの PR を探す。
+if ! pr=$(gh pr view ${number:+"$number"} --json number,headRefOid,state --jq '"\(.number) \(.headRefOid) \(.state)"'); then
+  finish FAIL "PR ${number:+#$number }を読めない"
+fi
+given_number=$number
 read -r number head state <<<"$pr"
-local_head=$(git rev-parse HEAD)
 if [[ "$state" != OPEN ]]; then
   finish FAIL "PR #$number は $state で、マージできない"
 fi
-if [[ "$head" != "$local_head" ]]; then
-  finish FAIL "PR #$number の HEAD（$head）が手元の HEAD（$local_head）と食い違う"
+if [[ -z "$given_number" ]]; then
+  local_head=$(git rev-parse HEAD)
+  if [[ "$head" != "$local_head" ]]; then
+    finish FAIL "PR #$number の HEAD（$head）が手元の HEAD（$local_head）と食い違う"
+  fi
 fi
 
 # 判定に使うのは必須のチェックだけにする。ほかのチェック（取り消された古い実行など）では止めない。
+# gh pr checks は check run と commit status のどちらも、名前（status は context）ごとの最新を返す。
 # 未解決のレビュースレッドは、チェックの結果ではなく下で直接数える。
-buckets=$(gh pr checks "$number" --json name,bucket \
-  --jq ".[] | select(.name == \"$required_check\") | .bucket" || true)
-if [[ -z "$buckets" ]] || grep -qx pending <<<"$buckets"; then
-  finish RETRY "PR #$number の必須のチェック「$required_check」がまだ終わっていない"
-fi
-if grep -qvx pass <<<"$buckets"; then
-  finish FAIL "PR #$number の必須のチェック「$required_check」が通っていない（$(paste -sd, - <<<"$buckets")）"
-fi
+# gh pr checks は終わっていないチェックや失敗したチェックがあると 0 以外で終わるので、終了コードは見ない。
+checks=$(gh pr checks "$number" --json name,bucket --jq '.[] | "\(.bucket) \(.name)"' || true)
+for required_check in "${required_checks[@]}"; do
+  buckets=$(awk -v name="$required_check" '{ bucket = $1; sub(/^[^ ]+ /, "") } $0 == name { print bucket }' <<<"$checks")
+  if [[ -z "$buckets" ]] || grep -qx pending <<<"$buckets"; then
+    finish RETRY "PR #$number の必須のチェック「$required_check」がまだ終わっていない"
+  fi
+  if grep -qvx pass <<<"$buckets"; then
+    finish FAIL "PR #$number の必須のチェック「$required_check」が通っていない（$(paste -sd, - <<<"$buckets")）"
+  fi
+done
 
 repo=$(gh repo view --json owner,name --jq '"\(.owner.login) \(.name)"')
 read -r owner name <<<"$repo"
@@ -75,7 +105,7 @@ if ((unresolved > 0)); then
 fi
 
 if [[ "$dry_run" == true ]]; then
-  finish SUCCESS "PR #$number は CI が通り、未解決のレビュースレッドがない。--dry-run のためマージしない（HEAD $head）"
+  finish SUCCESS "PR #$number は必須のチェックが通り、未解決のレビュースレッドがない。--dry-run のためマージしない（HEAD $head）"
 fi
 
 if auto_error=$(gh pr merge "$number" --auto --squash --match-head-commit "$head" 2>&1); then

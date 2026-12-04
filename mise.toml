@@ -18,6 +18,10 @@ run = "scripts/test-pre-push.sh"
 description = "TAKT がタスクに作る複製の形ごとに、検査ゲートが正しい base を選ぶことを確かめる"
 run = "scripts/takt/test-gate-base.sh"
 
+[tasks.test-takt-merge-pr]
+description = "gh をスタブに差し替え、マージ工程の merge-pr.sh が PR の状態ごとに期待の Outcome を返すことを確かめる"
+run = "scripts/takt/test-merge-pr.sh"
+
 [tasks.test-model]
 description = "Attractor の参照モデル（Shape→HandlerType）と Rust の値オブジェクトを照合する"
 depends = ["check-model"]
