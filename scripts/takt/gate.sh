@@ -83,6 +83,17 @@ lean_crate_dir() {
   printf '%s' "$dir"
 }
 
+failure_points_at_change() {
+  local file
+  while IFS= read -r file; do
+    case "$file" in
+      *.rs) grep -qF -e "--> $file:" -e "panicked at $file:" "$log" && return 0 ;;
+      *.qnt) grep -qF "$(basename "$file")" "$log" && return 0 ;;
+    esac
+  done < <(changed_matching '\.(rs|qnt)$')
+  return 1
+}
+
 has_mise_task() {
   mise tasks ls --no-header 2>/dev/null | awk '{print $1}' | grep -qx "$1"
 }
@@ -107,7 +118,11 @@ case "$gate" in
     if run_logged mise exec -- cargo test --workspace --locked --no-fail-fast; then
       finish RETRY "実装の前からテストが通った。テストが何も確かめていない疑いがある"
     fi
-    finish SUCCESS "テストが失敗した（RED）"
+    # 失敗すれば RED とはみなさない。失敗の場所が変更したファイルを指すときだけ RED と認める。
+    if ! failure_points_at_change; then
+      finish RETRY "テストは失敗したが、失敗の場所が変更したファイルを指していない。変更と関係のない理由で落ちている"
+    fi
+    finish SUCCESS "変更したテストが失敗した（RED）"
     ;;
   rust)
     run_logged cargo fmt --all --check || finish FAIL "cargo fmt の差分がある"

@@ -44,18 +44,15 @@ if [[ "$head" != "$local_head" ]]; then
   finish FAIL "PR #$number の HEAD（$head）が手元の HEAD（$local_head）と食い違う"
 fi
 
-checks=$(gh pr checks "$number" --json name,bucket --jq '.[] | "\(.bucket)\t\(.name)"' || true)
-if [[ -z "$checks" ]]; then
-  finish RETRY "PR #$number の CI がまだ始まっていない"
+# 判定に使うのは必須のチェックだけにする。ほかのチェック（取り消された古い実行など）では止めない。
+# 未解決のレビュースレッドは、チェックの結果ではなく下で直接数える。
+buckets=$(gh pr checks "$number" --json name,bucket \
+  --jq ".[] | select(.name == \"$required_check\") | .bucket" || true)
+if [[ -z "$buckets" ]] || grep -qx pending <<<"$buckets"; then
+  finish RETRY "PR #$number の必須のチェック「$required_check」がまだ終わっていない"
 fi
-if grep -qE '^(fail|cancel)	' <<<"$checks"; then
-  finish FAIL "PR #$number の CI が失敗した: $(grep -E '^(fail|cancel)	' <<<"$checks" | cut -f2 | paste -sd, -)"
-fi
-if grep -qE '^pending	' <<<"$checks"; then
-  finish RETRY "PR #$number の CI がまだ終わっていない"
-fi
-if ! grep -qxF "pass	$required_check" <<<"$checks"; then
-  finish FAIL "PR #$number に必須のチェック「$required_check」の成功がない"
+if grep -qvx pass <<<"$buckets"; then
+  finish FAIL "PR #$number の必須のチェック「$required_check」が通っていない（$(paste -sd, - <<<"$buckets")）"
 fi
 
 repo=$(gh repo view --json owner,name --jq '"\(.owner.login) \(.name)"')
