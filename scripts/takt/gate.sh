@@ -83,11 +83,20 @@ lean_crate_dir() {
   printf '%s' "$dir"
 }
 
+failure_files() {
+  # コンパイルエラーの場所（error の見出しに続く -->。warning の --> は数えない）と、パニックした場所。
+  awk '/^error(\[[A-Z0-9]+\])?:/ { in_error = 1; next }
+       /^warning/ { in_error = 0; next }
+       in_error && /^ *--> / { sub(/^ *--> /, ""); print }' "$log"
+  grep -o 'panicked at [^ ]*' "$log" | sed 's/^panicked at //' || true
+}
+
 failure_points_at_change() {
-  local file
+  local file failed
+  failed=$(failure_files | cut -d: -f1 | sort -u)
   while IFS= read -r file; do
     case "$file" in
-      *.rs) grep -qF -e "--> $file:" -e "panicked at $file:" "$log" && return 0 ;;
+      *.rs) grep -qxF "$file" <<<"$failed" && return 0 ;;
       *.qnt) grep -qF "$(basename "$file")" "$log" && return 0 ;;
     esac
   done < <(changed_matching '\.(rs|qnt)$')

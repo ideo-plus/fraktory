@@ -90,7 +90,7 @@ policy の `coding`、`testing` と knowledge の `architecture` は、`.takt/fa
 
 | ゲート | 動かすもの | SKIPPED になるとき |
 |--------|------------|--------------------|
-| `red` | `cargo test --workspace --no-fail-fast`。失敗の場所が変更したファイルを指すとき（`--> <変更した .rs>:`、`panicked at <変更した .rs>:`、変更した `.qnt` の名前）だけ SUCCESS。通ったとき、変更と関係のない理由で落ちたときは RETRY | なし（`.rs` と `.qnt` の変更がなければ RETRY） |
+| `red` | `cargo test --workspace --no-fail-fast`。失敗の場所が変更したファイルを指すとき（error の見出しに続く `--> <変更した .rs>:`、`panicked at <変更した .rs>:`、変更した `.qnt` の名前。warning の `-->` は数えない）だけ SUCCESS。通ったとき、変更と関係のない理由で落ちたときは RETRY | なし（`.rs` と `.qnt` の変更がなければ RETRY） |
 | `rust` | `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test --workspace` | なし |
 | `quint` | `mise run verify-model`、`mise run test-model` | `.rs` と `.qnt` の変更がない |
 | `qnt-mutants` | `mise run mutate-model` | `.qnt` の変更がない。変更があるのにタスクがなければ FAIL |
