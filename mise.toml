@@ -19,23 +19,31 @@ description = "TAKT がタスクに作る複製の形ごとに、検査ゲート
 run = "scripts/takt/test-gate-base.sh"
 
 [tasks.test-model]
-description = "Quint のモデルと Rust の動作を照合する"
+description = "Attractor の参照モデル（Shape→HandlerType）と Rust の値オブジェクトを照合する"
 depends = ["check-model"]
-run = "cargo test -p fraktory-domain --test quint_connect --locked -- --nocapture"
+run = "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --nocapture"
 
 [tasks.test-model-random]
-description = "種をランダムにして、Quint のモデルと Rust の動作を多くの操作列で照合する（QUINT_SEED で種を固定できる）"
+description = "種をランダムにして、Attractor の参照モデルと Rust の値オブジェクトを多くの操作列で照合する（QUINT_SEED で種を固定できる）"
 depends = ["check-model"]
-run = "cargo test -p fraktory-domain --test quint_connect --locked -- --ignored --nocapture"
+run = "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --ignored --nocapture"
 
 [tasks.check-model]
-description = "Quint の導入確認用モデルを型検査する"
-run = "quint typecheck crates/fraktory-domain/tests/models/quint_connect_smoke.qnt"
+description = "Attractor の Quint モデルを型検査する"
+run = [
+  "quint typecheck models/attractor/types.qnt",
+  "quint typecheck models/attractor/value_rules.qnt",
+]
 
 [tasks.verify-model]
-description = "Quint の導入確認用モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）"
+description = "Attractor の参照モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）"
 depends = ["check-model"]
-run = "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant countIsNonNegative crates/fraktory-domain/tests/models/quint_connect_smoke.qnt"
+run = "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant valueRulesInvariant models/attractor/value_rules.qnt"
+
+[tasks.mutate-model]
+description = ".qnt の変異を、モデル検査と MBT の再生で、宣言した不変条件と最初に食い違った action・項目で拒否できるかを確かめる"
+depends = ["check-model"]
+run = "node scripts/mutate-model.mjs models/attractor/value_rules.mutants.json"
 
 # 次の2つのタスクの道具は、必須の検査の mise install に含めないよう、タスクだけが使う道具として固定する。
 # Lean の版を変えるときは、両方のタスクと verification/lean/lean-toolchain を揃える。揃っていなければスクリプトが止める。

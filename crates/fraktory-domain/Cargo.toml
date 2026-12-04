@@ -6,5 +6,6 @@ publish = false
 
 [dev-dependencies]
 anyhow = "1.0"
+proptest = "1.5"
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
