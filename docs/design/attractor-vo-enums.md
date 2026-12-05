@@ -402,7 +402,7 @@ PR1 では Lean の証明を作らない。決定事項の Lean の対象は Tim
 
 先に書いて失敗させるテスト（RED）。実装の前は `attractor` モジュールがないのでコンパイルに失敗し、失敗の場所は追加したテストのファイルを指す。
 
-### 例と PBT（`crates/fraktory-domain/tests/`）
+### 例と PBT（`crates/fraktory-domain/tests/names/`。1つのテストの crate `tests/names/main.rs` にまとめている）
 
 | ファイル | テスト | 守る振る舞い |
 |----------|--------|--------------|

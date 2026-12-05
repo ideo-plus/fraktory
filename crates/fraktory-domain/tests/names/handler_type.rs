@@ -1,10 +1,7 @@
 //! `HandlerType` の組み込みと独自の分類、`parse` と `Display` の性質。
 
-#[path = "support/name_mutation.rs"]
-mod name_mutation;
-
+use crate::name_mutation::mutated_name;
 use fraktory_domain::attractor::{BuiltInHandlerType, CustomHandlerType, HandlerType, ParseHandlerTypeError};
-use name_mutation::mutated_name;
 use proptest::prelude::*;
 
 const BUILT_IN_NAMES: [&str; 9] = [

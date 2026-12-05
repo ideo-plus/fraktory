@@ -113,6 +113,11 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # 変更の有無に関係なく毎回動かす。規則と負の対照は docs/syn-check.md にある。
+      - name: Syn-check negative controls
+        run: mise run test-syn-check
+      - name: Syn-check
+        run: mise run syn-check
       - uses: actions/cache@v5
         with:
           path: ~/.quint/apalache-dist-*

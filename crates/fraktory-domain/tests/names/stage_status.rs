@@ -1,10 +1,7 @@
 //! `StageStatus` の受理と拒否、`parse` と `Display` の性質。
 
-#[path = "support/name_mutation.rs"]
-mod name_mutation;
-
+use crate::name_mutation::mutated_name;
 use fraktory_domain::attractor::{ParseStageStatusError, StageStatus};
-use name_mutation::mutated_name;
 use proptest::prelude::*;
 
 const NAMES: [&str; 5] = ["success", "partial_success", "retry", "fail", "skipped"];
