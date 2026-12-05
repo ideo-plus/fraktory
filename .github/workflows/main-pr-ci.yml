@@ -12,15 +12,18 @@ on:
     types: [checks_requested]
 
 # A new push to a pull request cancels the older run of the same pull request.
-# Title or body edits and merge_group runs take a group of their own run, so
-# they neither cancel a running pull request run nor are cancelled by one.
+# Title or body edits, merge_group runs and re-runs take a group of their own
+# run, so they neither cancel a running pull request run nor are cancelled by
+# one. A re-run keeps the payload of its first attempt, so without the
+# run_attempt check a re-run of an old commit would cancel the run of the head.
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request'
     && (github.event.action != 'edited' || github.event.changes.base)
+    && github.run_attempt == '1'
     && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number)
     || format('{0}-run-{1}', github.workflow, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 # `edited` is subscribed for base changes, but a title or body edit sends it
 # too. No trigger filter can tell them apart, so such runs skip both jobs at
