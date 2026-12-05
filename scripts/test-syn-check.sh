@@ -99,6 +99,19 @@ printf '%s\n' 'pub use alloc::string::String;' '' 'pub struct Value;' >"$domain/
 expect 1 'target という名前のディレクトリの中のモジュールも検査する' \
   "module-wiring $domain/src/target/value.rs:1"
 
+fresh_copy
+set +e
+"$script" crates missing-directory >/dev/null 2>&1
+status=$?
+set -e
+if ((status != 0)); then
+  printf 'OK  %s\n' 'ないパスを渡すと、ほかのパスに .rs があっても落ちる'
+else
+  printf 'NG  %s\n' 'ないパスを渡すと、ほかのパスに .rs があっても落ちる'
+  printf '    終了コード: 期待 0 以外、実際 %s\n' "$status"
+  failures=$((failures + 1))
+fi
+
 if ((failures > 0)); then
   printf '%d 件のケースが期待と違った\n' "$failures"
   exit 1

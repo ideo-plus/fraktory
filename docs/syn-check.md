@@ -78,7 +78,7 @@ mise run test-syn-check
 ```
 
 - `mise run syn-check` は `crates` 全体を検査します。違反があれば `パス:行:列: 規則: 理由` を出し、終了コード 1 で終わります。`scripts/syn-check.sh crates/fraktory-domain/src` のように、パスを渡して一部だけを見ることもできます。
-- `scripts/syn-check.sh` は、渡したパスの下の `.rs` のファイルを `find` で集め、1つずつ syn-check に渡します。syn-check はディレクトリを渡すと、`target` という名前のディレクトリと `.` で始まるディレクトリを飛ばすので、そのままでは `src/target/value.rs` のようなモジュールが検査から漏れるためです。ワークスペースのビルドの出力は、リポジトリの直下の `target/` にでき、`crates` の下にはできません。
+- `scripts/syn-check.sh` は、渡したパスの下の `.rs` のファイルを `find` で集め、1つずつ syn-check に渡します。syn-check はディレクトリを渡すと、`target` という名前のディレクトリと `.` で始まるディレクトリを飛ばすので、そのままでは `src/target/value.rs` のようなモジュールが検査から漏れるためです。ワークスペースのビルドの出力は、リポジトリの直下の `target/` にでき、`crates` の下にはできません。渡したパスのどれかが読めなければ、ほかのパスで `.rs` のファイルが見つかっても、検査せずに失敗で終わります。
 - `mise run test-syn-check` は負の対照です。`crates` を一時ディレクトリに写し、次のケースごとに写しを作り直して `scripts/syn-check.sh` を流します。終了コードに加えて、違反の（規則、パス、行）の組が期待と完全に一致し、パースの失敗が0件であることを確かめます。
   - 手を加えない写しは通る
   - `src/attractor.rs` に足した `pub use alloc::string::String;` は落ちる
@@ -86,6 +86,7 @@ mise run test-syn-check
   - `src/attractor/timeout.rs` に足した `pub use super::node_id::NodeId;` は落ちる
   - `src/lib.rs` の `pub mod prelude;` と `src/prelude.rs` の `pub use crate::attractor::NodeId;` は、どちらも落ちる
   - `target` という名前のディレクトリの中のモジュール（`src/target/value.rs`）に足した `pub use alloc::string::String;` は落ちる
+  - `scripts/syn-check.sh crates missing-directory` のように、ないパスを渡すと落ちる
 
 ## CI
 
