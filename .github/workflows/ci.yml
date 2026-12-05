@@ -31,7 +31,7 @@ jobs:
     name: Rust and Quint
     if: ${{ !inputs.lean-only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 40
     outputs:
       test-result: ${{ steps.workspace_tests.outcome }}
     steps:

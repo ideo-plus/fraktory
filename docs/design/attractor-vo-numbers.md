@@ -612,7 +612,7 @@ struct ValueRulesDriver {
 ### CI
 
 - `ci.yml` の Lean のジョブは、変更判定のファイルを直す（上の表）。この PR では `crates/fraktory-domain/src` と `verification/lean` が変わるので、生成物の一致の検査と証明の検査が動く。
-- `mutate-model` は `check` ジョブ（`timeout-minutes: 18`）の中で動く。不変条件が3つから9つ、変異が4つから11になり、`quint verify` の回数が 12 回から 99 回に増える。実装の工程で手元の所要時間を測り、実装のレポートに書く。収まらなければ、変異を減らさずに `timeout-minutes` を上げる（検査の範囲は狭めない）。
+- `mutate-model` は `check` ジョブの中で動く。不変条件が3つから9つ、変異が4つから11になり、`quint verify` の回数が 12 回から 99 回に増える。実装の工程で手元の所要時間を測り、実装のレポートに書く。収まらなければ、変異を減らさずに `timeout-minutes` を上げる（検査の範囲は狭めない）。PR の CI では変異1つに約2分10秒かかり（手元は約56秒）、18分で7つ目の変異の後に打ち切られた。11の変異と自己検査で25分前後になる見込みなので、`timeout-minutes` を18から40に上げた。
 
 ## 未確認のまま残るもの
 
@@ -700,12 +700,12 @@ struct ValueRulesDriver {
 
 ## 実装レビューの裁定
 
-TAKT の実装レビュー（5件）を裁定した結果。直すと決まったのは1件で、ほかは留意点として持ち越した。持ち越した4つのうち、`check-generated` の一致は引き継いだ後に手元で確かめた。
+TAKT の実装レビュー（5件）を裁定した結果。直すと決まったのは1件で、ほかは留意点として持ち越した。持ち越した4つのうち、`check-generated` の一致は引き継いだ後に手元で確かめた。`check` ジョブの時間は PR の CI で収まらず、`timeout-minutes` を上げた。
 
 | 項目 | 扱い | 内容 |
 |------|------|------|
 | `docs/testing.md` の不変条件の一覧の最後の項目と、続く `quint verify` の段落の間に空行がなく、段落が一覧の項目に取り込まれて表示される（architecture-review） | 直した | 空行を1行入れた |
 | 生成した Lean のファイルが `check-generated` で一致すること | 確かめた | TAKT の実行では生成物が未追跡で照合できなかった。引き継いだ後、生成物を追加して `mise run verify-lean check-generated` を流し、差分がないことを確かめた。PR の CI の Lean のジョブでも確かめる |
-| `mutate-model` を含む `check` ジョブが `timeout-minutes: 18` に収まること | 持ち越した | 手元の `mutate-model` は9分53秒と10分20秒（引き継いだ後の `gate.sh qnt-mutants`）。PR の CI の実行時間で確かめる |
+| `mutate-model` を含む `check` ジョブが `timeout-minutes: 18` に収まること | 直した | 手元の `mutate-model` は9分53秒と10分20秒（引き継いだ後の `gate.sh qnt-mutants`）だったが、PR の CI では18分で打ち切られた。変異1つに約2分10秒かかる。変異を減らさずに `timeout-minutes` を40に上げた（「CI」の節） |
 | 20手の `quint verify`（`QUINT_VERIFY_MAX_STEPS=20 mise run verify-model`） | 持ち越した | 手元では途中で終わり、未確認（「手元で流した検査の結果」）。この PR の必須ではなく、週1回の検査（`verification-weekly.yml`）で確かめる |
 | cargo-mutants（`gate.sh mutants`）が `PARTIAL_SUCCESS` | 持ち越した | 引き継いだ後に流し直しても同じで、45個のうち caught 38、missed 0、unviable 5、timeout 2。timeout の2つはループの添字が進まなくなる変異で、見逃しではない（「手元で流した検査の結果」） |
