@@ -23,7 +23,7 @@ description = "gh をスタブに差し替え、マージ工程の merge-pr.sh �
 run = "scripts/takt/test-merge-pr.sh"
 
 [tasks.test-model]
-description = "Attractor の参照モデル（Shape→HandlerType）と Rust の値オブジェクトを照合する"
+description = "Attractor の参照モデル（Shape→HandlerType、総実行回数、Timeout のミリ秒、EdgeWeight の比較）と Rust の値オブジェクトを照合する"
 depends = ["check-model"]
 run = "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --nocapture"
 

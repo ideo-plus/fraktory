@@ -1,9 +1,19 @@
 {
   "spec": "models/attractor/value_rules.qnt",
   "test": "value_rules_mbt",
-  "actions": ["init", "resolveShape"],
-  "state_fields": ["shape_text", "handler_text"],
-  "invariants": ["shapeMappingIsBijective", "namesAreDistinct", "terminalHandlersComeFromTerminalShapes"],
+  "actions": ["init", "resolveShape", "resolveMaxRetries", "resolveTimeout", "compareEdgeWeights"],
+  "state_fields": ["shape_text", "handler_text", "total_attempts", "timeout_millis_low", "timeout_millis_high", "edge_order"],
+  "invariants": [
+    "shapeMappingIsBijective",
+    "namesAreDistinct",
+    "terminalHandlersComeFromTerminalShapes",
+    "totalAttemptsIncludeFirstRun",
+    "totalAttemptsAtMostTwoPow32",
+    "timeUnitsAreConsistent",
+    "timeoutMillisFitInU64",
+    "edgeOrderIsTotal",
+    "edgeOrderIsAscending"
+  ],
   "mutants": [
     {
       "id": "house-maps-to-tool",
@@ -35,6 +45,62 @@
       "expect": {
         "violated_invariants": [],
         "mbt": { "action": "resolveShape", "item": "parse" }
+      }
+    },
+    {
+      "id": "total-attempts-without-first-run",
+      "replace": { "from": "totalAttempts(retries: MaxRetries): int = retries + 1", "to": "totalAttempts(retries: MaxRetries): int = retries" },
+      "expect": {
+        "violated_invariants": ["totalAttemptsIncludeFirstRun"],
+        "mbt": { "action": "resolveMaxRetries", "item": "total_attempts" }
+      }
+    },
+    {
+      "id": "retries-sample-beyond-u32",
+      "replace": { "from": "\"4294967295\" -> 4294967295", "to": "\"4294967296\" -> 4294967296" },
+      "expect": {
+        "violated_invariants": ["totalAttemptsAtMostTwoPow32"],
+        "mbt": { "action": "resolveMaxRetries", "item": "parse" }
+      }
+    },
+    {
+      "id": "minute-is-6000-ms",
+      "replace": { "from": "| Minute => 60000", "to": "| Minute => 6000" },
+      "expect": {
+        "violated_invariants": ["timeUnitsAreConsistent"],
+        "mbt": { "action": "resolveTimeout", "item": "timeout_millis_low" }
+      }
+    },
+    {
+      "id": "timeout-overflow-ignored",
+      "replace": { "from": "timeoutFits(millisHigh: int): bool = millisHigh <= U32_MAX", "to": "timeoutFits(millisHigh: int): bool = true" },
+      "expect": {
+        "violated_invariants": ["timeoutMillisFitInU64"],
+        "mbt": { "action": "resolveTimeout", "item": "timeout_millis_low" }
+      }
+    },
+    {
+      "id": "timeout-fits-exclusive",
+      "replace": { "from": "timeoutFits(millisHigh: int): bool = millisHigh <= U32_MAX", "to": "timeoutFits(millisHigh: int): bool = millisHigh < U32_MAX" },
+      "expect": {
+        "violated_invariants": [],
+        "mbt": { "action": "resolveTimeout", "item": "timeout_millis_low" }
+      }
+    },
+    {
+      "id": "edge-less-or-equal",
+      "replace": { "from": "if (left < right) Less", "to": "if (left <= right) Less" },
+      "expect": {
+        "violated_invariants": ["edgeOrderIsTotal"],
+        "mbt": { "action": "compareEdgeWeights", "item": "edge_order" }
+      }
+    },
+    {
+      "id": "edge-order-reversed",
+      "replace": { "from": "if (left < right) Less else if (left > right) Greater", "to": "if (left > right) Less else if (left < right) Greater" },
+      "expect": {
+        "violated_invariants": ["edgeOrderIsAscending"],
+        "mbt": { "action": "compareEdgeWeights", "item": "edge_order" }
       }
     }
   ]

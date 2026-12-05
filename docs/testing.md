@@ -33,13 +33,19 @@ Aislop が依存する `tar` は、既知の脆弱性を修正した版に固定
 
 ## Attractor の値オブジェクトのテスト
 
-`fraktory_domain::attractor` の値オブジェクトは、次の3つで検査します。設計は [attractor-vo-enums.md](design/attractor-vo-enums.md) にあります。
+`fraktory_domain::attractor` の値オブジェクトは、次の3つで検査します。設計は [attractor-vo-enums.md](design/attractor-vo-enums.md)（enum の5つ）と [attractor-vo-numbers.md](design/attractor-vo-numbers.md)（`EdgeWeight`、`MaxRetries`、`Timeout`）にあります。
 
-- `crates/fraktory-domain/tests/` の型ごとのファイル（`shape.rs` など）は、例のテストと proptest による性質のテストです。`parse` と `Display` の往復、名前の表にない文字列の拒否、任意の文字列でパニックしないことを確かめます。proptest が失敗した入力を保存する `crates/fraktory-domain/proptest-regressions/` はコミットします。
+- `crates/fraktory-domain/tests/` の型ごとのファイル（`shape.rs` など）は、例のテストと proptest による性質のテストです。`parse` と `Display` の往復、名前の表にない文字列の拒否、任意の文字列でパニックしないことを確かめます。数値の3つ（`edge_weight.rs`、`max_retries.rs`、`timeout.rs`）では、先頭の0や符号の書き方を変えた文字列の受理、1か所だけ壊した文字列の拒否の理由、範囲の外の値の拒否、`Timeout` の値の往復と一番大きい単位での書き戻しも確かめます。proptest が失敗した入力を保存する `crates/fraktory-domain/proptest-regressions/` はコミットします。
 - `models/attractor/types.qnt` は、値オブジェクトに対応する Quint の型です。
-- `models/attractor/value_rules.qnt` は、Shape から組み込みの handler への対応（仕様 §2.8）の参照モデルです。`crates/fraktory-domain/tests/value_rules_mbt.rs` の `Driver` が、モデルの選んだ綴りを必ず `Shape::parse` に通し、`Display` の結果をモデルの状態と照合します。
+- `models/attractor/value_rules.qnt` は、次の規則の参照モデルです。`crates/fraktory-domain/tests/value_rules_mbt.rs` の `Driver` が、モデルの選んだ綴りを必ず本番の `parse` に通し、その結果をモデルの状態と照合します。
+  - Shape から組み込みの handler への対応（仕様 §2.8）。`Shape::parse`、`Shape::handler_type`、`Display` と照合します。
+  - MaxRetries から総実行回数（試す回数 + 1）。`MaxRetries::parse` と `total_attempts` と照合します。
+  - Timeout の量×単位からミリ秒（u64 を超えれば `Err(Overflow)`）。`Timeout::parse` と `millis` と照合します。各単位の上限ちょうどと上限 + 1 の綴りを含みます。
+  - EdgeWeight の比較。`EdgeWeight::parse` と `Ord::cmp` と照合します。
 
-照合のテストは乱数の種を `42` に固定し、8本の操作列を最大16ステップずつ生成します。
+Quint には整数を文字列にする関数がないので、モデルは綴りから値への表を持ち、規則は表の値で計算します。照合に使う Quint の Rust の評価器は i64 の範囲の外の整数を扱えない（リテラルは `QNT600`、演算は `QNT601` で止まる）ため、u64 の量とミリ秒は上位と下位の32ビットに分けて持ちます。
+
+照合のテストは乱数の種を `42` に固定し、32本の操作列を最大16ステップずつ生成します。この設定で、3つの表の綴りがすべて1回以上選ばれます。
 
 ```sh
 QUINT_VERBOSE=1 mise run test-model
@@ -56,7 +62,16 @@ QUINT_SEED=0x2da5ed42 mise run test-model-random
 
 ## 不変条件の検査
 
-参照モデルには、対応が1対1であること（`shapeMappingIsBijective`）、名前が互いに異なること（`namesAreDistinct`）、開始と終了の handler が開始と終了の形からだけ来ること（`terminalHandlersComeFromTerminalShapes`）の3つの不変条件があり、`valueRulesInvariant` はその論理積です。`quint verify` は Apalache を使って、指定した手数までのすべての実行でこの条件が成り立つことを確かめます。Apalache は初回に Quint が取得します。実行には Java が必要です。
+参照モデルには次の9つの不変条件があり、`valueRulesInvariant` はその論理積です。
+
+- 対応が1対1であること（`shapeMappingIsBijective`）
+- 名前が互いに異なること（`namesAreDistinct`）
+- 開始と終了の handler が開始と終了の形からだけ来ること（`terminalHandlersComeFromTerminalShapes`）
+- 総実行回数は最初の実行を含むこと（`totalAttemptsIncludeFirstRun`）と、2^32 以下であること（`totalAttemptsAtMostTwoPow32`）
+- 単位の表が ms、s、m、h、d の関係に合うこと（`timeUnitsAreConsistent`）
+- 解決した Timeout のミリ秒が 1 以上 u64::MAX 以下であること（`timeoutMillisFitInU64`）
+- EdgeWeight の比較が全順序であること（`edgeOrderIsTotal`）と、大きいほど `Greater` になる向きであること（`edgeOrderIsAscending`）
+`quint verify` は Apalache を使って、指定した手数までのすべての実行でこの条件が成り立つことを確かめます。Apalache は初回に Quint が取得します。実行には Java が必要です。
 
 ```sh
 mise run verify-model

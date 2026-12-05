@@ -7,7 +7,6 @@ builtin のアーキテクチャ知識に、fraktory の構成を足す。
 | crate | 役割 |
 |-------|------|
 | `fraktory-domain` | Attractor のドメインモデルだけを持つ。fraktor-rs のアクター基盤に載せる予定で、アクターに載せる型だけを置く。`no_std` |
-| `fraktory-verification-smoke` | Lean（Aeneas）の導入確認用のダミー。本物の検証対象ができたら削除する |
 
 直列化、DOT の読み込み、I/O は `fraktory-domain` の外の層が持つ。外の層は DTO を持ち、ドメインの型とは `parse`/`new` と `Display` で相互変換する。
 

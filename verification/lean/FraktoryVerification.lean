@@ -1,1 +1,3 @@
-import FraktoryVerification.Smoke
+import FraktoryVerification.Attractor.EdgeWeight
+import FraktoryVerification.Attractor.MaxRetries
+import FraktoryVerification.Attractor.Timeout

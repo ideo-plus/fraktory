@@ -1,34 +1,101 @@
-//! 参照モデル `models/attractor/value_rules.qnt` の Shape→HandlerType の対応を、本番の
-//! `Shape::parse`、`Shape::handler_type`、`Display` と照合する。
+//! 参照モデル `models/attractor/value_rules.qnt` の規則を本番の関数と照合する。
+//!
+//! - Shape→HandlerType: `Shape::parse`、`Shape::handler_type`、`Display`
+//! - MaxRetries→総実行回数: `MaxRetries::parse`、`MaxRetries::total_attempts`
+//! - Timeout の量×単位→ミリ秒（上限で Err）: `Timeout::parse`、`Timeout::millis`
+//! - EdgeWeight の比較: `EdgeWeight::parse`、`Ord::cmp`
 
-use fraktory_domain::attractor::{BuiltInHandlerType, Shape};
+use core::cmp::Ordering;
+
+use fraktory_domain::attractor::{BuiltInHandlerType, EdgeWeight, MaxRetries, ParseTimeoutError, Shape, Timeout};
 use quint_connect::{quint_run, switch, Driver, Result, State, Step};
 use serde::Deserialize;
 
+/// モデルの状態。フィールドの順は、mutate-model が「最初に食い違った項目」を決める順になる。
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct ValueRulesState {
   shape_text: String,
   handler_text: String,
+  total_attempts: i64,
+  timeout_millis_low: i64,
+  timeout_millis_high: i64,
+  edge_order: String,
+}
+
+/// 直前に解決した Timeout。モデルの桁あふれ（-1）は、`Timeout::parse` の `Err(Overflow)` に対応する正常な結果。
+#[derive(Debug, Clone, Copy)]
+enum TimeoutResolution {
+  Unresolved,
+  Resolved(Timeout),
+  Overflow,
 }
 
 struct ValueRulesDriver {
   resolved: Option<(Shape, BuiltInHandlerType)>,
+  max_retries: Option<MaxRetries>,
+  timeout: TimeoutResolution,
+  edge_order: Option<Ordering>,
 }
 
 impl ValueRulesDriver {
   // init の前の状態を Default で作らず、モデルの「まだ解決していない」に合わせる。
   const fn unresolved() -> Self {
-    Self { resolved: None }
+    Self { resolved: None, max_retries: None, timeout: TimeoutResolution::Unresolved, edge_order: None }
+  }
+}
+
+// quint-connect が i64 を超える整数を戻せるかが未確認なため、モデルはミリ秒を下位と上位の32ビットに分けて持つ。
+const WORD_BITS: u32 = 32;
+const LOW_MASK: u64 = (1 << WORD_BITS) - 1;
+
+fn timeout_millis_words(timeout: TimeoutResolution) -> Result<(i64, i64)> {
+  Ok(match timeout {
+    | TimeoutResolution::Unresolved => (0, 0),
+    | TimeoutResolution::Overflow => (-1, -1),
+    | TimeoutResolution::Resolved(timeout) => {
+      let millis = timeout.millis().get();
+      (i64::try_from(millis & LOW_MASK)?, i64::try_from(millis >> WORD_BITS)?)
+    },
+  })
+}
+
+const fn edge_order_name(order: Option<Ordering>) -> &'static str {
+  match order {
+    | None => "",
+    | Some(Ordering::Less) => "less",
+    | Some(Ordering::Equal) => "equal",
+    | Some(Ordering::Greater) => "greater",
   }
 }
 
 impl State<ValueRulesDriver> for ValueRulesState {
   fn from_driver(driver: &ValueRulesDriver) -> Result<Self> {
-    Ok(match driver.resolved {
-      | None => Self { shape_text: String::new(), handler_text: String::new() },
-      | Some((shape, handler)) => Self { shape_text: shape.to_string(), handler_text: handler.to_string() },
+    let (shape_text, handler_text) = match driver.resolved {
+      | None => (String::new(), String::new()),
+      | Some((shape, handler)) => (shape.to_string(), handler.to_string()),
+    };
+    let total_attempts = match driver.max_retries {
+      | None => -1,
+      | Some(retries) => i64::try_from(retries.total_attempts())?,
+    };
+    let (timeout_millis_low, timeout_millis_high) = timeout_millis_words(driver.timeout)?;
+    Ok(Self {
+      shape_text,
+      handler_text,
+      total_attempts,
+      timeout_millis_low,
+      timeout_millis_high,
+      edge_order: edge_order_name(driver.edge_order).to_owned(),
     })
   }
+}
+
+// mutate-model の照合器は、エラーの文の目印 `driver parse failed: action=<action>` で、driver の変換の失敗（項目 parse）と
+// action を見分ける。
+fn parse_edge_weight(text: &str) -> Result<EdgeWeight> {
+  EdgeWeight::parse(text).map_err(|error| {
+    anyhow::anyhow!("driver parse failed: action=compareEdgeWeights EdgeWeight::parse({text:?}) -> {error:?}")
+  })
 }
 
 impl Driver for ValueRulesDriver {
@@ -36,26 +103,49 @@ impl Driver for ValueRulesDriver {
 
   fn step(&mut self, step: &Step) -> Result {
     switch!(step {
-      init => self.resolved = None,
+      init => *self = Self::unresolved(),
       resolveShape(name: String) => {
-        // mutate-model の照合器はこの目印で、driver の変換の失敗（項目 parse）と action を見分ける。
         let shape = Shape::parse(&name).map_err(|error| {
           anyhow::anyhow!("driver parse failed: action=resolveShape Shape::parse({name:?}) -> {error:?}")
         })?;
         self.resolved = Some((shape, shape.handler_type()));
       },
+      resolveMaxRetries(retries_text: String) => {
+        let retries = MaxRetries::parse(&retries_text).map_err(|error| {
+          anyhow::anyhow!(
+            "driver parse failed: action=resolveMaxRetries MaxRetries::parse({retries_text:?}) -> {error:?}"
+          )
+        })?;
+        self.max_retries = Some(retries);
+      },
+      resolveTimeout(timeout_text: String) => {
+        self.timeout = match Timeout::parse(&timeout_text) {
+          | Ok(timeout) => TimeoutResolution::Resolved(timeout),
+          | Err(ParseTimeoutError::Overflow) => TimeoutResolution::Overflow,
+          | Err(error) => {
+            return Err(anyhow::anyhow!(
+              "driver parse failed: action=resolveTimeout Timeout::parse({timeout_text:?}) -> {error:?}"
+            ));
+          },
+        };
+      },
+      compareEdgeWeights(left_text: String, right_text: String) => {
+        let left = parse_edge_weight(&left_text)?;
+        let right = parse_edge_weight(&right_text)?;
+        self.edge_order = Some(left.cmp(&right));
+      },
     })
   }
 }
 
-#[quint_run(spec = "../../models/attractor/value_rules.qnt", max_samples = 8, max_steps = 16, seed = "42")]
-fn shape_handler_mapping_matches_model() -> impl Driver {
+#[quint_run(spec = "../../models/attractor/value_rules.qnt", max_samples = 32, max_steps = 16, seed = "42")]
+fn value_rules_match_model() -> impl Driver {
   ValueRulesDriver::unresolved()
 }
 
 // 週1回の検査で、種をランダムにして多くの操作列を照合する。種は QUINT_SEED で固定できる。
 #[quint_run(spec = "../../models/attractor/value_rules.qnt", max_samples = 200, max_steps = 32)]
 #[ignore = "週1回の検査（mise run test-model-random）で実行する"]
-fn shape_handler_mapping_matches_model_with_random_seed() -> impl Driver {
+fn value_rules_match_model_with_random_seed() -> impl Driver {
   ValueRulesDriver::unresolved()
 }

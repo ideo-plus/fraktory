@@ -9,11 +9,19 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
-crate_dir="$repo_root/crates/fraktory-verification-smoke"
+crate_dir="$repo_root/crates/fraktory-domain"
 lean_dir="$repo_root/verification/lean"
 generated_dir="$lean_dir/FraktoryVerification/Generated"
 charon_target_dir="$repo_root/target/charon"
-llbc="$charon_target_dir/fraktory_verification_smoke.llbc"
+llbc="$charon_target_dir/fraktory_domain.llbc"
+# 証明の対象の関数と、そこから辿れるものだけを変換する。crate 全体の生成物は Lean でビルドできない
+# （Iterator::find と NonZeroU64 が Aeneas のライブラリで解決できない）。理由と経緯は docs/lean-verification.md。
+start_from=(
+  "fraktory_domain::attractor::max_retries::MaxRetries::total_attempts"
+  "fraktory_domain::attractor::timeout::TimeUnit::millis"
+  "fraktory_domain::attractor::timeout::TimeUnit::millis_of"
+  "{impl core::cmp::Ord for fraktory_domain::attractor::edge_weight::EdgeWeight}"
+)
 
 check_lean_version() {
   local expected actual
@@ -51,7 +59,12 @@ generate() {
     --component rustc-dev --component llvm-tools --component rust-src --component miri
 
   mkdir -p "$charon_target_dir"
-  (cd "$crate_dir" && CARGO_TARGET_DIR="$charon_target_dir" charon cargo --preset=aeneas --dest-file "$llbc")
+  local start_from_args=()
+  local item
+  for item in "${start_from[@]}"; do
+    start_from_args+=(--start-from "$item")
+  done
+  (cd "$crate_dir" && CARGO_TARGET_DIR="$charon_target_dir" charon cargo --preset=aeneas "${start_from_args[@]}" --dest-file "$llbc")
 
   rm -rf "$generated_dir"
   mkdir -p "$generated_dir"
