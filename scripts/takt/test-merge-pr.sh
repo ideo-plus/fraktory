@@ -6,6 +6,10 @@
 # gh は PATH の先頭に置いたスタブに差し替え、本物の GitHub には触れない。スタブは用意した JSON に
 # merge-pr.sh の --jq を jq でかけて返し、呼ばれた引数を記録する。gh pr merge は --auto を拒み
 # （今の fraktory と同じ）、--match-head-commit が PR の HEAD と違えば拒む。
+# gh workflow run は呼ばれるたびに次の実行（101、102、…）を作ったものとして、その URL を出す。
+# gh run view はその実行の JSON を返す。REST のコメントは PR ごとの JSON を返し、since があれば
+# updated_at で絞る（GitHub の issues/pulls の comments と同じ）。GraphQL はレビュースレッドと、
+# -F number= の PR のレビュー（submittedAt と updatedAt）を1つの応答で返し、merge-pr.sh の --jq が要る方を取る。
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -49,10 +53,79 @@ case "${args[0]} ${args[1]}" in
   'repo view')
     printf '{"owner":{"login":"ideo-plus"},"name":"fraktory"}' | emit
     ;;
-  'api graphql')
-    unresolved=$(cat "$d/unresolved")
-    jq -n --argjson u "$unresolved" \
-      '{data:{repository:{pullRequest:{reviewThreads:{totalCount:($u + 1),nodes:([{isResolved:true}] + [range($u) | {isResolved:false}])}}}}}' | emit
+  'workflow run')
+    if [[ -f $d/dispatch-fail ]]; then
+      printf 'HTTP 403: Resource not accessible by integration (https://api.github.com/repos/ideo-plus/fraktory/actions/workflows/review-thread-resolution.yml/dispatches)\n' >&2
+      exit 1
+    fi
+    count=$(($(cat "$d/dispatch-count" 2>/dev/null || printf 0) + 1))
+    printf '%s' "$count" >"$d/dispatch-count"
+    if [[ ! -f $d/dispatch-no-url ]]; then
+      printf 'https://github.com/ideo-plus/fraktory/actions/runs/%s\n' "$((100 + count))"
+    fi
+    ;;
+  'run view')
+    id=${args[2]:-}
+    [[ -f $d/run-$id.json ]] || { printf 'HTTP 404: Not Found (https://api.github.com/repos/ideo-plus/fraktory/actions/runs/%s)\n' "$id" >&2; exit 1; }
+    # run-<id>.pending に残る回数だけ、まだ終わっていない実行として返す。
+    pending=$(cat "$d/run-$id.pending" 2>/dev/null || printf 0)
+    if ((pending > 0)); then
+      printf '%s' "$((pending - 1))" >"$d/run-$id.pending"
+      jq '.status = "in_progress" | .conclusion = ""' "$d/run-$id.json" | emit
+    else
+      emit <"$d/run-$id.json"
+    fi
+    ;;
+  'api '*)
+    endpoint=
+    since=
+    gql_number=
+    for ((i = 1; i < ${#args[@]}; i++)); do
+      case "${args[i]}" in
+        -X | --method | -H | --header) i=$((i + 1)) ;;
+        -f | -F | --field | --raw-field)
+          [[ ${args[i + 1]:-} == number=* ]] && gql_number=${args[i + 1]#number=}
+          i=$((i + 1))
+          ;;
+        --paginate) ;;
+        -*) ;;
+        *) [[ -z $endpoint ]] && endpoint=${args[i]} ;;
+      esac
+    done
+    endpoint=${endpoint#/}
+    if [[ $endpoint == graphql ]]; then
+      unresolved=$(cat "$d/unresolved")
+      reviews='[]'
+      [[ -n $gql_number && -f $d/reviews-$gql_number.json ]] &&
+        reviews=$(jq 'map({submittedAt: .submitted_at, updatedAt: (.updated_at // .submitted_at)})' "$d/reviews-$gql_number.json")
+      jq -n --argjson u "$unresolved" --argjson r "$reviews" \
+        '{data:{repository:{pullRequest:{
+          reviewThreads:{totalCount:($u + 1),nodes:([{isResolved:true}] + [range($u) | {isResolved:false}])},
+          reviews:{nodes:$r,pageInfo:{hasNextPage:false,endCursor:null}}}}}}' | emit
+      exit 0
+    fi
+    path=${endpoint%%\?*}
+    if [[ $endpoint == *\?* ]]; then
+      query=${endpoint#*\?}
+      IFS='&' read -r -a params <<<"$query"
+      for param in "${params[@]}"; do
+        [[ $param == since=* ]] && since=${param#since=}
+      done
+    fi
+    case "$path" in
+      repos/ideo-plus/fraktory/issues/*/comments) kind=issue-comments ;;
+      repos/ideo-plus/fraktory/pulls/*/comments) kind=review-comments ;;
+      *)
+        printf 'gh のスタブが知らない呼び出し: %s\n' "${args[*]}" >&2
+        exit 1
+        ;;
+    esac
+    pr=${path#repos/ideo-plus/fraktory/*/}
+    pr=${pr%%/*}
+    [[ -f $d/$kind-$pr.json ]] || { printf 'gh: Not Found (HTTP 404)\n' >&2; exit 1; }
+    page=$(jq --arg since "$since" 'if $since == "" then . else map(select(.updated_at >= $since)) end' "$d/$kind-$pr.json")
+    emit <<<"$page"
+    exit 0
     ;;
   'pr merge')
     file=$(pr_file "${args[2]}")
@@ -116,6 +189,40 @@ setup() {
   printf '{"number":24,"headRefOid":"%s","state":"OPEN"}' "$pr24_head" >"$stub/pr-24.json"
   checks_json "$3" "$4" >"$stub/checks.json"
   printf '%s' "$5" >"$stub/unresolved"
+  for pr in 30 24; do
+    for kind in issue-comments review-comments reviews; do
+      printf '[]' >"$stub/$kind-$pr.json"
+    done
+  done
+  # 既定では、merge-pr.sh が起こす再評価（実行 101）は success で終わり、その後のコメントは無い。
+  run_json 101 completed success "$reeval_at"
+}
+
+# 再評価の実行が作られた時刻と、その前後の時刻。
+before_reeval=2026-12-05T05:59:00Z
+reeval_at=2026-12-05T06:00:00Z
+after_reeval=2026-12-05T06:00:05Z
+next_reeval_at=2026-12-05T06:01:00Z
+
+# run_json <実行 ID> <status> <conclusion> <createdAt>
+run_json() {
+  jq -n --argjson id "$1" --arg status "$2" --arg conclusion "$3" --arg created "$4" \
+    '{databaseId: $id, status: $status, conclusion: $conclusion, createdAt: $created,
+      url: "https://github.com/ideo-plus/fraktory/actions/runs/\($id)"}' >"$stub/run-$1.json"
+}
+
+# add_comment <issue-comments|review-comments> <PR 番号> <created_at> <updated_at>
+add_comment() {
+  jq --arg created "$3" --arg updated "$4" \
+    '. + [{id: (length + 1), user: {login: "someone"}, body: "コメント", created_at: $created, updated_at: $updated}]' \
+    "$stub/$1-$2.json" >"$stub/$1-$2.json.new" && mv "$stub/$1-$2.json.new" "$stub/$1-$2.json"
+}
+
+# add_review <PR 番号> <submitted_at> [<updated_at>]
+add_review() {
+  jq --arg submitted "$2" --arg updated "${3:-$2}" \
+    '. + [{id: (length + 1), user: {login: "someone"}, body: "レビュー", state: "COMMENTED", submitted_at: $submitted, updated_at: $updated}]' \
+    "$stub/reviews-$1.json" >"$stub/reviews-$1.json.new" && mv "$stub/reviews-$1.json.new" "$stub/reviews-$1.json"
 }
 
 # expect <期待の Outcome> <期待の gh pr merge の呼び出しを | でつないだもの。呼ばないなら -> <説明> -- <merge-pr.sh の引数...>
@@ -132,8 +239,46 @@ expect() {
   fi
 }
 
+# expect_dispatch <PR 番号> <説明>
+# 直前の merge-pr.sh が、review-thread-resolution.yml を main で1回だけ dispatch し、
+# その PR の番号と wait_for_other_checks=false を渡したことを確かめる。
+expect_dispatch() {
+  local want_pr=$1 label=$2 lines line words ok=true ref='' pr='' wait='' i
+  lines=$(grep -E '^workflow run ' "$stub/calls" || true)
+  if [[ $(grep -c . <<<"$lines") -ne 1 ]]; then
+    ok=false
+  else
+    line=$lines
+    read -r -a words <<<"$line"
+    [[ ${words[2]} == review-thread-resolution.yml ]] || ok=false
+    for ((i = 3; i < ${#words[@]}; i++)); do
+      case "${words[i]}" in
+        --ref | -r) ref=${words[i + 1]} ;;
+        --ref=*) ref=${words[i]#--ref=} ;;
+        -f | -F | --field | --raw-field)
+          case "${words[i + 1]}" in
+            pr_number=*) pr=${words[i + 1]#pr_number=} ;;
+            wait_for_other_checks=*) wait=${words[i + 1]#wait_for_other_checks=} ;;
+          esac
+          ;;
+      esac
+    done
+    [[ $ref == main && $pr == "$want_pr" && $wait == false ]] || ok=false
+  fi
+  if [[ $ok == true ]]; then
+    printf 'ok  %-8s %s\n' dispatch "$label"
+  else
+    printf 'NG  %-8s %s (workflow run の呼び出し=%s)\n' dispatch "$label" "$(paste -sd'|' - <<<"${lines:--}")"
+    failures=$((failures + 1))
+  fi
+}
+
+# 再評価の実行を待つ間隔。テストでは待たない。
+export MERGE_PR_REEVAL_POLL_SECONDS=0
+
 setup no-arg feature pass pass 0
 expect SUCCESS "$(merged 30 "$feature_head")" '番号なし: 今のブランチの PR を手元の HEAD でマージする' --
+expect_dispatch 30 '番号なし: マージの前に、今のブランチの PR の番号で再評価を起こす'
 
 setup no-arg-dry feature pass pass 0
 expect SUCCESS - '番号なし、--dry-run: 確かめるだけでマージしない' -- --dry-run
@@ -147,6 +292,7 @@ expect FAIL - '番号なし: 今のブランチに PR が無ければ FAIL を�
 
 setup number-other-branch main pass pass 0
 expect SUCCESS "$(merged 24 "$pr24_head")" '番号あり: ブランチ名が PR と違う作業ツリーでも、PR の HEAD でマージする' -- 24
+expect_dispatch 24 '番号あり: マージの前に、渡した番号の PR で再評価を起こす'
 
 setup number-dry main pass pass 0
 expect SUCCESS - '番号あり、--dry-run: 確かめるだけでマージしない' -- --dry-run 24
@@ -177,6 +323,72 @@ expect FAIL - 'Fraktory CI Gate が通っていなければ止まる' --
 
 setup threads feature pass pass 2
 expect FAIL - '未解決のレビュースレッドがあれば止まる' --
+
+# Check unresolved comments が success のままでも、その後に付いたコメントは再評価でしか分からない。
+setup reeval-failure feature pass pass 0
+run_json 101 completed failure "$reeval_at"
+expect FAIL - 'status が success でも、マージの直前の再評価が failure なら止まる' --
+
+setup reeval-failure-number main pass pass 0
+run_json 101 completed failure "$reeval_at"
+expect FAIL - '番号あり: status が success でも、マージの直前の再評価が failure なら止まる' -- 24
+
+setup reeval-failure-dry feature pass pass 0
+run_json 101 completed failure "$reeval_at"
+expect FAIL - '--dry-run: 再評価が failure なら FAIL を返す' -- --dry-run
+
+setup reeval-wait feature pass pass 0
+printf '2' >"$stub/run-101.pending"
+expect SUCCESS "$(merged 30 "$feature_head")" '再評価の実行が終わるまで待ち、success ならマージする' --
+
+setup reeval-cancelled feature pass pass 0
+run_json 101 completed cancelled "$reeval_at"
+expect RETRY - '再評価の実行が取り消されたら待つ' --
+
+setup reeval-timeout feature pass pass 0
+printf '1000000' >"$stub/run-101.pending"
+MERGE_PR_REEVAL_TIMEOUT_SECONDS=1 expect RETRY - '再評価の実行が期限までに終わらなければ、マージせずに待つ' --
+
+setup dispatch-fail feature pass pass 0
+: >"$stub/dispatch-fail"
+expect FAIL - '再評価を起こせなければ止まる' --
+
+setup dispatch-no-url feature pass pass 0
+: >"$stub/dispatch-no-url"
+expect FAIL - '起こした再評価の実行を特定できなければ止まる' --
+
+setup issue-comment-after feature pass pass 0
+add_comment issue-comments 30 "$after_reeval" "$after_reeval"
+expect RETRY - '再評価の実行の後にトップレベルのコメントが付いたら、マージせずに待つ' --
+
+setup issue-comment-edited feature pass pass 0
+add_comment issue-comments 30 "$before_reeval" "$after_reeval"
+expect RETRY - '再評価の実行の後にトップレベルのコメントが編集されたら、マージせずに待つ' --
+
+setup review-comment-after feature pass pass 0
+add_comment review-comments 30 "$after_reeval" "$after_reeval"
+expect RETRY - '再評価の実行の後にレビューコメントが付いたら、マージせずに待つ' --
+
+setup review-after feature pass pass 0
+add_review 30 "$after_reeval"
+expect RETRY - '再評価の実行の後にレビューが提出されたら、マージせずに待つ' --
+
+setup review-edited feature pass pass 0
+add_review 30 "$before_reeval" "$after_reeval"
+expect RETRY - '再評価の実行の前のレビューが、その後に編集されたら、マージせずに待つ' --
+
+setup comments-before feature pass pass 0
+add_comment issue-comments 30 "$before_reeval" "$before_reeval"
+add_comment review-comments 30 "$before_reeval" "$before_reeval"
+add_review 30 "$before_reeval"
+expect SUCCESS "$(merged 30 "$feature_head")" '再評価の実行より前のコメントとレビューだけなら、マージする' --
+
+# 再評価を起こさないコメント（GITHUB_TOKEN で投稿したものなど）でも、次の回の再評価がその後になるので RETRY は終わる。
+setup retry-then-merge feature pass pass 0
+add_comment issue-comments 30 "$after_reeval" "$after_reeval"
+run_json 102 completed success "$next_reeval_at"
+expect RETRY - '1回目: 再評価の実行の後にコメントがあれば待つ' --
+expect SUCCESS "$(merged 30 "$feature_head")" '2回目: 新しい再評価がそのコメントより後ならマージする' --
 
 setup bad-arg feature pass pass 0
 rc=0
