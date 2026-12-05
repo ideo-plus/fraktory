@@ -150,17 +150,31 @@ if [[ ! "$run_created" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}
   finish FAIL "PR #$number の再評価 $run_url の作成時刻（$run_created）を読めない"
 fi
 # 再評価の実行が作られた後に付いた（編集された）ものを数える。--paginate と --jq はページごとに数を出すので足す。
-# comments の since は更新時刻で絞るので編集も拾う。reviews には since が無いので提出時刻で絞る。
+# comments の since は更新時刻で絞るので編集も拾う。REST のレビューには更新時刻が無いので、レビューは
+# GraphQL の updatedAt で比べ、要約の編集も拾う（共有の判定もレビューを updatedAt で比べる）。
 after_reeval=0
 for query in \
-  "issues/$number/comments?since=$run_created|length" \
-  "pulls/$number/comments?since=$run_created|length" \
-  "pulls/$number/reviews|[.[] | select(.submitted_at != null and .submitted_at >= \"$run_created\")] | length"; do
-  if ! counts=$(gh api "repos/$owner/$name/${query%%|*}" --paginate --jq "${query#*|}"); then
+  "issues/$number/comments?since=$run_created" \
+  "pulls/$number/comments?since=$run_created"; do
+  if ! counts=$(gh api "repos/$owner/$name/$query" --paginate --jq length); then
     finish FAIL "PR #$number の再評価の後のコメントを読めない（${query%%\?*}）"
   fi
   after_reeval=$((after_reeval + $(awk '{ total += $1 } END { print total + 0 }' <<<"$counts")))
 done
+if ! counts=$(gh api graphql --paginate -F owner="$owner" -F name="$name" -F number="$number" -f query='
+  query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
+    repository(owner: $owner, name: $name) {
+      pullRequest(number: $number) {
+        reviews(first: 100, after: $endCursor) {
+          nodes { submittedAt updatedAt }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+    }
+  }' --jq '[.data.repository.pullRequest.reviews.nodes[] | select(.submittedAt != null and .updatedAt >= "'"$run_created"'")] | length'); then
+  finish FAIL "PR #$number の再評価の後のレビューを読めない"
+fi
+after_reeval=$((after_reeval + $(awk '{ total += $1 } END { print total + 0 }' <<<"$counts")))
 if ((after_reeval > 0)); then
   finish RETRY "PR #$number に再評価 $run_url の後のコメントやレビューが $after_reeval 件ある。次の回で再評価する"
 fi

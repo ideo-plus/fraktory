@@ -7,8 +7,9 @@
 # merge-pr.sh の --jq を jq でかけて返し、呼ばれた引数を記録する。gh pr merge は --auto を拒み
 # （今の fraktory と同じ）、--match-head-commit が PR の HEAD と違えば拒む。
 # gh workflow run は呼ばれるたびに次の実行（101、102、…）を作ったものとして、その URL を出す。
-# gh run view はその実行の JSON を返す。REST のコメントとレビューは PR ごとの JSON を返し、
-# since があれば updated_at で絞る（GitHub の issues/pulls の comments と同じ）。
+# gh run view はその実行の JSON を返す。REST のコメントは PR ごとの JSON を返し、since があれば
+# updated_at で絞る（GitHub の issues/pulls の comments と同じ）。GraphQL はレビュースレッドと、
+# -F number= の PR のレビュー（submittedAt と updatedAt）を1つの応答で返し、merge-pr.sh の --jq が要る方を取る。
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -78,9 +79,14 @@ case "${args[0]} ${args[1]}" in
   'api '*)
     endpoint=
     since=
+    gql_number=
     for ((i = 1; i < ${#args[@]}; i++)); do
       case "${args[i]}" in
-        -X | --method | -H | --header | -f | -F | --field | --raw-field) i=$((i + 1)) ;;
+        -X | --method | -H | --header) i=$((i + 1)) ;;
+        -f | -F | --field | --raw-field)
+          [[ ${args[i + 1]:-} == number=* ]] && gql_number=${args[i + 1]#number=}
+          i=$((i + 1))
+          ;;
         --paginate) ;;
         -*) ;;
         *) [[ -z $endpoint ]] && endpoint=${args[i]} ;;
@@ -89,8 +95,13 @@ case "${args[0]} ${args[1]}" in
     endpoint=${endpoint#/}
     if [[ $endpoint == graphql ]]; then
       unresolved=$(cat "$d/unresolved")
-      jq -n --argjson u "$unresolved" \
-        '{data:{repository:{pullRequest:{reviewThreads:{totalCount:($u + 1),nodes:([{isResolved:true}] + [range($u) | {isResolved:false}])}}}}}' | emit
+      reviews='[]'
+      [[ -n $gql_number && -f $d/reviews-$gql_number.json ]] &&
+        reviews=$(jq 'map({submittedAt: .submitted_at, updatedAt: (.updated_at // .submitted_at)})' "$d/reviews-$gql_number.json")
+      jq -n --argjson u "$unresolved" --argjson r "$reviews" \
+        '{data:{repository:{pullRequest:{
+          reviewThreads:{totalCount:($u + 1),nodes:([{isResolved:true}] + [range($u) | {isResolved:false}])},
+          reviews:{nodes:$r,pageInfo:{hasNextPage:false,endCursor:null}}}}}}' | emit
       exit 0
     fi
     path=${endpoint%%\?*}
@@ -104,7 +115,6 @@ case "${args[0]} ${args[1]}" in
     case "$path" in
       repos/ideo-plus/fraktory/issues/*/comments) kind=issue-comments ;;
       repos/ideo-plus/fraktory/pulls/*/comments) kind=review-comments ;;
-      repos/ideo-plus/fraktory/pulls/*/reviews) kind=reviews; since= ;;
       *)
         printf 'gh のスタブが知らない呼び出し: %s\n' "${args[*]}" >&2
         exit 1
@@ -208,10 +218,10 @@ add_comment() {
     "$stub/$1-$2.json" >"$stub/$1-$2.json.new" && mv "$stub/$1-$2.json.new" "$stub/$1-$2.json"
 }
 
-# add_review <PR 番号> <submitted_at>
+# add_review <PR 番号> <submitted_at> [<updated_at>]
 add_review() {
-  jq --arg submitted "$2" \
-    '. + [{id: (length + 1), user: {login: "someone"}, body: "レビュー", state: "COMMENTED", submitted_at: $submitted}]' \
+  jq --arg submitted "$2" --arg updated "${3:-$2}" \
+    '. + [{id: (length + 1), user: {login: "someone"}, body: "レビュー", state: "COMMENTED", submitted_at: $submitted, updated_at: $updated}]' \
     "$stub/reviews-$1.json" >"$stub/reviews-$1.json.new" && mv "$stub/reviews-$1.json.new" "$stub/reviews-$1.json"
 }
 
@@ -362,6 +372,10 @@ expect RETRY - '再評価の実行の後にレビューコメントが付いた�
 setup review-after feature pass pass 0
 add_review 30 "$after_reeval"
 expect RETRY - '再評価の実行の後にレビューが提出されたら、マージせずに待つ' --
+
+setup review-edited feature pass pass 0
+add_review 30 "$before_reeval" "$after_reeval"
+expect RETRY - '再評価の実行の前のレビューが、その後に編集されたら、マージせずに待つ' --
 
 setup comments-before feature pass pass 0
 add_comment issue-comments 30 "$before_reeval" "$before_reeval"
