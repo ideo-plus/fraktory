@@ -1,0 +1,18 @@
+# Trivy の設定。.github/workflows/security.yml の両方の行と、手元の `trivy fs --config .trivy/config.yaml .` が読む。
+timeout: 5m
+pkg:
+  include-dev-deps: true
+scan:
+  # 依存の特定のために外部の API へ問い合わせない。脆弱性 DB の取得とは別の設定。
+  offline: true
+  disable-telemetry: true
+  skip-version-check: true
+  # 生成物は検査しない。Lean の .lake は数 GB になる。
+  skip-dirs:
+    - "**/target"
+    - "**/node_modules"
+    - "**/.git"
+    - "**/.lake"
+    - "**/_apalache-out"
+secret:
+  config: .trivy/secret.yaml
