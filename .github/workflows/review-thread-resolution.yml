@@ -1,6 +1,13 @@
 name: Review Thread Resolution
 
+# Check unresolved comments は HEAD のコミットに付く commit status なので、PR を開いたときと push したときにも
+# 走らせ、新しい HEAD に必ず載せる（載らないと scripts/takt/merge-pr.sh が RETRY を返し続ける）。
+# 閉じている間の push には synchronize が届かないので reopened も、draft の扱いは共有の workflow 次第なので
+# ready_for_review も足す。
 on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   pull_request_review:
     types: [submitted, edited, dismissed]
   pull_request_review_comment:
@@ -30,7 +37,7 @@ jobs:
       issues: read
       pull-requests: read
     with:
-      pr_number: ${{ inputs.pr_number }}
+      pr_number: ${{ github.event_name == 'pull_request' && format('{0}', github.event.pull_request.number) || inputs.pr_number }}
       wait_for_other_checks: ${{ (github.event_name != 'workflow_dispatch' || inputs.wait_for_other_checks) && 'true' || 'false' }}
       base_branch: main
       required_context: Check unresolved comments
