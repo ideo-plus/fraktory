@@ -38,11 +38,12 @@ jobs:
           CHECK_RESULT: ${{ needs.ci.outputs.check-result }}
           AISLOP_RESULT: ${{ needs.ci.outputs.aislop-result }}
           LEAN_RESULT: ${{ needs.ci.outputs.lean-result }}
+          QNT_MUTANTS_RESULT: ${{ needs.ci.outputs.qnt-mutants-result }}
         run: |
           if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$AISLOP_RESULT" != success \
-            || "$LEAN_RESULT" != success ]]; then
-            printf 'Required CI returned workflow=%s, tests=%s, aislop=%s, lean=%s\n' \
+            || "$LEAN_RESULT" != success || "$QNT_MUTANTS_RESULT" != success ]]; then
+            printf 'Required CI returned workflow=%s, tests=%s, aislop=%s, lean=%s, qnt-mutants=%s\n' \
               "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" "${AISLOP_RESULT:-<missing>}" \
-              "${LEAN_RESULT:-<missing>}" >&2
+              "${LEAN_RESULT:-<missing>}" "${QNT_MUTANTS_RESULT:-<missing>}" >&2
             exit 1
           fi

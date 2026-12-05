@@ -83,7 +83,7 @@ QUINT_VERIFY_MAX_STEPS=20 mise run verify-model
 
 ## モデルの変異検査
 
-`mise run mutate-model` は、`models/attractor/value_rules.mutants.json` に定義した変異を参照モデルの写しに1つずつ当て、モデル検査と照合のテストで捕まえられるかを確かめます。必須の CI で毎回実行します。
+`mise run mutate-model` は、`models/attractor/value_rules.mutants.json` に定義した変異を参照モデルの写しに1つずつ当て、モデル検査と照合のテストで捕まえられるかを確かめます。CI では約25分かかるので、必須の CI では `Quint model mutations` のジョブで、関係するファイルが変わったときだけ実行します。関係するファイルは、`models/`、変異の定義（`*.mutants.json`）、`scripts/mutate-model.mjs`、MBT の driver（`crates/fraktory-domain/tests/value_rules_mbt.rs`）、照合する値オブジェクト（`crates/fraktory-domain/src/attractor`）、`ci.yml`、Quint の評価器の準備、`mise.toml` と、判定の `scripts/mutate-model-changes.sh` です。main への push と週1回の検査では、変更に関係なく実行します。判定は `mise run test-mutate-model-changes` で確かめられます。
 
 ```sh
 mise run mutate-model
