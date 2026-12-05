@@ -38,7 +38,7 @@ pub use node_id::{NodeId, ParseNodeIdError};
 
 | 比べたこと | crate ごと写す | 版を固定して参照する（採用） |
 |------------|----------------|------------------------------|
-| CI の時間 | ビルドが要る | ビルドが要る。手元ではビルドを含めて約 9 秒（mise 2026.11.6） |
+| CI の時間 | ビルドが要る | ビルドが要る。キャッシュがない CI で約 42 秒（`jdx/mise-action` の段）。そのあとは `mise.toml` が変わるまでキャッシュから戻す |
 | 保守の手間 | 約 420 個のファイルを持ち込み、取り込み元が更新されるたびに写し直す。aislop はリポジトリ全体を走査するので、写したコードへの指摘も受け持つことになる | `mise.toml` の rev を1行書き換えるだけで版を上げられる |
 
 CI の時間に大きな差はないので、保守の手間が小さい方を選びました。版を上げるときは、`mise.toml` の rev を完全な SHA で書き換え、`mise run syn-check` と `mise run test-syn-check` が通ることを確かめます。
@@ -78,13 +78,15 @@ mise run test-syn-check
 ```
 
 - `mise run syn-check` は `crates` 全体を検査します。違反があれば `パス:行:列: 規則: 理由` を出し、終了コード 1 で終わります。`scripts/syn-check.sh crates/fraktory-domain/src` のように、パスを渡して一部だけを見ることもできます。
+- `scripts/syn-check.sh` は、渡したパスの下の `.rs` のファイルを `find` で集め、1つずつ syn-check に渡します。syn-check はディレクトリを渡すと、`target` という名前のディレクトリと `.` で始まるディレクトリを飛ばすので、そのままでは `src/target/value.rs` のようなモジュールが検査から漏れるためです。ワークスペースのビルドの出力は、リポジトリの直下の `target/` にでき、`crates` の下にはできません。
 - `mise run test-syn-check` は負の対照です。`crates` を一時ディレクトリに写し、次のケースごとに写しを作り直して `scripts/syn-check.sh` を流します。終了コードに加えて、違反の（規則、パス、行）の組が期待と完全に一致し、パースの失敗が0件であることを確かめます。
   - 手を加えない写しは通る
   - `src/attractor.rs` に足した `pub use alloc::string::String;` は落ちる
   - `src/lib.rs` に足した `pub use attractor::NodeId;` は落ちる
   - `src/attractor/timeout.rs` に足した `pub use super::node_id::NodeId;` は落ちる
   - `src/lib.rs` の `pub mod prelude;` と `src/prelude.rs` の `pub use crate::attractor::NodeId;` は、どちらも落ちる
+  - `target` という名前のディレクトリの中のモジュール（`src/target/value.rs`）に足した `pub use alloc::string::String;` は落ちる
 
 ## CI
 
-必須の CI の `Rust and Quint` のジョブ（`Fraktory CI Gate` が結果を見る）で、Clippy の後に `Syn-check negative controls` と `Syn-check` を、変更の有無に関係なく毎回動かします。手元（mise 2026.11.6）で測った所要時間は、`mise install` での syn-check のビルドが約 9 秒、`mise run syn-check` が約 0.3 秒、`mise run test-syn-check` が約 0.5 秒です。
+必須の CI の `Rust and Quint` のジョブ（`Fraktory CI Gate` が結果を見る）で、Clippy の後に `Syn-check negative controls` と `Syn-check` を、変更の有無に関係なく毎回動かします。PR #36 の CI で測った所要時間は、キャッシュがないときの syn-check のビルドが約 42 秒（`jdx/mise-action` の段の中）、`Syn-check negative controls` と `Syn-check` の段がどちらも1秒未満です。ビルドした syn-check は `jdx/mise-action` が `mise.toml` の内容を鍵にキャッシュするので、`mise.toml` が変わらない限り次からはビルドしません。

@@ -91,6 +91,14 @@ expect 1 'prelude の再エクスポートは落ちる（例外として許さ�
   "module-wiring $domain/src/lib.rs:$line" \
   "module-wiring $domain/src/prelude.rs:1"
 
+fresh_copy
+append_line "$domain/src/lib.rs" 'mod target;' >/dev/null
+printf '%s\n' 'mod value;' '' 'pub use value::Value;' >"$domain/src/target.rs"
+mkdir "$domain/src/target"
+printf '%s\n' 'pub use alloc::string::String;' '' 'pub struct Value;' >"$domain/src/target/value.rs"
+expect 1 'target という名前のディレクトリの中のモジュールも検査する' \
+  "module-wiring $domain/src/target/value.rs:1"
+
 if ((failures > 0)); then
   printf '%d 件のケースが期待と違った\n' "$failures"
   exit 1
