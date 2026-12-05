@@ -18,7 +18,26 @@ set_option maxHeartbeats 1000000
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
 
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
+
 namespace fraktory_domain
+
+/-- [core::str::{str}::as_bytes]:
+    Source: '/rustc/library/core/src/str/mod.rs', lines 515:4-515:41
+    Name pattern: [core::str::{str}::as_bytes]
+    Visibility: public -/
+@[rust_fun "core::str::{str}::as_bytes"]
+axiom core.str.Str.as_bytes : Str → Result (Slice Std.U8)
+
+/-- [alloc::string::{impl core::convert::From<&'_0 str> for alloc::string::String}::from]:
+    Source: '/rustc/library/alloc/src/string.rs', lines 3355:4-3355:30
+    Name pattern: [alloc::string::{core::convert::From<alloc::string::String, &'0 str>}::from]
+    Visibility: public -/
+@[rust_fun
+  "alloc::string::{core::convert::From<alloc::string::String, &'0 str>}::from"]
+axiom alloc.string.String.Insts.CoreConvertFromShared0Str.from
+  : Str → Result String
 
 /-- [fraktory_domain::attractor::edge_weight::EdgeWeight]
     Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 7:0-7:27
@@ -121,6 +140,180 @@ def attractor.max_retries.MaxRetries.total_attempts
   (self : attractor.max_retries.MaxRetries) : Result Std.U64 := do
   let i ← lift (core.convert.num.FromU64U32.from self)
   i + 1#u64
+
+/-- [fraktory_domain::attractor::node_id::NodeId]
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 11:0-11:26
+    Visibility: public -/
+@[reducible]
+def attractor.node_id.NodeId := String
+
+/-- [fraktory_domain::attractor::node_id::ParseNodeIdError]
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 15:0-25:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.node_id.ParseNodeIdError where
+| Empty : attractor.node_id.ParseNodeIdError
+| InvalidStart : attractor.node_id.ParseNodeIdError
+| InvalidCharacter : Std.Usize → attractor.node_id.ParseNodeIdError
+
+/-- [fraktory_domain::attractor::node_id::is_identifier_continue]:
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 54:0-56:1 -/
+def attractor.node_id.is_identifier_continue
+  (byte : Std.U8) : Result Bool := do
+  if 65#u8 <= byte
+  then
+    if byte <= 90#u8
+    then ok true
+    else
+      if 97#u8 <= byte
+      then
+        if byte <= 122#u8
+        then ok true
+        else
+          if 48#u8 <= byte
+          then
+            if byte <= 57#u8
+            then ok true
+            else match byte with
+                 | 95#uscalar => ok true
+                 | _ => ok false
+          else match byte with
+               | 95#uscalar => ok true
+               | _ => ok false
+      else
+        if 48#u8 <= byte
+        then
+          if byte <= 57#u8
+          then ok true
+          else match byte with
+               | 95#uscalar => ok true
+               | _ => ok false
+        else match byte with
+             | 95#uscalar => ok true
+             | _ => ok false
+  else
+    if 97#u8 <= byte
+    then
+      if byte <= 122#u8
+      then ok true
+      else
+        if 48#u8 <= byte
+        then
+          if byte <= 57#u8
+          then ok true
+          else match byte with
+               | 95#uscalar => ok true
+               | _ => ok false
+        else match byte with
+             | 95#uscalar => ok true
+             | _ => ok false
+    else
+      if 48#u8 <= byte
+      then
+        if byte <= 57#u8
+        then ok true
+        else match byte with
+             | 95#uscalar => ok true
+             | _ => ok false
+      else match byte with
+           | 95#uscalar => ok true
+           | _ => ok false
+
+/-- [fraktory_domain::attractor::node_id::is_identifier_start]:
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 49:0-51:1 -/
+def attractor.node_id.is_identifier_start (byte : Std.U8) : Result Bool := do
+  if 65#u8 <= byte
+  then
+    if byte <= 90#u8
+    then ok true
+    else
+      if 97#u8 <= byte
+      then
+        if byte <= 122#u8
+        then ok true
+        else match byte with
+             | 95#uscalar => ok true
+             | _ => ok false
+      else match byte with
+           | 95#uscalar => ok true
+           | _ => ok false
+  else
+    if 97#u8 <= byte
+    then
+      if byte <= 122#u8
+      then ok true
+      else match byte with
+           | 95#uscalar => ok true
+           | _ => ok false
+    else match byte with
+         | 95#uscalar => ok true
+         | _ => ok false
+
+/-- [fraktory_domain::attractor::node_id::check_identifier]: loop body 0:
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 69:2-76:1 -/
+@[rust_loop_body]
+def attractor.node_id.check_identifier_loop.body
+  (bytes : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize (core.result.Result Unit
+    attractor.node_id.ParseNodeIdError))
+  := do
+  let i := Slice.len bytes
+  if index < i
+  then
+    let i1 ← Slice.index_usize bytes index
+    let b ← attractor.node_id.is_identifier_continue i1
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else
+      ok (done (core.result.Result.Err
+        (attractor.node_id.ParseNodeIdError.InvalidCharacter index)))
+  else ok (done (core.result.Result.Ok ()))
+
+/-- [fraktory_domain::attractor::node_id::check_identifier]: loop 0:
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 69:2-76:1 -/
+@[rust_loop]
+def attractor.node_id.check_identifier_loop
+  (bytes : Slice Std.U8) (index : Std.Usize) :
+  Result (core.result.Result Unit attractor.node_id.ParseNodeIdError)
+  := do
+  loop
+    (fun index1 => attractor.node_id.check_identifier_loop.body bytes index1)
+    index
+
+/-- [fraktory_domain::attractor::node_id::check_identifier]:
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 61:0-76:1 -/
+def attractor.node_id.check_identifier
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result Unit attractor.node_id.ParseNodeIdError)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok (core.result.Result.Err attractor.node_id.ParseNodeIdError.Empty)
+  else
+    let i ← Slice.index_usize bytes 0#usize
+    let b1 ← attractor.node_id.is_identifier_start i
+    if b1
+    then attractor.node_id.check_identifier_loop bytes 1#usize
+    else
+      ok (core.result.Result.Err
+        attractor.node_id.ParseNodeIdError.InvalidStart)
+
+/-- [fraktory_domain::attractor::node_id::{fraktory_domain::attractor::node_id::NodeId}::parse]:
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 34:2-39:3
+    Visibility: public -/
+def attractor.node_id.NodeId.parse
+  (text : Str) :
+  Result (core.result.Result attractor.node_id.NodeId
+    attractor.node_id.ParseNodeIdError)
+  := do
+  let s ← core.str.Str.as_bytes text
+  let r ← attractor.node_id.check_identifier s
+  match r with
+  | core.result.Result.Ok _ =>
+    let s1 ← alloc.string.String.Insts.CoreConvertFromShared0Str.from text
+    ok (core.result.Result.Ok s1)
+  | core.result.Result.Err error => ok (core.result.Result.Err error)
 
 /-- [fraktory_domain::attractor::timeout::ParseTimeoutError]
     Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 11:0-24:1
