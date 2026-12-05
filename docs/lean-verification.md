@@ -9,8 +9,9 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `attractor::max_retries::MaxRetries::total_attempts`
 - `attractor::timeout::TimeUnit::millis` と `TimeUnit::millis_of`
 - `attractor::edge_weight::EdgeWeight` の `Ord` の実装（上位の trait の `PartialOrd` と `PartialEq` も辿られる）
+- `attractor::node_id::check_identifier`（識別子の規則の検査）と `NodeId::parse`
 
-crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
+crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
 検証対象をテストのコードに置く案は採りませんでした。固定している Charon 0.1.332 にはテストのコードだけを変換するオプション（`--test`）がありません。`charon cargo -- --lib --tests` で試したところ、結合テストが使う `quint_connect` や `serde` まで変換対象に入り、LLBC が約33万行になりました。
 
@@ -19,7 +20,7 @@ crate 全体を変換すると、生成物が Lean でビルドできません�
 - `crates/fraktory-domain/src/` は、変換する Rust のコードです。
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
-- `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean` を置きます。
+- `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
 ## 準備と実行
@@ -72,10 +73,12 @@ mise run verify-lean
 | `TimeUnit::millis` | 1単位のミリ秒は、証明の側に書いた仕様の表（1、1000、60000、3600000、86400000）と一致する | `Timeout.lean` の `TimeUnit.millis_spec` |
 | `TimeUnit::millis_of` | 量×単位のミリ秒が u64 に収まるなら `Ok` でその値、収まらないなら必ず `Err(Overflow)` | `Timeout.lean` の `TimeUnit.millis_of_spec` |
 | `EdgeWeight` の `Ord::cmp` と `PartialOrd::partial_cmp` | `lt`、`eq`、`gt` は中の i64 の `<`、`=`、`>` と一致する。反射、反対称、推移、全順序。`partial_cmp` は `some (cmp a b)` | `EdgeWeight.lean` の `cmp_spec`、`cmp_refl`、`cmp_antisymm`、`cmp_trans`、`cmp_total`、`partial_cmp_spec` |
+| `node_id::check_identifier` | `Ok` を返すことと、バイト列が `[A-Za-z_][A-Za-z0-9_]*`（ASCII）に合うことは同値（`Ok` なら必ず規則を満たし、規則を満たす入力は必ず `Ok`） | `NodeId.lean` の `check_identifier_spec`（補題 `is_identifier_start_spec`、`is_identifier_continue_spec`、`check_identifier_loop_spec`） |
+| `NodeId::parse` | `as_bytes` が `b` を返し、`String` の `from` が panic しないなら、`Ok` のとき `b` は規則を満たし、`Err` のとき `b` は規則を満たさない。`check_identifier` のエラーはそのまま返す | `NodeId.lean` の `NodeId.parse_spec`、`NodeId.parse_err` |
 
-単位の表は Rust の表を参照せず、証明のファイルに仕様の値として直接書いています。Rust の表を壊すと証明が落ちるようにするためです。
+単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。Rust の側を壊すと証明が落ちるようにするためです。
 
-証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（#18 の PR2 で確認）。
+証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、それ以外は PR2 で確認）。
 
 | 壊し方 | 落ちた証明 |
 | --- | --- |
@@ -83,6 +86,10 @@ mise run verify-lean
 | `TimeUnit::millis` の `Minute` を `6_000` にする | `Timeout.lean` の `TimeUnit.millis_spec` |
 | `millis_of` の `checked_mul` を `saturating_mul` にする | `Timeout.lean` の `TimeUnit.millis_of_spec` |
 | `EdgeWeight` の `Ord` を、逆向きの手書きの実装に置き換える | `EdgeWeight.lean` の `cmp_spec` ほか |
+| `is_identifier_start` の `b'A'..=b'Z'` を `b'B'..=b'Z'` にする | `NodeId.lean` の `is_identifier_start_spec` |
+| `is_identifier_continue` に `b'-'` を足す | `NodeId.lean` の `is_identifier_continue_spec` |
+| `check_identifier` のループの開始を `index = 2` にする（2文字目を見ない） | `NodeId.lean` の `check_identifier_spec` |
+| `check_identifier` の先頭の検査に `is_identifier_continue` を使う | `NodeId.lean` の `is_identifier_start_spec`（`is_identifier_start` が使われなくなり生成されない）と `check_identifier_spec` |
 
 ## 導入方式の比較
 
@@ -144,7 +151,8 @@ schedule の実行が失敗したときは、issue を立てます。この job 
 - `#[derive(Debug)]` は変換できます（`fmt` の呼び出しは Aeneas のモデルを使います）。
 - `fraktory-domain` の crate 全体を変換すると、Aeneas の変換は通りますが、生成物が Lean でビルドできません。`Iterator::find`（各型の `parse` が使う）の field が解決できず、`NonZeroU64` の `ZeroablePrimitive` が未定義になり、`Timeout` の関数に universe level の未解決の変数が残ります。そのため Charon の `--start-from` で証明の対象に絞っています。
 - `--start-from` の trait の impl は、パスの先頭に置く必要があり、trait の型引数（`PartialOrd<EdgeWeight>`）は指定できません。`Ord` の impl を起点にすると、上位の trait の `PartialOrd` も辿られます。
-- `NonZeroU64::new` と `NonZeroU64::get`、`str::as_bytes`、`u8::is_ascii_digit`、`i64::checked_sub_unsigned` は axiom になります。
+- `NonZeroU64::new` と `NonZeroU64::get`、`str::as_bytes`、`u8::is_ascii_digit`、`i64::checked_sub_unsigned`、`String` の `From<&str>` は axiom になります。axiom を含む生成物には、Aeneas が `noncomputable section` を付けます。
+- `&str` を `chars()` で1文字ずつ見る書き方は変換できますが、`str::chars`、`char::is_ascii_alphabetic`、`char::is_ascii_alphanumeric` が axiom になり、規則について証明できません（#18 の PR3 の設計の工程で試行）。`NodeId` の検査は、バイト列を添字の `while` で見て、範囲のパターンの `matches!`（`b'A'..=b'Z' | ...`）で判定します。範囲のパターンは `if` の連鎖と `match` に変換され、axiom になりません。
 - `match` の分岐ごとに別の借用（スライスの切れ端）を返して合流させる書き方は、`Could not match the contexts` で変換が止まります。分岐では長さなどの値だけを決め、切り分けは1か所で行います。
 - derive した `Ord`（i64 の newtype）の `cmp` は、Aeneas のライブラリの `core.cmp.impls.OrdI64.cmp`（`compare x.val y.val`）を呼ぶ定義になり、そのまま証明できます。`u64::from(u32)` は `FromU64U32.from` になり、値の補題 `from_val_eq` があります。
 

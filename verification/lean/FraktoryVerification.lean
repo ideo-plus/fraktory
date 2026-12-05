@@ -1,3 +1,4 @@
 import FraktoryVerification.Attractor.EdgeWeight
 import FraktoryVerification.Attractor.MaxRetries
+import FraktoryVerification.Attractor.NodeId
 import FraktoryVerification.Attractor.Timeout

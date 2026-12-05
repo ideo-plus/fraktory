@@ -21,6 +21,8 @@ start_from=(
   "fraktory_domain::attractor::timeout::TimeUnit::millis"
   "fraktory_domain::attractor::timeout::TimeUnit::millis_of"
   "{impl core::cmp::Ord for fraktory_domain::attractor::edge_weight::EdgeWeight}"
+  "fraktory_domain::attractor::node_id::check_identifier"
+  "fraktory_domain::attractor::node_id::NodeId::parse"
 )
 
 check_lean_version() {
