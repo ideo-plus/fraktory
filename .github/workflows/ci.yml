@@ -26,6 +26,16 @@ on:
         description: Outcome of the Quint model mutation testing
         value: ${{ jobs.qnt-mutants.outputs.check-result }}
 
+# A new push to a pull request cancels the older run of the same pull request.
+# A call from another workflow sees the caller's `github.workflow`, so it and a
+# push to main take a group of their own run and are never cancelled here.
+concurrency:
+  group: >-
+    ${{ github.workflow == 'CI' && github.event_name == 'pull_request'
+    && format('ci-pr-{0}', github.event.pull_request.number)
+    || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.workflow == 'CI' && github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
