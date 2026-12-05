@@ -71,6 +71,7 @@ QUINT_SEED=0x2da5ed42 mise run test-model-random
 - 単位の表が ms、s、m、h、d の関係に合うこと（`timeUnitsAreConsistent`）
 - 解決した Timeout のミリ秒が 1 以上 u64::MAX 以下であること（`timeoutMillisFitInU64`）
 - EdgeWeight の比較が全順序であること（`edgeOrderIsTotal`）と、大きいほど `Greater` になる向きであること（`edgeOrderIsAscending`）
+
 `quint verify` は Apalache を使って、指定した手数までのすべての実行でこの条件が成り立つことを確かめます。Apalache は初回に Quint が取得します。実行には Java が必要です。
 
 ```sh

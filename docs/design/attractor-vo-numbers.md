@@ -697,3 +697,15 @@ struct ValueRulesDriver {
 - **cargo-mutants（差分に当たる変異）**: `scripts/takt/gate.sh mutants` の判定は `PARTIAL_SUCCESS`。45個の変異のうち caught 38、missed 0、unviable 5、timeout 2。
   - timeout の2つは、`decimal.rs` のループの添字の `+=` を `*=` に替えた変異（`leading_digit_count` と `decimal_value`）。添字が0から進まず、ループが終わらなくなる。見逃しではなく、テストが時間切れで止めている。
   - workflow の `gate_mutants` は、`PARTIAL_SUCCESS` を `SUCCESS` と同じく完了として扱う。
+
+## 実装レビューの裁定
+
+TAKT の実装レビュー（5件）を裁定した結果。直すと決まったのは1件で、ほかは留意点として持ち越した。持ち越した4つのうち、`check-generated` の一致は引き継いだ後に手元で確かめた。
+
+| 項目 | 扱い | 内容 |
+|------|------|------|
+| `docs/testing.md` の不変条件の一覧の最後の項目と、続く `quint verify` の段落の間に空行がなく、段落が一覧の項目に取り込まれて表示される（architecture-review） | 直した | 空行を1行入れた |
+| 生成した Lean のファイルが `check-generated` で一致すること | 確かめた | TAKT の実行では生成物が未追跡で照合できなかった。引き継いだ後、生成物を追加して `mise run verify-lean check-generated` を流し、差分がないことを確かめた。PR の CI の Lean のジョブでも確かめる |
+| `mutate-model` を含む `check` ジョブが `timeout-minutes: 18` に収まること | 持ち越した | 手元の `mutate-model` は9分53秒と10分20秒（引き継いだ後の `gate.sh qnt-mutants`）。PR の CI の実行時間で確かめる |
+| 20手の `quint verify`（`QUINT_VERIFY_MAX_STEPS=20 mise run verify-model`） | 持ち越した | 手元では途中で終わり、未確認（「手元で流した検査の結果」）。この PR の必須ではなく、週1回の検査（`verification-weekly.yml`）で確かめる |
+| cargo-mutants（`gate.sh mutants`）が `PARTIAL_SUCCESS` | 持ち越した | 引き継いだ後に流し直しても同じで、45個のうち caught 38、missed 0、unviable 5、timeout 2。timeout の2つはループの添字が進まなくなる変異で、見逃しではない（「手元で流した検査の結果」） |
