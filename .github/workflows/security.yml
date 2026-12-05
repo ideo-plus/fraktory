@@ -1,0 +1,93 @@
+name: Security
+
+# Trivy で、依存の脆弱性と設定の誤り（vulnerabilities）、秘密の混入（secrets）を検査する。
+# 必須の検査（Fraktory CI Gate）には入れない。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "53 18 * * 3"
+
+permissions:
+  contents: read
+
+# 取り消された run が PR のチェックの集計を FAILURE にするので、実行中の run は取り消さない（fraktor-rs #1154）。
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  trivy:
+    name: Trivy (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: vulnerabilities
+            scanners: vuln,misconfig
+            severity: HIGH,CRITICAL
+            cache: true
+          - name: secrets
+            scanners: secret
+            severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+            cache: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # SARIF と code scanning は、Free の非公開リポジトリでは使えない。結果は JSON で受け、次の段で集計する。
+      # Trivy 自身は落とさず（exit-code 0）、DB の取得や検査の失敗だけでこの段が失敗する。
+      - name: Run Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          scan-type: fs
+          scan-ref: .
+          scanners: ${{ matrix.scanners }}
+          severity: ${{ matrix.severity }}
+          format: json
+          output: ${{ runner.temp }}/trivy-${{ matrix.name }}.json
+          exit-code: "0"
+          trivy-config: .trivy/config.yaml
+          cache: ${{ matrix.cache }}
+          cache-dir: ${{ runner.temp }}/trivy-cache
+      # ルールの ID と件数だけを書く。秘密の値や該当行は読まない。
+      - name: Summarize findings
+        env:
+          REPORT: ${{ runner.temp }}/trivy-${{ matrix.name }}.json
+          SCAN_NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$REPORT"' EXIT
+          if [[ ! -s "$REPORT" ]]; then
+            echo "::error::The Trivy report is missing or empty."
+            exit 1
+          fi
+          counts=$(jq -r '
+            [.Results[]?
+              | (.Vulnerabilities[]?.VulnerabilityID),
+                (.Misconfigurations[]? | select(.Status == "FAIL") | .ID),
+                (.Secrets[]?.RuleID)]
+            | group_by(.)
+            | map("| \(.[0]) | \(length) |")
+            | .[]' "$REPORT")
+          {
+            echo "## Trivy (${SCAN_NAME})"
+            echo
+            if [[ -z "$counts" ]]; then
+              echo "検出なし"
+            else
+              echo "| ID | 件数 |"
+              echo "|----|------|"
+              echo "$counts"
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [[ -n "$counts" ]]; then
+            echo "::error::Trivy found issues. See the job summary for the rule IDs and counts."
+            exit 1
+          fi
