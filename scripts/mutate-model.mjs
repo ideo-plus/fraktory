@@ -24,7 +24,7 @@ const DIVERGENCE_HEADING = 'Specification and implementation states diverge';
 const PARSE_FAILURE_MARKER = /driver parse failed: action=([A-Za-z_][A-Za-z0-9_]*) /;
 const PARSE_ITEM = 'parse';
 const MBT_SEED = '42';
-const MBT_MAX_SAMPLES = '8';
+const MBT_MAX_SAMPLES = '32';
 const MBT_MAX_STEPS = '16';
 const VERIFY_MAX_STEPS = '5';
 

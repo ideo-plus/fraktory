@@ -22,6 +22,9 @@ on:
       lean-result:
         description: Outcome of the Lean proof and generated file checks
         value: ${{ jobs.lean.outputs.check-result }}
+      qnt-mutants-result:
+        description: Outcome of the Quint model mutation testing
+        value: ${{ jobs.qnt-mutants.outputs.check-result }}
 
 permissions:
   contents: read
@@ -91,6 +94,8 @@ jobs:
         run: mise run test-takt-gate-base
       - name: TAKT merge-pr
         run: mise run test-takt-merge-pr
+      - name: Quint model mutation change detection
+        run: mise run test-mutate-model-changes
       - name: Rust formatting
         run: cargo fmt --all --check
       - name: Clippy
@@ -103,11 +108,57 @@ jobs:
         run: java -version
       - name: Quint model type check and invariants
         run: mise run verify-model
-      - name: Quint model mutation testing
-        run: mise run mutate-model
       - name: Workspace tests
         id: workspace_tests
         run: mise exec -- cargo test --workspace --locked
+
+  # .qnt の変異検査は CI で約25分かかるので、check と並べて別のジョブで動かし、関係するファイルが
+  # 変わったときだけ走らせる。トリガーの paths で絞ると、スキップされたジョブが必須の検査を満たしてしまう。
+  # ジョブの中で判定する（scripts/mutate-model-changes.sh）。
+  qnt-mutants:
+    name: Quint model mutations
+    if: ${{ !inputs.lean-only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      check-result: ${{ steps.mutate.outcome }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Detect changes to the model, the driver and the value objects
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          changed=$(scripts/mutate-model-changes.sh "$EVENT_NAME" "${PR_BASE:-$MERGE_GROUP_BASE}")
+          printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        if: steps.changes.outputs.changed == 'true'
+      - uses: jdx/mise-action@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          version: "2026.10.17"
+      - uses: ./.github/actions/quint-evaluator
+        if: steps.changes.outputs.changed == 'true'
+      - uses: actions/cache@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          path: ~/.quint/apalache-dist-*
+          key: apalache-${{ runner.os }}-${{ hashFiles('mise.toml') }}
+      - name: Quint model mutation testing
+        id: mutate
+        env:
+          CHANGED: ${{ steps.changes.outputs.changed }}
+        run: |
+          if [[ "$CHANGED" != true ]]; then
+            echo 'The model, the driver and the value objects are unchanged; skipping the mutation testing.'
+            exit 0
+          fi
+          mise run mutate-model
 
   aislop:
     name: Aislop
@@ -165,7 +216,7 @@ jobs:
             changed=true
           else
             files=$(git diff --name-only "$base" HEAD -- \
-              crates/fraktory-verification-smoke verification/lean mise.toml scripts/verify-lean.sh \
+              crates/fraktory-domain/src crates/fraktory-domain/Cargo.toml verification/lean mise.toml scripts/verify-lean.sh \
               .github/workflows/ci.yml .github/workflows/main-pr-ci.yml)
             printf 'Changed files since %s:\n%s\n' "$base" "${files:-<none>}"
             if [[ -n "$files" ]]; then changed=true; else changed=false; fi

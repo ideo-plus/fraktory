@@ -1,0 +1,263 @@
+//! `Timeout` の受理と拒否、量×単位→ミリ秒、一番大きい単位での書き戻し、`parse` と `Display` の性質。
+
+use core::num::NonZeroU64;
+
+use fraktory_domain::attractor::{ParseTimeoutError, Timeout};
+use proptest::prelude::*;
+use proptest::sample::Index;
+
+/// 仕様の単位の表（綴りと1単位のミリ秒）。小さい単位から並べる。本番の表を参照せず、ここに直接書く。
+const UNITS: [(&str, u64); 5] = [("ms", 1), ("s", 1_000), ("m", 60_000), ("h", 3_600_000), ("d", 86_400_000)];
+
+fn unit_index() -> impl Strategy<Value = usize> {
+  0..UNITS.len()
+}
+
+fn millis_of(text: &str) -> Result<u64, ParseTimeoutError> {
+  Timeout::parse(text).map(|timeout| timeout.millis().get())
+}
+
+/// 正しい「量 + 単位」の文字列の部品。量は先頭の0を0〜5個付けて書く。
+#[derive(Debug, Clone)]
+struct Spelling {
+  unit: usize,
+  amount: u64,
+  amount_text: String,
+}
+
+impl Spelling {
+  fn text(&self) -> String {
+    format!("{}{}", self.amount_text, UNITS[self.unit].0)
+  }
+}
+
+fn valid_spelling() -> impl Strategy<Value = Spelling> {
+  unit_index().prop_flat_map(|unit| {
+    (1..=u64::MAX / UNITS[unit].1, 0_usize..=5).prop_map(move |(amount, zeros)| Spelling {
+      unit,
+      amount,
+      amount_text: format!("{}{amount}", "0".repeat(zeros)),
+    })
+  })
+}
+
+fn non_zero_millis() -> impl Strategy<Value = NonZeroU64> {
+  (1..=u64::MAX).prop_filter_map("0", NonZeroU64::new)
+}
+
+/// 任意のミリ秒に、各単位のミリ秒の倍数を混ぜる。任意の値だけではほとんどが ms で書かれ、ほかの単位を通らないため。
+fn millis_with_every_unit() -> impl Strategy<Value = NonZeroU64> {
+  let multiple_of = |unit: u64| (1..=u64::MAX / unit).prop_filter_map("0", move |k| NonZeroU64::new(k * unit));
+  prop_oneof![
+    non_zero_millis(),
+    multiple_of(UNITS[1].1),
+    multiple_of(UNITS[2].1),
+    multiple_of(UNITS[3].1),
+    multiple_of(UNITS[4].1),
+  ]
+}
+
+#[derive(Debug, Clone)]
+enum Breakage {
+  Prefix(char),
+  RemoveUnit,
+  UppercaseUnit,
+  SuffixWhitespace(char),
+  AppendAfterUnit(char),
+  DotInAmount,
+}
+
+fn non_digit_char() -> impl Strategy<Value = char> {
+  prop_oneof![
+    any::<char>().prop_filter("ASCII の数字", |c| !c.is_ascii_digit()),
+    Just('+'),
+    Just('-'),
+    Just(' '),
+    Just('\t'),
+    proptest::char::range('a', 'z'),
+    proptest::char::range('A', 'Z'),
+  ]
+}
+
+fn breakage() -> impl Strategy<Value = Breakage> {
+  prop_oneof![
+    non_digit_char().prop_map(Breakage::Prefix),
+    Just(Breakage::RemoveUnit),
+    Just(Breakage::UppercaseUnit),
+    prop_oneof![Just(' '), Just('\t'), Just('\n')].prop_map(Breakage::SuffixWhitespace),
+    prop_oneof![any::<char>(), proptest::char::range('a', 'z'), proptest::char::range('0', '9')]
+      .prop_map(Breakage::AppendAfterUnit),
+    Just(Breakage::DotInAmount),
+  ]
+}
+
+/// 正しい文字列を1か所だけ壊したものと、壊し方から決まる拒否の理由。壊した結果が正しい文字列になったものは除く。
+fn broken_spelling() -> impl Strategy<Value = (String, ParseTimeoutError)> {
+  (valid_spelling(), breakage(), any::<Index>())
+    .prop_map(|(spelling, breakage, index)| {
+      let unit = UNITS[spelling.unit].0;
+      let amount = &spelling.amount_text;
+      match breakage {
+        | Breakage::Prefix(c) => (format!("{c}{amount}{unit}"), ParseTimeoutError::NotDecimal),
+        | Breakage::RemoveUnit => (amount.clone(), ParseTimeoutError::MissingUnit),
+        | Breakage::UppercaseUnit => (format!("{amount}{}", unit.to_ascii_uppercase()), ParseTimeoutError::UnknownUnit),
+        | Breakage::SuffixWhitespace(c) => (format!("{amount}{unit}{c}"), ParseTimeoutError::UnknownUnit),
+        | Breakage::AppendAfterUnit(c) => (format!("{amount}{unit}{c}"), ParseTimeoutError::UnknownUnit),
+        | Breakage::DotInAmount => {
+          // 先頭に `.` を入れると量がなくなる（NotDecimal）ので、量の1文字目より後ろに入れる。
+          let at = 1 + index.index(amount.len());
+          (format!("{}.{}{unit}", &amount[..at], &amount[at..]), ParseTimeoutError::UnknownUnit)
+        },
+      }
+    })
+    .prop_filter("壊した結果が正しい文字列になった", |(text, _)| !is_valid_spelling(text))
+}
+
+/// 1つ以上の ASCII の数字の後ろに、表のどれかの単位がちょうど続くか。テストの側の構文の定義。
+fn is_valid_spelling(text: &str) -> bool {
+  let unit = text.trim_start_matches(|c: char| c.is_ascii_digit());
+  unit.len() < text.len() && UNITS.iter().any(|(name, _)| *name == unit)
+}
+
+#[test]
+fn accepted_spellings_hold_their_millis() {
+  for (text, millis) in [("250ms", 250), ("900s", 900_000), ("2h", 7_200_000), ("1d", 86_400_000), ("0005s", 5_000)] {
+    assert_eq!(millis_of(text), Ok(millis), "{text:?}");
+  }
+}
+
+#[test]
+fn display_uses_the_largest_unit_that_divides_the_millis() {
+  for (text, written) in
+    [("250ms", "250ms"), ("900s", "15m"), ("2h", "2h"), ("1d", "1d"), ("1000ms", "1s"), ("24h", "1d")]
+  {
+    let timeout = Timeout::parse(text).expect("正しい量と単位は受理される");
+    assert_eq!(timeout.to_string(), written, "{text:?}");
+  }
+}
+
+#[test]
+fn each_unit_accepts_its_upper_bound_and_overflows_just_above_it() {
+  let bounds = [
+    ("18446744073709551615ms", "18446744073709551616ms"),
+    ("18446744073709551s", "18446744073709552s"),
+    ("307445734561825m", "307445734561826m"),
+    ("5124095576030h", "5124095576031h"),
+    ("213503982334d", "213503982335d"),
+  ];
+  for ((upper, above), (_, unit_millis)) in bounds.into_iter().zip(UNITS) {
+    let amount: u64 = upper.trim_end_matches(char::is_alphabetic).parse().expect("上限の量は u64 に収まる");
+    assert_eq!(millis_of(upper), Ok(amount * unit_millis), "{upper:?}");
+    assert_eq!(millis_of(above), Err(ParseTimeoutError::Overflow), "{above:?}");
+  }
+}
+
+#[test]
+fn maximum_millis_is_written_in_milliseconds() {
+  assert_eq!(Timeout::new(NonZeroU64::MAX).to_string(), "18446744073709551615ms");
+}
+
+#[test]
+fn empty_text_is_rejected_as_empty() {
+  assert_eq!(Timeout::parse(""), Err(ParseTimeoutError::Empty));
+}
+
+#[test]
+fn rejections_report_the_first_failed_check() {
+  let cases = [
+    ("s", ParseTimeoutError::NotDecimal),
+    ("ms", ParseTimeoutError::NotDecimal),
+    ("-5s", ParseTimeoutError::NotDecimal),
+    ("+5s", ParseTimeoutError::NotDecimal),
+    (" 5s", ParseTimeoutError::NotDecimal),
+    ("5", ParseTimeoutError::MissingUnit),
+    ("0", ParseTimeoutError::MissingUnit),
+    ("5S", ParseTimeoutError::UnknownUnit),
+    ("5MS", ParseTimeoutError::UnknownUnit),
+    ("5sec", ParseTimeoutError::UnknownUnit),
+    ("5us", ParseTimeoutError::UnknownUnit),
+    ("5w", ParseTimeoutError::UnknownUnit),
+    ("5mss", ParseTimeoutError::UnknownUnit),
+    ("5 s", ParseTimeoutError::UnknownUnit),
+    ("5s ", ParseTimeoutError::UnknownUnit),
+    ("1.5s", ParseTimeoutError::UnknownUnit),
+    ("0x10s", ParseTimeoutError::UnknownUnit),
+    ("1e3ms", ParseTimeoutError::UnknownUnit),
+    ("5ms5", ParseTimeoutError::UnknownUnit),
+    ("99999999999999999999999x", ParseTimeoutError::UnknownUnit),
+    ("0ms", ParseTimeoutError::ZeroAmount),
+    ("000d", ParseTimeoutError::ZeroAmount),
+    ("99999999999999999999999ms", ParseTimeoutError::Overflow),
+  ];
+  for (text, error) in cases {
+    assert_eq!(Timeout::parse(text), Err(error), "{text:?}");
+  }
+}
+
+proptest! {
+  /// T1
+  #[test]
+  fn display_round_trips_the_value(millis in millis_with_every_unit()) {
+    let timeout = Timeout::new(millis);
+    prop_assert_eq!(Timeout::parse(&timeout.to_string()), Ok(timeout));
+  }
+
+  /// T2
+  #[test]
+  fn amount_times_unit_is_the_millis(spelling in valid_spelling()) {
+    let text = spelling.text();
+    prop_assert_eq!(millis_of(&text), Ok(spelling.amount * UNITS[spelling.unit].1), "{:?}", text);
+  }
+
+  /// T3
+  #[test]
+  fn display_uses_the_largest_dividing_unit(millis in millis_with_every_unit()) {
+    let written = Timeout::new(millis).to_string();
+    let unit_start = written.find(|c: char| !c.is_ascii_digit()).unwrap_or(written.len());
+    let (amount_text, unit_name) = written.split_at(unit_start);
+    let Some(unit) = UNITS.iter().position(|(name, _)| *name == unit_name) else {
+      return Err(TestCaseError::fail(format!("{written:?} の単位が表にない")));
+    };
+    let amount: Result<u64, _> = amount_text.parse();
+    prop_assert!(!amount_text.starts_with('0'), "{:?} の量が0で始まる", written);
+    prop_assert_eq!(amount.ok().and_then(|amount| amount.checked_mul(UNITS[unit].1)), Some(millis.get()), "{:?}", written);
+    if let Some((_, larger)) = UNITS.get(unit + 1) {
+      prop_assert_ne!(millis.get() % larger, 0, "{:?} はもっと大きい単位で書ける", written);
+    }
+  }
+
+  /// T4
+  #[test]
+  fn broken_spelling_is_rejected_with_its_reason((text, error) in broken_spelling()) {
+    prop_assert_eq!(Timeout::parse(&text), Err(error), "{:?}", text);
+  }
+
+  /// T5（量が 0）
+  #[test]
+  fn zero_amount_is_rejected(unit in unit_index(), zeros in 1_usize..=5) {
+    let text = format!("{}{}", "0".repeat(zeros), UNITS[unit].0);
+    prop_assert_eq!(Timeout::parse(&text), Err(ParseTimeoutError::ZeroAmount), "{:?}", text);
+  }
+
+  /// T5（量×単位が u64 を超える）
+  #[test]
+  fn amount_times_unit_beyond_u64_is_rejected(
+    (unit, amount) in (1..UNITS.len()).prop_flat_map(|unit| (Just(unit), (u64::MAX / UNITS[unit].1 + 1)..=u64::MAX))
+  ) {
+    let text = format!("{amount}{}", UNITS[unit].0);
+    prop_assert_eq!(Timeout::parse(&text), Err(ParseTimeoutError::Overflow), "{:?}", text);
+  }
+
+  /// T5（量そのものが u64 を超える）
+  #[test]
+  fn amount_beyond_u64_is_rejected(unit in unit_index(), digits in "[1-9][0-9]{20,39}") {
+    let text = format!("{digits}{}", UNITS[unit].0);
+    prop_assert_eq!(Timeout::parse(&text), Err(ParseTimeoutError::Overflow), "{:?}", text);
+  }
+
+  /// T6
+  #[test]
+  fn parse_does_not_panic_on_any_text(text in any::<String>()) {
+    let _ = Timeout::parse(&text);
+  }
+}

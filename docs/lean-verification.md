@@ -2,18 +2,24 @@
 
 Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas](https://github.com/AeneasVerif/aeneas) で Lean に変換し、変換結果について Lean で証明を書いて検査します。Quint Connect によるモデルベーステスト（[testing.md](testing.md)）が実行例をモデルと照合するのに対し、こちらはすべての入力について性質が成り立つことを示します。
 
-## 検証対象はダミーです
+## 検証対象
 
-`crates/fraktory-verification-smoke` の上限つきカウンター `BoundedCounter` は、`fraktory-domain` に検証できる型ができるまでのダミーの検証対象です。製品のコードではありません。`fraktory-domain` の公開 API を変えずに変換と証明の流れを確かめるため、別の crate（`publish = false`）に置いています。本体の型ができたら検証対象をそちらへ移し、この crate は削除します。
+検証対象は `crates/fraktory-domain` のライブラリの本体です。Charon の `--start-from` で、証明の対象の関数と、そこから辿れるものだけを変換します（`scripts/verify-lean.sh` の `start_from`）。
+
+- `attractor::max_retries::MaxRetries::total_attempts`
+- `attractor::timeout::TimeUnit::millis` と `TimeUnit::millis_of`
+- `attractor::edge_weight::EdgeWeight` の `Ord` の実装（上位の trait の `PartialOrd` と `PartialEq` も辿られる）
+
+crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
 検証対象をテストのコードに置く案は採りませんでした。固定している Charon 0.1.332 にはテストのコードだけを変換するオプション（`--test`）がありません。`charon cargo -- --lib --tests` で試したところ、結合テストが使う `quint_connect` や `serde` まで変換対象に入り、LLBC が約33万行になりました。
 
 ## 構成
 
-- `crates/fraktory-verification-smoke/src/lib.rs` は、変換する Rust のコードです。
+- `crates/fraktory-domain/src/` は、変換する Rust のコードです。
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
-- `verification/lean/FraktoryVerification/Smoke.lean` は、生成されたコードについての証明です。
+- `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean` を置きます。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
 ## 準備と実行
@@ -44,7 +50,7 @@ mise run verify-lean
 スクリプトは次の順に進み、どこかで失敗すれば0以外で終わります。
 
 1. 実行環境の Lean、`verification/lean/lean-toolchain`、Aeneas が想定する Lean の版が一致することと、`mise.toml` の Aeneas と `lakefile.toml` の Aeneas が同じコミットであることを確かめます。
-2. Charon で crate を LLBC に変換します。生成物は `target/charon` に置き、普段の `target` とは分けます。
+2. Charon で crate の証明の対象（`start_from`）を LLBC に変換します。生成物は `target/charon` に置き、普段の `target` とは分けます。
 3. Aeneas で LLBC を Lean に変換します。`-abort-on-error` を付けているので、変換できない箇所があれば止まります。
 4. `lake build --try-cache --wfail` で証明を検査します。証明が通らない場合や、`sorry` が残っている場合は失敗します。
 
@@ -58,13 +64,25 @@ mise run verify-lean
 
 ## 証明している性質
 
-`BoundedCounter` の不変条件「値は上限以下」について、次を証明しています。Rust の `u32` の演算が溢れて panic しないことも含みます。
+どれも、すべての入力で panic しない（`ok` を返す）ことを含みます。
 
-- `new` は値0で不変条件を満たすカウンターを返す。
-- 不変条件のもとで、`add` は panic せず、上限を変えず、不変条件を保つ。`true` を返すのは加えても上限を超えないときだけで、そのとき値は `delta` だけ増える。`false` のときは何も変えない。
-- `reset` は上限を変えずに値を0に戻す。
+| 関数 | 性質 | 証明 |
+| --- | --- | --- |
+| `MaxRetries::total_attempts` | 値は試す回数 + 1 で、1 以上 2^32 以下。u32::MAX でも 4294967296 を返し、桁あふれしない | `MaxRetries.lean` の `total_attempts_spec`、`total_attempts_at_u32_max` |
+| `TimeUnit::millis` | 1単位のミリ秒は、証明の側に書いた仕様の表（1、1000、60000、3600000、86400000）と一致する | `Timeout.lean` の `TimeUnit.millis_spec` |
+| `TimeUnit::millis_of` | 量×単位のミリ秒が u64 に収まるなら `Ok` でその値、収まらないなら必ず `Err(Overflow)` | `Timeout.lean` の `TimeUnit.millis_of_spec` |
+| `EdgeWeight` の `Ord::cmp` と `PartialOrd::partial_cmp` | `lt`、`eq`、`gt` は中の i64 の `<`、`=`、`>` と一致する。反射、反対称、推移、全順序。`partial_cmp` は `some (cmp a b)` | `EdgeWeight.lean` の `cmp_spec`、`cmp_refl`、`cmp_antisymm`、`cmp_trans`、`cmp_total`、`partial_cmp_spec` |
 
-証明が実装の誤りを捕まえることも確かめています。`add` の条件を `delta <= self.limit` に変えると、`self.count + delta` が上限を超えうるため、`mise run verify-lean` は `add_spec` の検査で失敗します。
+単位の表は Rust の表を参照せず、証明のファイルに仕様の値として直接書いています。Rust の表を壊すと証明が落ちるようにするためです。
+
+証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（#18 の PR2 で確認）。
+
+| 壊し方 | 落ちた証明 |
+| --- | --- |
+| `total_attempts` を `u64::from(self.0 + 1)` にする（u32 で足す） | `MaxRetries.lean` の `total_attempts_spec` |
+| `TimeUnit::millis` の `Minute` を `6_000` にする | `Timeout.lean` の `TimeUnit.millis_spec` |
+| `millis_of` の `checked_mul` を `saturating_mul` にする | `Timeout.lean` の `TimeUnit.millis_of_spec` |
+| `EdgeWeight` の `Ord` を、逆向きの手書きの実装に置き換える | `EdgeWeight.lean` の `cmp_spec` ほか |
 
 ## 導入方式の比較
 
@@ -86,7 +104,7 @@ Actions の利用時間（非公開組織の Free プランでは月2000分）�
 
 `main` への変更提案、マージキュー、`main` への push で毎回動き、`Fraktory CI Gate` の必須の検査に含まれます。ジョブの最初に、比較元（変更提案の base など）からの差分に次のファイルが含まれるかを調べます。含まれなければ、何もせずに成功します。
 
-- `crates/fraktory-verification-smoke/`（検証対象の crate）
+- `crates/fraktory-domain/src/` と `crates/fraktory-domain/Cargo.toml`（検証対象の crate。`tests/` は変換に関わらない）
 - `verification/lean/`（証明、`lean-toolchain`、`lakefile.toml`、`lake-manifest.json`）
 - `mise.toml`（Charon、Aeneas、Lean の版）
 - `scripts/verify-lean.sh`、`.github/workflows/ci.yml`、`.github/workflows/main-pr-ci.yml`
@@ -124,6 +142,11 @@ schedule の実行が失敗したときは、issue を立てます。この job 
 - `&dyn Fn` の呼び出しは変換できず、その関数は中身のない宣言（axiom）になります。
 - `Option` に対する `?` は変換できますが、標準ライブラリの `Try` の実装が axiom として残ります。その関数について証明するには、Lean 側で `Try` のモデルを用意する必要があります。
 - `#[derive(Debug)]` は変換できます（`fmt` の呼び出しは Aeneas のモデルを使います）。
+- `fraktory-domain` の crate 全体を変換すると、Aeneas の変換は通りますが、生成物が Lean でビルドできません。`Iterator::find`（各型の `parse` が使う）の field が解決できず、`NonZeroU64` の `ZeroablePrimitive` が未定義になり、`Timeout` の関数に universe level の未解決の変数が残ります。そのため Charon の `--start-from` で証明の対象に絞っています。
+- `--start-from` の trait の impl は、パスの先頭に置く必要があり、trait の型引数（`PartialOrd<EdgeWeight>`）は指定できません。`Ord` の impl を起点にすると、上位の trait の `PartialOrd` も辿られます。
+- `NonZeroU64::new` と `NonZeroU64::get`、`str::as_bytes`、`u8::is_ascii_digit`、`i64::checked_sub_unsigned` は axiom になります。
+- `match` の分岐ごとに別の借用（スライスの切れ端）を返して合流させる書き方は、`Could not match the contexts` で変換が止まります。分岐では長さなどの値だけを決め、切り分けは1か所で行います。
+- derive した `Ord`（i64 の newtype）の `cmp` は、Aeneas のライブラリの `core.cmp.impls.OrdI64.cmp`（`compare x.val y.val`）を呼ぶ定義になり、そのまま証明できます。`u64::from(u32)` は `FromU64U32.from` になり、値の補題 `from_val_eq` があります。
 
 Aeneas の lakefile は、環境変数 `CI` があると `AeneasMeta` を共有ライブラリにしません。Aeneas のリリースのビルド済みファイルは `CI` なしで作られているため、`CI` があると各モジュールの trace の入力（`import dynlibs`）が食い違い、Lake が Aeneas の Lean ライブラリをソースからビルドし直します（GitHub Actions で約6分）。そのため `scripts/verify-lean.sh` は `CI` を外して Lake を実行します。
 
