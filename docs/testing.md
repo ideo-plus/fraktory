@@ -20,7 +20,7 @@ mise exec -- cargo test --workspace --locked
 
 ## GitHub Actions で実行する検査
 
-GitHub Actions は pre-push フックの検査（[git-hooks.md](git-hooks.md)）、Rust の整形、Clippy による静的解析、Quint の型検査と不変条件の検査、ワークスペース全体のテストを実行します。Aislop のコード検査も実行し、`main` への変更提案では `Fraktory CI Gate` に結果をまとめます。
+GitHub Actions は pre-push フックの検査（[git-hooks.md](git-hooks.md)）、Rust の整形、Clippy による静的解析、syn-check によるモジュールの配線の検査（[syn-check.md](syn-check.md)）、Quint の型検査と不変条件の検査、ワークスペース全体のテストを実行します。Aislop のコード検査も実行し、`main` への変更提案では `Fraktory CI Gate` に結果をまとめます。
 
 Aislop の検査を手元で実行するには、`mise install` のあとに次を実行します。
 
@@ -35,7 +35,7 @@ Aislop が依存する `tar` は、既知の脆弱性を修正した版に固定
 
 `fraktory_domain::attractor` の値オブジェクトは、次の3つで検査します。設計は [attractor-vo-enums.md](design/attractor-vo-enums.md)（enum の5つ）、[attractor-vo-numbers.md](design/attractor-vo-numbers.md)（`EdgeWeight`、`MaxRetries`、`Timeout`）、[attractor-vo-node-id.md](design/attractor-vo-node-id.md)（`NodeId`）にあります。
 
-- `crates/fraktory-domain/tests/` の型ごとのファイル（`shape.rs` など）は、例のテストと proptest による性質のテストです。`parse` と `Display` の往復、名前の表にない文字列の拒否、任意の文字列でパニックしないことを確かめます。数値の3つ（`edge_weight.rs`、`max_retries.rs`、`timeout.rs`）では、先頭の0や符号の書き方を変えた文字列の受理、1か所だけ壊した文字列の拒否の理由、範囲の外の値の拒否、`Timeout` の値の往復と一番大きい単位での書き戻しも確かめます。`node_id.rs` では、規則に合う文字列の受理と同じ文字列への書き戻し、先頭の文字と途中の文字の拒否の理由と位置（0 から数えた文字の位置）を、範囲の両端とすぐ外の文字、ASCII でない文字で確かめます。テストの側の規則の判定は、本番がバイトで検査するのと独立に、`char` 単位で書いています。proptest が失敗した入力を保存する `crates/fraktory-domain/proptest-regressions/` はコミットします。
+- `crates/fraktory-domain/tests/` の型ごとのファイル（`shape.rs` など。名前の表で受理する7つの型は、名前の補助を共有するため `tests/names/` にまとめている）は、例のテストと proptest による性質のテストです。`parse` と `Display` の往復、名前の表にない文字列の拒否、任意の文字列でパニックしないことを確かめます。数値の3つ（`edge_weight.rs`、`max_retries.rs`、`timeout.rs`）では、先頭の0や符号の書き方を変えた文字列の受理、1か所だけ壊した文字列の拒否の理由、範囲の外の値の拒否、`Timeout` の値の往復と一番大きい単位での書き戻しも確かめます。`node_id.rs` では、規則に合う文字列の受理と同じ文字列への書き戻し、先頭の文字と途中の文字の拒否の理由と位置（0 から数えた文字の位置）を、範囲の両端とすぐ外の文字、ASCII でない文字で確かめます。テストの側の規則の判定は、本番がバイトで検査するのと独立に、`char` 単位で書いています。proptest が失敗した入力を保存する `crates/fraktory-domain/proptest-regressions/` はコミットします。
 - `models/attractor/types.qnt` は、値オブジェクトに対応する Quint の型です。`NodeId` は `str` の型だけを置き、規則はモデルに持ちません。Quint は文字列を等しいかしか比べられないためで、規則はプロパティベーステストと Lean の証明（[lean-verification.md](lean-verification.md)）で守ります。
 - `models/attractor/value_rules.qnt` は、次の規則の参照モデルです。`crates/fraktory-domain/tests/value_rules_mbt.rs` の `Driver` が、モデルの選んだ綴りを必ず本番の `parse` に通し、その結果をモデルの状態と照合します。
   - Shape から組み込みの handler への対応（仕様 §2.8）。`Shape::parse`、`Shape::handler_type`、`Display` と照合します。
