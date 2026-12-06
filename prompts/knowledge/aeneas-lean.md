@@ -10,7 +10,7 @@ Rust のコードを Charon で LLBC に、Aeneas で Lean に変換し、変換
 | `mise run verify-lean check-generated` | 生成し直し、コミット済みのファイルと違えば失敗する |
 | `mise run lean-build` | コミット済みの生成ファイルと証明を検査する |
 
-検証の対象の crate は `scripts/verify-lean.sh` の `crate_dir` で決まり、`fraktory-domain` を対象にする。変換するのは、同じスクリプトの `start_from` に並べた証明の対象の関数と、そこから辿れるものだけ（crate 全体の生成物は Lean でビルドできない。理由は `docs/lean-verification.md` の「適用範囲の制約」）。
+検証の対象の crate は `scripts/verify-lean.sh` の `translate` の行で決まり、`fraktory-domain` と `fraktory-tool-decision`（ツールの判断のライブラリ。`docs/tooling.md`）を対象にする。変換するのは、同じスクリプトの `domain_start_from` と `tool_decision_start_from` に並べた証明の対象の関数と、そこから辿れるものだけ（`fraktory-domain` の crate 全体の生成物は Lean でビルドできない。理由は `docs/lean-verification.md` の「適用範囲の制約」）。
 
 ## 書き方
 
