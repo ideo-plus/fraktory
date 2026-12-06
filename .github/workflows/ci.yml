@@ -120,6 +120,11 @@ jobs:
         run: mise run test-syn-check
       - name: Syn-check
         run: mise run syn-check
+      # 要求の追跡。規則と負の対照は docs/requirements/README.md にある。
+      - name: Requirement trace negative controls
+        run: mise run test-trace-requirements
+      - name: Requirement trace
+        run: mise run trace-requirements
       - uses: actions/cache@v5
         with:
           path: ~/.quint/apalache-dist-*
