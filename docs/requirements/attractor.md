@@ -470,7 +470,7 @@ Needs: impl, utest
 
 `req~attractor-dot-type-overrides-shape~1`
 
-node の handler の種類を決めるとき、Fraktory は、`type` の属性が空でなければ、`shape` から決まる handler の種類より `type` の値を優先しなければならない。
+node の handler を決めるとき、Fraktory は、`type` の属性が空でなければ、`shape` から決まる handler の種類より先に、`type` の値で handler を探さなければならない。
 
 - 出典: §2.6（`type`）、§2.8
 - EARS の型: 事象
@@ -1587,6 +1587,731 @@ run を始めるとき、Fraktory は、`manifest.json` に、パイプライン
 
 - 出典: §5.6
 - EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+## node の handler（§4）
+
+node の種類ごとの handler の振る舞いと、handler の登録の規則です。まだ実装していないので、すべて draft です。handler の種類の名前と形との対応は値オブジェクトの要求に、engine が handler を呼ぶ順序と再試行は §3 の要求にあります。
+
+### handler の呼び方
+
+`req~attractor-handler-interface~1`
+
+Fraktory は、すべての handler を、node、文脈、グラフ、`logs_root` を受け取って結果を返す同じ形で呼ばなければならない。
+
+- 出典: §4.1、§11.3
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### handler の登録
+
+`req~attractor-handler-registry-register~1`
+
+handler を種類の名前で登録するとき、Fraktory は、同じ名前で登録済みの handler があればそれを置き換えなければならない。
+
+- 出典: §4.2、§4.12
+- EARS の型: 事象
+- 補足: 独自の handler の名前は組み込みの名前と重ならない（値オブジェクトの「独自の handler の名前」）。
+
+Status: draft
+Needs: impl, utest
+
+### handler の決め方
+
+`req~attractor-handler-registry-resolve~1`
+
+node の handler を決めるとき、Fraktory は、node の `type` が空でなく登録済みならその handler を、そうでなければ形から決まる種類の登録済みの handler を、それもなければ既定の handler を使わなければならない。
+
+- 出典: §4.1、§4.2、§11.3
+- EARS の型: 事象
+- 補足: `type` が登録されていない名前なら、形から決まる handler を使う。DOT の要求の「type による handler の上書き」は、`type` を先に探すことを決める。
+
+Status: draft
+Needs: impl, utest
+
+### 既定の handler
+
+`req~attractor-handler-default-is-codergen~1`
+
+Fraktory は、既定の handler を codergen の handler としなければならない。
+
+- 出典: §2.8、§4.2、§4.5
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### start の handler
+
+`req~attractor-handler-start-no-op~1`
+
+start の handler を実行するとき、Fraktory は、何もせずに成功を返さなければならない。
+
+- 出典: §4.3、§11.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### exit の handler
+
+`req~attractor-handler-exit-no-op~1`
+
+exit の handler を実行するとき、Fraktory は、何もせずに成功を返さなければならない。
+
+- 出典: §4.4、§11.6
+- EARS の型: 事象
+- 補足: goal gate は engine が確かめる（実行エンジンの「goal gate の確かめ」）。
+
+Status: draft
+Needs: impl, utest
+
+### exit の node の識別子
+
+`req~attractor-handler-exit-node-by-id~1`
+
+形が `Msquare` の node がないとき、Fraktory は、識別子が `exit` か `end` の node を終端の node としなければならない。
+
+- 出典: §4.4
+- EARS の型: 事象
+- 補足: グラフに start と exit の node がちょうど1つずつあることは、§7 の要求に書く。
+
+Status: draft
+Needs: impl, utest
+
+### codergen のプロンプト
+
+`req~attractor-handler-codergen-prompt~1`
+
+codergen の handler を実行するとき、Fraktory は、node の `prompt` を、空なら `label` を、変数を展開してプロンプトとしなければならない。
+
+- 出典: §2.6（`prompt`）、§4.5
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### $goal の展開
+
+`req~attractor-handler-codergen-goal-expansion~1`
+
+プロンプトの変数を展開するとき、Fraktory は、`$goal` をグラフの `goal` の値で文字列として置き換えなければならない。
+
+- 出典: §2.5（`goal`）、§4.5、§11.6、§11.12
+- EARS の型: 事象
+- 補足: 組み込みの変数は `$goal` だけで、テンプレートの仕組みは使わない。変換としての展開は §9.2 の要求に書く。
+
+Status: draft
+Needs: impl, utest
+
+### プロンプトのファイル
+
+`req~attractor-handler-codergen-prompt-file~1`
+
+codergen の handler がプロンプトを作ったとき、Fraktory は、それを `{logs_root}/{node_id}/prompt.md` に書かなければならない。
+
+- 出典: §4.5、§5.6、§11.6、§11.7
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### codergen のバックエンドの呼び出し
+
+`req~attractor-handler-codergen-backend-call~1`
+
+LLM のバックエンドを持つ場合、Fraktory は、node、プロンプト、文脈を渡してバックエンドを呼ばなければならない。
+
+- 出典: §4.5、§11.6
+- EARS の型: 任意の機能
+- 補足: バックエンドは文字列か結果を返す。
+
+Status: draft
+Needs: impl, utest
+
+### バックエンドが結果を返す
+
+`req~attractor-handler-codergen-backend-outcome~1`
+
+バックエンドが結果を返したとき、Fraktory は、その結果を node の状態のファイルに書き、そのまま node の結果としなければならない。
+
+- 出典: §4.5
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### バックエンドの誤り
+
+`req~attractor-handler-codergen-backend-error~1`
+
+バックエンドの呼び出しが誤りで終わったならば、Fraktory は、誤りを理由とした失敗を返さなければならない。
+
+- 出典: §4.5
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### バックエンドのない模擬の動作
+
+`req~attractor-handler-codergen-simulation~1`
+
+バックエンドのない模擬の動作の間、Fraktory は、`[Simulated] Response for stage: ` に node の識別子を続けた文を応答としなければならない。
+
+- 出典: §4.5
+- EARS の型: 状態
+
+Status: draft
+Needs: impl, utest
+
+### codergen の応答
+
+`req~attractor-handler-codergen-response~1`
+
+codergen の handler が応答の文を得たとき、Fraktory は、それを `response.md` に書き、文脈の更新の `last_stage` に node の識別子を、`last_response` に応答の先頭の 200 文字を入れた成功を返さなければならない。
+
+- 出典: §4.5、§5.1、§11.6、§11.7
+- EARS の型: 事象
+- 補足: 200 が文字の数かバイトの数かは、仕様に書かれていない。
+
+Status: draft
+Needs: impl, utest
+
+### wait.human の選択肢
+
+`req~attractor-handler-human-choices~1`
+
+wait.human の handler を実行するとき、Fraktory は、node から出る辺ごとに、辺のラベルを、なければ行き先の識別子をラベルとし、ラベルから取り出した近道のキーを持つ選択肢を作らなければならない。
+
+- 出典: §4.6、§11.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 近道のキー
+
+`req~attractor-handler-human-accelerator-key~1`
+
+ラベルから近道のキーを取り出すとき、Fraktory は、`[K] `、`K) `、`K - ` の形ならその K を、どれでもなければ最初の文字をキーとしなければならない。
+
+- 出典: §4.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### wait.human に辺がない
+
+`req~attractor-handler-human-no-edges~1`
+
+wait.human の node から出る辺がないならば、Fraktory は、`No outgoing edges for human gate` を理由とした失敗を返さなければならない。
+
+- 出典: §4.6
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### wait.human の問い
+
+`req~attractor-handler-human-question~1`
+
+選択肢を作ったとき、Fraktory は、node の `label` を、なければ `Select an option:` を文とし、選択肢を持つ複数選択の問いを interviewer に渡して答えを待たなければならない。
+
+- 出典: §4.6、§6.1
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### wait.human の時間切れ
+
+`req~attractor-handler-human-timeout~1`
+
+答えが時間切れのとき、Fraktory は、node に `human.default_choice` があればそれが示す選択肢を選び、なければ再試行の結果を返さなければならない。
+
+- 出典: §4.6、§6.5
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### wait.human で答えが飛ばされた
+
+`req~attractor-handler-human-skipped~1`
+
+答えが飛ばされたとき、Fraktory は、`human skipped interaction` を理由とした失敗を返さなければならない。
+
+- 出典: §4.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 選択肢に合わない答え
+
+`req~attractor-handler-human-unmatched-answer~1`
+
+答えに合う選択肢がないとき、Fraktory は、最初の選択肢を選ばなければならない。
+
+- 出典: §4.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### wait.human の結果
+
+`req~attractor-handler-human-outcome~1`
+
+選択肢が決まったとき、Fraktory は、`suggested_next_ids` に選んだ辺の行き先を入れ、文脈の更新の `human.gate.selected` にキーを、`human.gate.label` にラベルを入れた成功を返さなければならない。
+
+- 出典: §4.6、§5.1
+- EARS の型: 事象
+- 補足: §11.6 は、選んだラベルを `preferred_label` として返すとしている。
+
+Status: draft
+Needs: impl, utest
+
+### conditional の handler
+
+`req~attractor-handler-conditional-no-op~1`
+
+conditional の handler を実行するとき、Fraktory は、何もせずに成功を返さなければならない。
+
+- 出典: §4.7、§11.6
+- EARS の型: 事象
+- 補足: 辺の条件式は engine が辺を選ぶときに評価する。
+
+Status: draft
+Needs: impl, utest
+
+### parallel の枝
+
+`req~attractor-handler-parallel-fan-out~1`
+
+parallel の handler を実行するとき、Fraktory は、node から出る辺ごとに、文脈の複製を渡して、辺の行き先の node から枝を実行しなければならない。
+
+- 出典: §3.8、§4.8、§11.6、§11.12
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 同時に実行する枝の数
+
+`req~attractor-handler-parallel-bound~1`
+
+枝を実行するとき、Fraktory は、同時に実行する枝の数を node の `max_parallel` 以下にしなければならない。
+
+- 出典: §4.8
+- EARS の型: 事象
+- 補足: `max_parallel` の既定値は 4 である。
+
+Status: draft
+Needs: impl, utest
+
+### 枝の結果を文脈に置く
+
+`req~attractor-handler-parallel-results~1`
+
+枝が終わったとき、Fraktory は、枝の結果を、parallel の handler の結果の文脈の更新の `parallel.results` に入れなければならない。
+
+- 出典: §3.8、§4.8、§4.9
+- EARS の型: 事象
+- 補足: §4.8 の擬似コードは文脈に直に書くが、§3.8 は handler の結果と `context_updates` だけを親に反映するとしているので、文脈の更新で渡す形にした。
+
+Status: draft
+Needs: impl, utest
+
+### wait_all の結合
+
+`req~attractor-handler-parallel-wait-all~1`
+
+`join_policy` が `wait_all` の node ですべての枝が終わったとき、Fraktory は、失敗した枝がなければ成功を、あれば部分的な成功を返さなければならない。
+
+- 出典: §4.8
+- EARS の型: 事象
+- 補足: `join_policy` の既定値は `wait_all` である。
+
+Status: draft
+Needs: impl, utest
+
+### first_success の結合
+
+`req~attractor-handler-parallel-first-success~1`
+
+`join_policy` が `first_success` の node で枝を実行するとき、Fraktory は、成功した枝があれば成功を、なければ失敗を返さなければならない。
+
+- 出典: §4.8
+- EARS の型: 事象
+- 補足: 1つの枝が成功したら、ほかの枝は取り消してよい。
+
+Status: draft
+Needs: impl, utest
+
+### fan-in に結果がない
+
+`req~attractor-handler-fan-in-no-results~1`
+
+文脈の `parallel.results` が空ならば、Fraktory は、fan-in の handler で `No parallel results to evaluate` を理由とした失敗を返さなければならない。
+
+- 出典: §4.9
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### fan-in の候補の選び方
+
+`req~attractor-handler-fan-in-heuristic~1`
+
+`prompt` が空の fan-in の node で候補を選ぶとき、Fraktory は、成功、部分的な成功、再試行、失敗の順に、同じなら点数の高い順に、それも同じなら識別子の順に並べた最初の候補を選ばなければならない。
+
+- 出典: §4.9
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### fan-in を LLM で選ぶ
+
+`req~attractor-handler-fan-in-llm~1`
+
+`prompt` が空でない fan-in の node で候補を選ぶとき、Fraktory は、そのプロンプトで LLM に候補を順位付けさせ、最良の候補を選ばなければならない。
+
+- 出典: §4.9
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### fan-in の結果
+
+`req~attractor-handler-fan-in-outcome~1`
+
+最良の候補を選んだとき、Fraktory は、文脈の更新の `parallel.fan_in.best_id` に候補の識別子を、`parallel.fan_in.best_outcome` に候補の結果を入れた成功を返さなければならない。
+
+- 出典: §4.9、§5.1
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### fan-in の候補がすべて失敗
+
+`req~attractor-handler-fan-in-all-failed~1`
+
+fan-in の候補がすべて失敗ならば、Fraktory は、失敗を返さなければならない。
+
+- 出典: §4.9
+- EARS の型: 望まない振る舞い
+- 補足: §4.9 の擬似コードは、候補がすべて失敗でも最良の候補を選んで成功を返す。
+
+Status: draft
+Needs: impl, utest
+
+### tool_command がない
+
+`req~attractor-handler-tool-missing-command~1`
+
+tool の node の `tool_command` が空ならば、Fraktory は、`No tool_command specified` を理由とした失敗を返さなければならない。
+
+- 出典: §4.10
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### tool の実行
+
+`req~attractor-handler-tool-run~1`
+
+tool の handler を実行するとき、Fraktory は、`tool_command` を、node の `timeout` を上限としてシェルで実行し、標準出力を文脈の更新の `tool.output` に入れた成功を返さなければならない。
+
+- 出典: §4.10、§11.6
+- EARS の型: 事象
+- 補足: 終了コードが 0 でないときの扱いは、仕様に書かれていない。
+
+Status: draft
+Needs: impl, utest
+
+### tool の実行の誤り
+
+`req~attractor-handler-tool-error~1`
+
+コマンドの実行が誤りで終わったならば、Fraktory は、誤りを理由とした失敗を返さなければならない。
+
+- 出典: §4.10
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### manager_loop の属性
+
+`req~attractor-handler-manager-attributes~1`
+
+manager_loop の handler を実行するとき、Fraktory は、node の `manager.poll_interval`、`manager.max_cycles`、`manager.stop_condition`、`manager.actions`、`stack.child_autostart` と、グラフの `stack.child_dotfile` を読まなければならない。
+
+- 出典: §4.11、付録 A
+- EARS の型: 事象
+- 補足: 既定値は、`manager.poll_interval` が 45s、`manager.max_cycles` が 1000、`manager.stop_condition` が空、`manager.actions` が `observe,wait`、`stack.child_autostart` が `true` である。
+
+Status: draft
+Needs: impl, utest
+
+### 子のパイプラインを始める
+
+`req~attractor-handler-manager-autostart~1`
+
+`stack.child_autostart` が `true` のとき、Fraktory は、`stack.child_dotfile` の子のパイプラインを始めなければならない。
+
+- 出典: §4.11
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### manager_loop の周期
+
+`req~attractor-handler-manager-cycle~1`
+
+manager_loop の周期ごとに、Fraktory は、`manager.actions` に `observe` があれば子の様子を文脈に取り込み、`steer` があり介入の間隔が過ぎていれば子に介入し、`wait` があれば `manager.poll_interval` だけ待たなければならない。
+
+- 出典: §4.11
+- EARS の型: 常時
+- 補足: 介入は、子の実行中の段のディレクトリに指示を書くことである。
+
+Status: draft
+Needs: impl, utest
+
+### 子のパイプラインの終わり
+
+`req~attractor-handler-manager-child-finished~1`
+
+子の状態が `completed` で結果が `success` になったとき、Fraktory は、成功を返し、子の状態が `failed` になったときは失敗を返さなければならない。
+
+- 出典: §4.11
+- EARS の型: 事象
+- 補足: 子の状態と結果は、文脈の `context.stack.child.status` と `context.stack.child.outcome` から読む。
+
+Status: draft
+Needs: impl, utest
+
+### manager_loop の止める条件
+
+`req~attractor-handler-manager-stop-condition~1`
+
+`manager.stop_condition` が空でなく真になったとき、Fraktory は、成功を返さなければならない。
+
+- 出典: §4.11
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### manager_loop の周期の上限
+
+`req~attractor-handler-manager-max-cycles~1`
+
+`manager.max_cycles` の周期を終えても止まらないならば、Fraktory は、`Max cycles exceeded` を理由とした失敗を返さなければならない。
+
+- 出典: §4.11
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### 独自の handler の登録
+
+`req~attractor-handler-custom-registration~1`
+
+Fraktory は、handler の形を実装した独自の handler を、種類の名前で登録して node から使えなければならない。
+
+- 出典: §4.12、§11.6、§11.12
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### handler の panic と例外
+
+`req~attractor-handler-panic-to-fail~1`
+
+handler の実行が panic か例外で終わったならば、Fraktory は、それを捕まえ、run を止めずに handler の誤りとして扱わなければならない。
+
+- 出典: §4.12
+- EARS の型: 望まない振る舞い
+- 補足: 誤りを再試行するか失敗の結果にするかは、実行エンジンの「handler の誤りで再実行する」にある。§4.12 は失敗の結果に変えるとだけ書いている。
+
+Status: draft
+Needs: impl, utest
+
+### handler の共有する状態
+
+`req~attractor-handler-shared-state~1`
+
+Fraktory の handler は、状態を持たないか、共有する可変の状態を同期で守らなければならない。
+
+- 出典: §4.12
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 提供元に固有の処理
+
+`req~attractor-handler-no-provider-logic~1`
+
+Fraktory の handler は、LLM の提供元に固有の処理を持たず、LLM の呼び出しを統合した SDK に任せなければならない。
+
+- 出典: §4.12
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+## 人の介在（§6）
+
+interviewer の形と、問いと答えの規則です。まだ実装していないので、すべて draft です。wait.human の handler の振る舞いは §4 の要求にあります。
+
+### interviewer の形
+
+`req~attractor-human-interviewer-interface~1`
+
+Fraktory は、人とのやりとりを、問いを渡して答えを受け取る `ask`、複数の問いを渡す `ask_multiple`、知らせるだけの `inform` を持つ interviewer の形で行わなければならない。
+
+- 出典: §6.1、§11.8
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 問いの項目
+
+`req~attractor-human-question-model~1`
+
+Fraktory は、問いに、文、種類、選択肢、既定の答え、待ち時間の上限、元の段、任意のメタデータを持たせなければならない。
+
+- 出典: §6.2
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 問いの種類
+
+`req~attractor-human-question-types~1`
+
+Fraktory は、問いの種類として、`YES_NO`、`MULTIPLE_CHOICE`、`FREEFORM`、`CONFIRMATION` を扱わなければならない。
+
+- 出典: §6.2、§11.8
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 選択肢の項目
+
+`req~attractor-human-option-model~1`
+
+Fraktory は、選択肢に、近道のキーと表示の文を持たせなければならない。
+
+- 出典: §6.2
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 答えの項目
+
+`req~attractor-human-answer-model~1`
+
+Fraktory は、答えに、選んだ値、複数選択で選んだ選択肢、自由記述の文を持たせ、値として `YES`、`NO`、`SKIPPED`、`TIMEOUT` を扱わなければならない。
+
+- 出典: §6.3
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 自動で承認する interviewer
+
+`req~attractor-human-auto-approve~1`
+
+自動で承認する interviewer に問いを渡したとき、Fraktory は、`YES_NO` と `CONFIRMATION` には `YES` を、選択肢のある `MULTIPLE_CHOICE` には最初の選択肢を、それ以外には `auto-approved` を答えとしなければならない。
+
+- 出典: §6.4、§11.8
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 端末の interviewer
+
+`req~attractor-human-console~1`
+
+端末の interviewer に問いを渡したとき、Fraktory は、問いの文と選択肢のキーを表示し、標準入力から答えを読まなければならない。
+
+- 出典: §6.4、§11.8
+- EARS の型: 事象
+- 補足: `YES_NO` は `y` を `YES`、それ以外を `NO` とし、`FREEFORM` は読んだ文を答えとする。待ち時間の上限は、止まらない読み出しで扱う。
+
+Status: draft
+Needs: impl, utest
+
+### コールバックの interviewer
+
+`req~attractor-human-callback~1`
+
+コールバックの interviewer に問いを渡したとき、Fraktory は、渡された関数が返した答えを返さなければならない。
+
+- 出典: §6.4、§11.8
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 待ち行列の interviewer
+
+`req~attractor-human-queue~1`
+
+待ち行列の interviewer に問いを渡したとき、Fraktory は、行列に答えがあれば先頭の答えを取り出して返し、なければ `SKIPPED` を返さなければならない。
+
+- 出典: §6.4、§11.8
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 記録する interviewer
+
+`req~attractor-human-recording~1`
+
+記録する interviewer に問いを渡したとき、Fraktory は、内側の interviewer の答えを返し、問いと答えの組を記録しなければならない。
+
+- 出典: §6.4
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 人の答えの時間切れ
+
+`req~attractor-human-timeout~1`
+
+人が待ち時間の上限までに答えないとき、Fraktory は、問いに既定の答えがあればそれを、なければ `TIMEOUT` を答えとしなければならない。
+
+- 出典: §6.5
+- EARS の型: 事象
+- 補足: 時間切れをどう扱うかは、問いを出した handler が決める。wait.human の扱いは「wait.human の時間切れ」にある。
 
 Status: draft
 Needs: impl, utest
