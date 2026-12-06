@@ -499,6 +499,10 @@ fn a_utest_tag_on_a_running_test_passes() {
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n/// Doc.\n#[test]\n#[allow(clippy::x)]\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test] // regression\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "//// [utest->req~total-attempts~1]\n#[test]\nfn total() {}\n"),
+    (
+      "crates/a/tests/max_retries.rs",
+      "impl Driver for D {\n  fn step(&mut self, step: &Step) -> Result {\n    match false {\n      #[cfg(any())]\n      true => Ok(()),\n      _ => {\n        switch!(step {\n          // [utest->req~total-attempts~1]\n          resolve(text: String) => {},\n        })\n      }\n    }\n  }\n}\n\n#[quint_run(spec = \"m.qnt\")]\nfn run() -> impl Driver {}\n",
+    ),
     ("crates/a/tests/max_retries.rs", "mod enabled {\n  // [utest->req~total-attempts~1]\n  #[test]\n  fn total() {}\n}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\n#[doc = \"values[i]//suffix\"\n]\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\n#[doc = \"See:\nhttp://example.test/\"]\nfn total() {}\n"),

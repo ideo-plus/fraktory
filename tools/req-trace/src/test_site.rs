@@ -137,8 +137,8 @@ fn has_probe(stream: TokenStream, line: usize) -> bool {
   })
 }
 
-/// Flattens `stream` into `tokens`. An item whose outer attributes include `#[cfg]` or `#[cfg_attr]` marks the tokens
-/// in its braces as conditional; a `;` ends an item without braces.
+/// Flattens `stream` into `tokens`. An item or a match arm whose outer attributes include `#[cfg]` or `#[cfg_attr]`
+/// marks the tokens in its braces as conditional; a `;` ends an item and a `,` ends an arm without braces.
 fn flatten(stream: TokenStream, context: Context, tokens: &mut Vec<Token>) {
   let trees: Vec<TokenTree> = stream.into_iter().collect();
   let mut conditional_item = false;
@@ -186,7 +186,7 @@ fn flatten(stream: TokenStream, context: Context, tokens: &mut Vec<Token>) {
         tokens.push(Token { kind: Kind::Close, line: group.span_close().start().line, in_switch, conditional });
       },
       | TokenTree::Punct(punct) => {
-        if punct.as_char() == ';' {
+        if matches!(punct.as_char(), ';' | ',') {
           conditional_item = false;
         }
         tokens.push(token(Kind::Other));
