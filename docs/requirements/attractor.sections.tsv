@@ -24,14 +24,14 @@
 §2.12	Class Attribute	要求	
 §2.13	Minimal Examples	対象外	例で、規範ではない
 §3	Pipeline Execution Engine	対象外	見出しだけで、中身は下の節にある
-§3.1	Run Lifecycle	未着手	#44 の PR2 で書く
-§3.2	Core Execution Loop	未着手	#44 の PR2 で書く
-§3.3	Edge Selection Algorithm	未着手	#44 の PR2 で書く
-§3.4	Goal Gate Enforcement	未着手	#44 の PR2 で書く
-§3.5	Retry Logic	未着手	#44 の PR2 で書く
-§3.6	Retry Policy	未着手	#44 の PR2 で書く
-§3.7	Failure Routing	未着手	#44 の PR2 で書く
-§3.8	Concurrency Model	未着手	#44 の PR2 で書く
+§3.1	Run Lifecycle	要求	
+§3.2	Core Execution Loop	要求	
+§3.3	Edge Selection Algorithm	要求	
+§3.4	Goal Gate Enforcement	要求	
+§3.5	Retry Logic	要求	
+§3.6	Retry Policy	要求	
+§3.7	Failure Routing	要求	
+§3.8	Concurrency Model	要求	
 §4	Node Handlers	対象外	見出しだけで、中身は下の節にある
 §4.1	Handler Interface	未着手	#44 の PR3 で書く
 §4.2	Handler Registry	未着手	#44 の PR3 で書く
@@ -46,12 +46,12 @@
 §4.11	Manager Loop Handler	未着手	#44 の PR3 で書く
 §4.12	Custom Handlers	未着手	#44 の PR3 で書く
 §5	State and Context	対象外	見出しだけで、中身は下の節にある
-§5.1	Context	未着手	#44 の PR2 で書く
-§5.2	Outcome	未着手	#44 の PR2 で書く
-§5.3	Checkpoint	未着手	#44 の PR2 で書く
-§5.4	Context Fidelity	未着手	#44 の PR2 で書く
-§5.5	Artifact Store	未着手	#44 の PR2 で書く
-§5.6	Run Directory Structure	未着手	#44 の PR2 で書く
+§5.1	Context	要求	
+§5.2	Outcome	要求	
+§5.3	Checkpoint	要求	
+§5.4	Context Fidelity	要求	
+§5.5	Artifact Store	要求	
+§5.6	Run Directory Structure	要求	
 §6	Human-in-the-Loop (Interviewer Pattern)	対象外	見出しだけで、中身は下の節にある
 §6.1	Interviewer Interface	未着手	#44 の PR3 で書く
 §6.2	Question Model	未着手	#44 の PR3 で書く
