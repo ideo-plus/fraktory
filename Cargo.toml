@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/fraktory-domain"]
+members = ["crates/fraktory-domain", "tools/req-trace"]
 resolver = "2"
 
 [workspace.package]
