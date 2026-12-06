@@ -1,43 +1,31 @@
 use core::{fmt, num::NonZeroU64};
 
-use super::decimal::{decimal_value, leading_digit_count};
+use super::{
+  decimal::{decimal_value, leading_digit_count},
+  ParseTimeoutError,
+};
 
-/// 時間の長さ。値はミリ秒の NonZeroU64。
+/// A length of time. The value is a NonZeroU64 in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timeout(NonZeroU64);
 
-/// `Timeout::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseTimeoutError {
-  /// 入力が空文字だった。未設定は `Option<Timeout>` で表し、空文字を `None` にするのは外の層の仕事。
-  Empty,
-  /// 量（先頭の ASCII の数字の並び）がない。符号、空白、単位で始まる入力。
-  NotDecimal,
-  /// 量の後ろに単位がない。
-  MissingUnit,
-  /// 量の後ろが、ms、s、m、h、d のどれとも完全には一致しない。
-  UnknownUnit,
-  /// 量が 0 だった。
-  ZeroAmount,
-  /// 量、またはミリ秒にした値が u64 を超える。
-  Overflow,
-}
-
 impl Timeout {
-  /// ミリ秒から作る。
+  /// Creates a timeout from milliseconds.
   #[must_use]
   pub const fn new(millis: NonZeroU64) -> Self {
     Self(millis)
   }
 
-  /// 「量 + 単位」から作る。量は1以上の10進整数（先頭の0は受け取る）、単位は ms、s、m、h、d の完全一致。
+  /// Parses "amount + unit". The amount is a decimal integer of 1 or more (leading zeros are accepted), and the unit is
+  /// exactly one of ms, s, m, h, or d.
   ///
   /// # Errors
   ///
-  /// 先の検査ほど優先して、空文字なら [`ParseTimeoutError::Empty`]、数字で始まらなければ
-  /// [`ParseTimeoutError::NotDecimal`]、量の後ろが空なら [`ParseTimeoutError::MissingUnit`]、単位が表にないか余分な文字が
-  /// 続けば [`ParseTimeoutError::UnknownUnit`]、量かミリ秒が u64 を超えれば [`ParseTimeoutError::Overflow`]、量が 0 なら
-  /// [`ParseTimeoutError::ZeroAmount`] を返す。
+  /// The checks run in this order, and the first failing one decides the error: [`ParseTimeoutError::Empty`] for an
+  /// empty string, [`ParseTimeoutError::NotDecimal`] when the input does not start with a digit,
+  /// [`ParseTimeoutError::MissingUnit`] when nothing follows the amount, [`ParseTimeoutError::UnknownUnit`] when the
+  /// unit is not in the table or extra characters follow it, [`ParseTimeoutError::Overflow`] when the amount or the
+  /// milliseconds exceed u64, and [`ParseTimeoutError::ZeroAmount`] when the amount is 0.
   pub fn parse(text: &str) -> Result<Self, ParseTimeoutError> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
@@ -61,7 +49,7 @@ impl Timeout {
     NonZeroU64::new(millis).map(Self).ok_or(ParseTimeoutError::ZeroAmount)
   }
 
-  /// ミリ秒の値。
+  /// The value in milliseconds.
   #[must_use]
   pub const fn millis(self) -> NonZeroU64 {
     self.0
@@ -76,7 +64,7 @@ impl fmt::Display for Timeout {
   }
 }
 
-/// Timeout の単位。`parse` と `Display` だけが使う。
+/// A Timeout unit. Only `parse` and `Display` use it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TimeUnit {
   Millisecond,
@@ -89,7 +77,7 @@ enum TimeUnit {
 impl TimeUnit {
   const ALL: [Self; 5] = [Self::Millisecond, Self::Second, Self::Minute, Self::Hour, Self::Day];
 
-  /// 綴りの表。
+  /// The spelling table.
   const fn name(self) -> &'static str {
     match self {
       | Self::Millisecond => "ms",
@@ -100,7 +88,7 @@ impl TimeUnit {
     }
   }
 
-  /// 1単位のミリ秒の表。
+  /// The table of milliseconds per unit.
   const fn millis(self) -> u64 {
     match self {
       | Self::Millisecond => 1,
@@ -111,9 +99,9 @@ impl TimeUnit {
     }
   }
 
-  /// 量×単位→ミリ秒。u64 に収まれば Ok、収まらなければ Err(Overflow)。
+  /// Amount times unit, in milliseconds. Returns Ok if the result fits in u64, and Err(Overflow) otherwise.
   ///
-  /// `NonZeroU64` を通らない u64 だけの関数に切り出しているのは、Lean（Aeneas）で証明する対象にするため。
+  /// This is a separate u64-only function that does not go through `NonZeroU64`, so that Lean (Aeneas) can prove it.
   const fn millis_of(self, amount: u64) -> Result<u64, ParseTimeoutError> {
     match amount.checked_mul(self.millis()) {
       | Some(millis) => Ok(millis),
@@ -121,7 +109,7 @@ impl TimeUnit {
     }
   }
 
-  /// `millis` を割り切る中で一番大きい単位。どれでも割り切れなければ Millisecond。
+  /// The largest unit that divides `millis`. Millisecond if no other unit divides it.
   const fn largest_dividing(millis: u64) -> Self {
     if millis.is_multiple_of(Self::Day.millis()) {
       Self::Day

@@ -1,35 +1,28 @@
 use core::fmt;
 
-/// 仕様が定める組み込みの handler の種類。
+use super::ParseBuiltInHandlerTypeError;
+
+/// A built-in handler type that the specification defines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuiltInHandlerType {
-  /// `start`。
+  /// `start`.
   Start,
-  /// `exit`。
+  /// `exit`.
   Exit,
-  /// `codergen`。
+  /// `codergen`.
   Codergen,
-  /// `wait.human`。
+  /// `wait.human`.
   WaitHuman,
-  /// `conditional`。
+  /// `conditional`.
   Conditional,
-  /// `parallel`。
+  /// `parallel`.
   Parallel,
-  /// `parallel.fan_in`。
+  /// `parallel.fan_in`.
   ParallelFanIn,
-  /// `tool`。
+  /// `tool`.
   Tool,
-  /// `stack.manager_loop`。
+  /// `stack.manager_loop`.
   StackManagerLoop,
-}
-
-/// `BuiltInHandlerType::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseBuiltInHandlerTypeError {
-  /// 入力が空文字だった。
-  Empty,
-  /// 入力が組み込みの handler の名前の表にない。
-  UnlistedName,
 }
 
 impl BuiltInHandlerType {
@@ -45,12 +38,12 @@ impl BuiltInHandlerType {
     Self::StackManagerLoop,
   ];
 
-  /// 仕様の綴りから組み込みの handler の種類を得る。比較は完全一致。
+  /// Gets the built-in handler type from its spelling in the specification. The match is exact.
   ///
   /// # Errors
   ///
-  /// 空文字なら [`ParseBuiltInHandlerTypeError::Empty`]、名前の表にない文字列なら
-  /// [`ParseBuiltInHandlerTypeError::UnlistedName`] を返す。
+  /// Returns [`ParseBuiltInHandlerTypeError::Empty`] for an empty string, and
+  /// [`ParseBuiltInHandlerTypeError::UnlistedName`] for a string that is not in the name table.
   pub fn parse(text: &str) -> Result<Self, ParseBuiltInHandlerTypeError> {
     if text.is_empty() {
       return Err(ParseBuiltInHandlerTypeError::Empty);

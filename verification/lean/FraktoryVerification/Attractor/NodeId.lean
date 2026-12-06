@@ -10,7 +10,7 @@ NodeId の識別子の検査（`check_identifier`）が、どのバイト列で�
 
 namespace fraktory_domain
 
-open attractor.node_id
+open attractor.node_id attractor.parse_node_id_error
 
 /-- 識別子の先頭に置けるバイト（`A`〜`Z`、`a`〜`z`、`_`）。Rust の関数を参照せず、ここに直接書く。 -/
 def IsStart (b : Std.U8) : Prop :=

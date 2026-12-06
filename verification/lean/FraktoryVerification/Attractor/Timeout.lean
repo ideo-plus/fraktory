@@ -8,7 +8,7 @@ u64 に収まるなら正しいミリ秒を、収まらないなら必ず `Err(O
 
 namespace fraktory_domain
 
-open attractor.timeout
+open attractor.timeout attractor.parse_timeout_error
 
 /-- 仕様の単位の表（1単位のミリ秒）。Rust の表を参照せず、ここに直接書く。Rust の表を壊すと証明が落ちる。 -/
 def unitMillis : TimeUnit → Nat

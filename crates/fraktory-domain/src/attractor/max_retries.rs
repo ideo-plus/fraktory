@@ -1,35 +1,28 @@
 use core::fmt;
 
-use super::decimal::{decimal_value, leading_digit_count};
+use super::{
+  decimal::{decimal_value, leading_digit_count},
+  ParseMaxRetriesError,
+};
 
-/// 最初の実行に加えて試す回数（u32）。
+/// The number of retries after the first attempt (u32).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaxRetries(u32);
 
-/// `MaxRetries::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseMaxRetriesError {
-  /// 入力が空文字だった。未設定は `Option<MaxRetries>` で表し、空文字を `None` にするのは外の層の仕事。
-  Empty,
-  /// ASCII の数字だけの並びではない（符号、空白、小数点を含む）。
-  NotDecimal,
-  /// 数字だけの並びだが、u32 の上限を超える。
-  Overflow,
-}
-
 impl MaxRetries {
-  /// 試す回数から作る。
+  /// Creates the value from a number of retries.
   #[must_use]
   pub const fn new(value: u32) -> Self {
     Self(value)
   }
 
-  /// ASCII の数字だけの10進表記から作る。先頭の0は受け取る（`007` は 7）。
+  /// Parses a decimal made of ASCII digits only. Accepts leading zeros (`007` is 7).
   ///
   /// # Errors
   ///
-  /// 空文字なら [`ParseMaxRetriesError::Empty`]、数字でない文字（符号、空白、小数点など）を含めば
-  /// [`ParseMaxRetriesError::NotDecimal`]、u32 の上限を超えれば [`ParseMaxRetriesError::Overflow`] を返す。
+  /// Returns [`ParseMaxRetriesError::Empty`] for an empty string, [`ParseMaxRetriesError::NotDecimal`] when the input
+  /// contains a non-digit character (a sign, a space, a decimal point, and so on), and
+  /// [`ParseMaxRetriesError::Overflow`] when the value exceeds the u32 maximum.
   pub fn parse(text: &str) -> Result<Self, ParseMaxRetriesError> {
     let bytes = text.as_bytes();
     if bytes.is_empty() {
@@ -44,7 +37,8 @@ impl MaxRetries {
     }
   }
 
-  /// 最初の実行を含めた総実行回数（試す回数 + 1）。u32::MAX でも 4294967296 を返し、桁あふれしない。
+  /// The total number of attempts, the first one included (retries + 1). Returns 4294967296 for u32::MAX and never
+  /// overflows.
   #[must_use]
   pub fn total_attempts(self) -> u64 {
     u64::from(self.0) + 1

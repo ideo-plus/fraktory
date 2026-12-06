@@ -1,9 +1,9 @@
-//! 参照モデル `models/attractor/value_rules.qnt` の規則を本番の関数と照合する。
+//! Checks the rules of the reference model `models/attractor/value_rules.qnt` against the production functions.
 //!
-//! - Shape→HandlerType: `Shape::parse`、`Shape::handler_type`、`Display`
-//! - MaxRetries→総実行回数: `MaxRetries::parse`、`MaxRetries::total_attempts`
-//! - Timeout の量×単位→ミリ秒（上限で Err）: `Timeout::parse`、`Timeout::millis`
-//! - EdgeWeight の比較: `EdgeWeight::parse`、`Ord::cmp`
+//! - Shape to HandlerType: `Shape::parse`, `Shape::handler_type`, `Display`
+//! - MaxRetries to the total number of attempts: `MaxRetries::parse`, `MaxRetries::total_attempts`
+//! - Timeout amount times unit in milliseconds (Err at the limit): `Timeout::parse`, `Timeout::millis`
+//! - EdgeWeight ordering: `EdgeWeight::parse`, `Ord::cmp`
 
 use core::cmp::Ordering;
 
@@ -11,7 +11,7 @@ use fraktory_domain::attractor::{BuiltInHandlerType, EdgeWeight, MaxRetries, Par
 use quint_connect::{quint_run, switch, Driver, Result, State, Step};
 use serde::Deserialize;
 
-/// モデルの状態。フィールドの順は、mutate-model が「最初に食い違った項目」を決める順になる。
+/// The model state. The field order is the order in which mutate-model picks "the first field that differs".
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct ValueRulesState {
   shape_text: String,
@@ -22,7 +22,8 @@ struct ValueRulesState {
   edge_order: String,
 }
 
-/// 直前に解決した Timeout。モデルの桁あふれ（-1）は、`Timeout::parse` の `Err(Overflow)` に対応する正常な結果。
+/// The Timeout resolved last. The model's overflow (-1) is a normal result that corresponds to `Err(Overflow)` from
+/// `Timeout::parse`.
 #[derive(Debug, Clone, Copy)]
 enum TimeoutResolution {
   Unresolved,

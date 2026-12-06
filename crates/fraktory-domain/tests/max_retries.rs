@@ -1,10 +1,11 @@
-//! `MaxRetries` の受理と拒否、総実行回数、`parse` と `Display` の性質。
+//! Acceptance and rejection, the total number of attempts, and the properties of `parse` and `Display` for
+//! `MaxRetries`.
 
 use fraktory_domain::attractor::{MaxRetries, ParseMaxRetriesError};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
-/// u32 の値 `value` に先頭の0を付けた文字列。
+/// The u32 value `value`, written with leading zeros.
 fn valid_spelling() -> impl Strategy<Value = (u32, String)> {
   (any::<u32>(), 0_usize..=20).prop_map(|(value, zeros)| (value, format!("{}{value}", "0".repeat(zeros))))
 }
@@ -53,13 +54,14 @@ fn apply(text: &str, breakage: &Breakage, index: &Index) -> String {
   chars.into_iter().collect()
 }
 
-/// 正しい文字列を1か所だけ壊したもの。どの壊し方も数字でない文字を足すので、空にも正しい文字列にもならない。
+/// A valid string broken at exactly one place. Every way of breaking it adds a non-digit character, so the result is
+/// never empty or valid.
 fn broken_spelling() -> impl Strategy<Value = String> {
   (valid_spelling(), breakage(), any::<Index>())
     .prop_map(|((_, text), breakage, index)| apply(&text, &breakage, &index))
 }
 
-/// u32 の上限を超える値の10進表記と、先頭が 1〜9 の21〜40桁の数字の並び。
+/// The decimal notation of a value above the u32 maximum, and runs of 21 to 40 digits whose first digit is 1 to 9.
 fn beyond_u32() -> impl Strategy<Value = String> {
   prop_oneof![((u64::from(u32::MAX) + 1)..=u64::MAX).prop_map(|value| value.to_string()), "[1-9][0-9]{20,39}",]
 }

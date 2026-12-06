@@ -1,4 +1,5 @@
-//! `Timeout` の受理と拒否、量×単位→ミリ秒、一番大きい単位での書き戻し、`parse` と `Display` の性質。
+//! Acceptance and rejection, amount times unit in milliseconds, writing back in the largest unit, and the properties
+//! of `parse` and `Display` for `Timeout`.
 
 use core::num::NonZeroU64;
 
@@ -6,7 +7,8 @@ use fraktory_domain::attractor::{ParseTimeoutError, Timeout};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
-/// 仕様の単位の表（綴りと1単位のミリ秒）。小さい単位から並べる。本番の表を参照せず、ここに直接書く。
+/// The unit table of the specification (spelling and milliseconds per unit), smallest unit first. Written here
+/// directly instead of referring to the production table.
 const UNITS: [(&str, u64); 5] = [("ms", 1), ("s", 1_000), ("m", 60_000), ("h", 3_600_000), ("d", 86_400_000)];
 
 fn unit_index() -> impl Strategy<Value = usize> {
@@ -17,7 +19,7 @@ fn millis_of(text: &str) -> Result<u64, ParseTimeoutError> {
   Timeout::parse(text).map(|timeout| timeout.millis().get())
 }
 
-/// 正しい「量 + 単位」の文字列の部品。量は先頭の0を0〜5個付けて書く。
+/// The parts of a valid "amount + unit" string. The amount is written with 0 to 5 leading zeros.
 #[derive(Debug, Clone)]
 struct Spelling {
   unit: usize,
@@ -45,7 +47,8 @@ fn non_zero_millis() -> impl Strategy<Value = NonZeroU64> {
   (1..=u64::MAX).prop_filter_map("0", NonZeroU64::new)
 }
 
-/// 任意のミリ秒に、各単位のミリ秒の倍数を混ぜる。任意の値だけではほとんどが ms で書かれ、ほかの単位を通らないため。
+/// Arbitrary milliseconds mixed with multiples of each unit. Arbitrary values alone are almost always written in ms
+/// and do not reach the other units.
 fn millis_with_every_unit() -> impl Strategy<Value = NonZeroU64> {
   let multiple_of = |unit: u64| (1..=u64::MAX / unit).prop_filter_map("0", move |k| NonZeroU64::new(k * unit));
   prop_oneof![
@@ -91,7 +94,8 @@ fn breakage() -> impl Strategy<Value = Breakage> {
   ]
 }
 
-/// 正しい文字列を1か所だけ壊したものと、壊し方から決まる拒否の理由。壊した結果が正しい文字列になったものは除く。
+/// A valid string broken at exactly one place, and the rejection reason that the way of breaking decides. Excludes
+/// results that are valid.
 fn broken_spelling() -> impl Strategy<Value = (String, ParseTimeoutError)> {
   (valid_spelling(), breakage(), any::<Index>())
     .prop_map(|(spelling, breakage, index)| {
@@ -113,7 +117,8 @@ fn broken_spelling() -> impl Strategy<Value = (String, ParseTimeoutError)> {
     .prop_filter("壊した結果が正しい文字列になった", |(text, _)| !is_valid_spelling(text))
 }
 
-/// 1つ以上の ASCII の数字の後ろに、表のどれかの単位がちょうど続くか。テストの側の構文の定義。
+/// Whether one or more ASCII digits are followed by exactly one unit from the table. The test-side definition of the
+/// syntax.
 fn is_valid_spelling(text: &str) -> bool {
   let unit = text.trim_start_matches(|c: char| c.is_ascii_digit());
   unit.len() < text.len() && UNITS.iter().any(|(name, _)| *name == unit)
@@ -232,14 +237,14 @@ proptest! {
     prop_assert_eq!(Timeout::parse(&text), Err(error), "{:?}", text);
   }
 
-  /// T5（量が 0）
+  /// T5 (the amount is 0)
   #[test]
   fn zero_amount_is_rejected(unit in unit_index(), zeros in 1_usize..=5) {
     let text = format!("{}{}", "0".repeat(zeros), UNITS[unit].0);
     prop_assert_eq!(Timeout::parse(&text), Err(ParseTimeoutError::ZeroAmount), "{:?}", text);
   }
 
-  /// T5（量×単位が u64 を超える）
+  /// T5 (amount times unit exceeds u64)
   #[test]
   fn amount_times_unit_beyond_u64_is_rejected(
     (unit, amount) in (1..UNITS.len()).prop_flat_map(|unit| (Just(unit), (u64::MAX / UNITS[unit].1 + 1)..=u64::MAX))
@@ -248,7 +253,7 @@ proptest! {
     prop_assert_eq!(Timeout::parse(&text), Err(ParseTimeoutError::Overflow), "{:?}", text);
   }
 
-  /// T5（量そのものが u64 を超える）
+  /// T5 (the amount itself exceeds u64)
   #[test]
   fn amount_beyond_u64_is_rejected(unit in unit_index(), digits in "[1-9][0-9]{20,39}") {
     let text = format!("{digits}{}", UNITS[unit].0);

@@ -1,21 +1,21 @@
-//! `NodeId` の受理と拒否、`parse` と `Display` の性質。
+//! Acceptance and rejection, and the properties of `parse` and `Display` for `NodeId`.
 //!
-//! テストの側の規則の判定は、本番がバイトで検査することと独立にするため、`char` 単位で書く。
+//! The test-side rule works on `char`s to stay independent of the production check, which works on bytes.
 
 use fraktory_domain::attractor::{NodeId, ParseNodeIdError};
 use proptest::prelude::*;
 
-/// 識別子の先頭に置ける文字か（`[A-Za-z_]`、ASCII だけ）。
+/// Whether the character is allowed at the start of an identifier (`[A-Za-z_]`, ASCII only).
 fn is_start(c: char) -> bool {
   c.is_ascii_alphabetic() || c == '_'
 }
 
-/// 識別子の2文字目以降に置ける文字か（`[A-Za-z0-9_]`、ASCII だけ）。
+/// Whether the character is allowed after the start of an identifier (`[A-Za-z0-9_]`, ASCII only).
 fn is_continue(c: char) -> bool {
   c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// 規則から見た `parse` の期待する結果。`Ok(())` は受理を表す。
+/// The result the rule expects from `parse`. `Ok(())` means accepted.
 fn expected(text: &str) -> Result<(), ParseNodeIdError> {
   let mut chars = text.chars();
   match chars.next() {
@@ -45,7 +45,8 @@ fn continue_char() -> impl Strategy<Value = char> {
   prop_oneof![start_char(), proptest::char::range('0', '9'), Just('0'), Just('9'),]
 }
 
-/// 範囲のすぐ外の ASCII、ほかの ASCII の記号と制御文字、ASCII でない文字。規則に合うかは使う側で除く。
+/// ASCII just outside the ranges, other ASCII symbols and control characters, and non-ASCII characters. The caller
+/// filters out the ones that match the rule.
 fn suspicious_char() -> impl Strategy<Value = char> {
   prop_oneof![
     proptest::sample::select(vec![
@@ -55,18 +56,18 @@ fn suspicious_char() -> impl Strategy<Value = char> {
   ]
 }
 
-/// 先頭に置けない文字。数字も混ぜる。
+/// Characters not allowed at the start. Digits are mixed in.
 fn invalid_start_char() -> impl Strategy<Value = char> {
   prop_oneof![suspicious_char(), proptest::char::range('0', '9')]
     .prop_filter("先頭に置ける文字", |c| !is_start(*c))
 }
 
-/// 2文字目以降に置けない文字。
+/// Characters not allowed after the start.
 fn invalid_continue_char() -> impl Strategy<Value = char> {
   suspicious_char().prop_filter("2文字目以降に置ける文字", |c| !is_continue(*c))
 }
 
-/// 規則に合う文字列。先頭1文字と、後ろ `rest_len` の範囲の文字数。
+/// A string that matches the rule: one leading character followed by a number of characters in `rest_len`.
 fn identifier(rest_len: core::ops::RangeInclusive<usize>) -> impl Strategy<Value = String> {
   (start_char(), proptest::collection::vec(continue_char(), rest_len)).prop_map(|(first, rest)| {
     let mut text = String::new();
@@ -76,7 +77,7 @@ fn identifier(rest_len: core::ops::RangeInclusive<usize>) -> impl Strategy<Value
   })
 }
 
-/// 規則に合う文字列を1か所だけ壊したもの（挿入、置き換え、前後への空白の付加）。
+/// A matching string broken at exactly one place (an insertion, a replacement, or a leading or trailing space).
 fn broken_identifier() -> impl Strategy<Value = String> {
   (identifier(0..=63), invalid_start_char(), any::<proptest::sample::Index>(), 0..4_u8).prop_map(
     |(text, bad, at, operation)| {
@@ -160,7 +161,7 @@ fn equality_is_by_value_and_case_sensitive() {
 }
 
 proptest! {
-  /// N1 受理と往復。
+  /// N1 Acceptance and round trip.
   #[test]
   fn valid_identifier_is_accepted_and_round_trips(text in identifier(0..=63)) {
     let node_id = NodeId::parse(&text).expect("規則に合う文字列は受理される");
@@ -168,7 +169,7 @@ proptest! {
     prop_assert_eq!(NodeId::parse(&node_id.to_string()), Ok(node_id));
   }
 
-  /// N2 先頭の拒否。
+  /// N2 Rejection at the start.
   #[test]
   fn invalid_first_character_is_rejected_as_invalid_start(first in invalid_start_char(), rest in any::<String>()) {
     let mut text = String::new();
@@ -177,7 +178,7 @@ proptest! {
     prop_assert_eq!(NodeId::parse(&text), Err(ParseNodeIdError::InvalidStart));
   }
 
-  /// N3 途中の拒否と位置。
+  /// N3 Rejection after the start, and its position.
   #[test]
   fn invalid_later_character_is_rejected_at_its_char_index(
     prefix in identifier(0..=31),
@@ -191,7 +192,7 @@ proptest! {
     prop_assert_eq!(NodeId::parse(&text), Err(ParseNodeIdError::InvalidCharacter { index }));
   }
 
-  /// N4 任意の文字列で、結果が規則から見た期待と一致する。
+  /// N4 For any string, the result equals what the rule expects.
   #[test]
   fn parse_agrees_with_the_rule_on_any_text(text in prop_oneof![any::<String>(), broken_identifier()]) {
     match (NodeId::parse(&text), expected(&text)) {

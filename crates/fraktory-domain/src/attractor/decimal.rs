@@ -1,8 +1,8 @@
-//! `EdgeWeight`、`MaxRetries`、`Timeout` が共有する10進数の読み取り。
+//! Decimal reading shared by `EdgeWeight`, `MaxRetries`, and `Timeout`.
 //!
-//! Aeneas が変換できる形にするため、イテレーターではなく添字の `while` ループで書く。
+//! The code uses indexed `while` loops instead of iterators so that Aeneas can translate it.
 
-/// 先頭から続く ASCII の数字のバイト数。
+/// The number of leading ASCII digit bytes.
 pub(super) const fn leading_digit_count(bytes: &[u8]) -> usize {
   let mut count = 0;
   while count < bytes.len() && bytes[count].is_ascii_digit() {
@@ -11,9 +11,10 @@ pub(super) const fn leading_digit_count(bytes: &[u8]) -> usize {
   count
 }
 
-/// 数字の並び `digits` を10進数として読む。数字でないバイトがあるか、値が `u64::MAX` を超えれば `None`。
+/// Reads the digit sequence `digits` as a decimal number. Returns `None` if a byte is not a digit or the value exceeds
+/// `u64::MAX`.
 ///
-/// 呼び出し側は構文（数字だけか）を先に確かめる。数字でないバイトで `None` を返すのは、どの入力でもパニックしないため。
+/// The caller checks the syntax (digits only) first. A non-digit byte returns `None` so that no input can panic.
 pub(super) fn decimal_value(digits: &[u8]) -> Option<u64> {
   let mut value: u64 = 0;
   let mut index = 0;

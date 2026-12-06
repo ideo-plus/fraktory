@@ -1,6 +1,6 @@
-//! 正しい名前を1か所だけ壊した文字列の生成器。
+//! A generator of strings made by breaking a valid name at exactly one place.
 //!
-//! 任意の文字列だけでは名前の表の近くをほとんど通らないため、境界の近くの入力をここで作る。
+//! Arbitrary strings alone almost never come near the name table, so this module builds inputs near the boundary.
 
 use proptest::prelude::*;
 use proptest::sample::{select, Index};
@@ -66,7 +66,8 @@ fn apply(name: &str, mutation: &Mutation, index: &Index) -> String {
   chars.into_iter().collect()
 }
 
-/// `names` のどれかを1か所だけ壊した文字列。壊した結果が空文字か `names` のどれかに一致したものは除く。
+/// A string made by breaking one of `names` at exactly one place. Excludes results that are empty or equal one of
+/// `names`.
 pub fn mutated_name(names: &'static [&'static str]) -> impl Strategy<Value = String> {
   (select(names), mutation(), any::<Index>())
     .prop_map(|(name, mutation, index)| apply(name, &mutation, &index))

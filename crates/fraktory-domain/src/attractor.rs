@@ -1,4 +1,4 @@
-//! Attractor 仕様（strongdm/attractor の `attractor-spec.md`）のドメインモデル。
+//! The domain model of the Attractor specification (`attractor-spec.md` in strongdm/attractor).
 
 mod built_in_handler_type;
 mod custom_handler_type;
@@ -8,19 +8,41 @@ mod fidelity_mode;
 mod handler_type;
 mod max_retries;
 mod node_id;
+mod parse_built_in_handler_type_error;
+mod parse_custom_handler_type_error;
+mod parse_edge_weight_error;
+mod parse_fidelity_mode_error;
+mod parse_handler_type_error;
+mod parse_max_retries_error;
+mod parse_node_id_error;
+mod parse_reasoning_effort_error;
+mod parse_shape_error;
+mod parse_stage_status_error;
+mod parse_timeout_error;
 mod reasoning_effort;
 mod shape;
 mod stage_status;
 mod timeout;
 
-pub use built_in_handler_type::{BuiltInHandlerType, ParseBuiltInHandlerTypeError};
-pub use custom_handler_type::{CustomHandlerType, ParseCustomHandlerTypeError};
-pub use edge_weight::{EdgeWeight, ParseEdgeWeightError};
-pub use fidelity_mode::{FidelityMode, ParseFidelityModeError};
-pub use handler_type::{HandlerType, ParseHandlerTypeError};
-pub use max_retries::{MaxRetries, ParseMaxRetriesError};
-pub use node_id::{NodeId, ParseNodeIdError};
-pub use reasoning_effort::{ParseReasoningEffortError, ReasoningEffort};
-pub use shape::{ParseShapeError, Shape};
-pub use stage_status::{ParseStageStatusError, StageStatus};
-pub use timeout::{ParseTimeoutError, Timeout};
+pub use built_in_handler_type::BuiltInHandlerType;
+pub use custom_handler_type::CustomHandlerType;
+pub use edge_weight::EdgeWeight;
+pub use fidelity_mode::FidelityMode;
+pub use handler_type::HandlerType;
+pub use max_retries::MaxRetries;
+pub use node_id::NodeId;
+pub use parse_built_in_handler_type_error::ParseBuiltInHandlerTypeError;
+pub use parse_custom_handler_type_error::ParseCustomHandlerTypeError;
+pub use parse_edge_weight_error::ParseEdgeWeightError;
+pub use parse_fidelity_mode_error::ParseFidelityModeError;
+pub use parse_handler_type_error::ParseHandlerTypeError;
+pub use parse_max_retries_error::ParseMaxRetriesError;
+pub use parse_node_id_error::ParseNodeIdError;
+pub use parse_reasoning_effort_error::ParseReasoningEffortError;
+pub use parse_shape_error::ParseShapeError;
+pub use parse_stage_status_error::ParseStageStatusError;
+pub use parse_timeout_error::ParseTimeoutError;
+pub use reasoning_effort::ReasoningEffort;
+pub use shape::Shape;
+pub use stage_status::StageStatus;
+pub use timeout::Timeout;

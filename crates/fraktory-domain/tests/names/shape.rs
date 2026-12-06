@@ -1,4 +1,5 @@
-//! `Shape` の受理と拒否、§2.8 の handler への対応、`parse` と `Display` の性質。
+//! Acceptance and rejection, the handler mapping of section 2.8, and the properties of `parse` and `Display` for
+//! `Shape`.
 
 use crate::name_mutation::mutated_name;
 use fraktory_domain::attractor::{BuiltInHandlerType, ParseShapeError, Shape};
