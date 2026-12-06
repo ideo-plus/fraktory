@@ -1,0 +1,105 @@
+# Attractor 仕様の節の一覧と、各節を要求でどう扱うか。規則は README.md の「出典の節の一覧」にある。
+# 1列目と2列目は固定した版から作る（scripts/attractor-spec-sections.sh --print）。3列目は 要求、対象外、未着手 のどれか。
+# source: https://github.com/strongdm/attractor/blob/fb57a55ed97372a27ac90102f436947e29f48426/attractor-spec.md
+# commit: fb57a55ed97372a27ac90102f436947e29f48426
+# sha256: 235354496e2bc35cba9822cded2ebd71ff35a8fb7fce4e51f52b2788586e92ec
+§1	Overview and Goals	対象外	概要と目標で、規範ではない
+§1.1	Problem Statement	対象外	概要と目標で、規範ではない
+§1.2	Why DOT Syntax	対象外	概要と目標で、規範ではない
+§1.3	Design Principles	対象外	概要と目標で、規範ではない
+§1.4	Layering and LLM Backends	対象外	概要と目標で、規範ではない
+§2	DOT DSL Schema	対象外	見出しだけで、中身は下の節にある
+§2.1	Supported Subset	要求	
+§2.2	BNF-Style Grammar	要求	
+§2.3	Key Constraints	要求	
+§2.4	Value Types	要求	
+§2.5	Graph-Level Attributes	要求	
+§2.6	Node Attributes	要求	
+§2.7	Edge Attributes	要求	
+§2.8	Shape-to-Handler-Type Mapping	要求	
+§2.9	Chained Edges	要求	
+§2.10	Subgraphs	要求	
+§2.11	Node and Edge Default Blocks	要求	
+§2.12	Class Attribute	要求	
+§2.13	Minimal Examples	対象外	例で、規範ではない
+§3	Pipeline Execution Engine	対象外	見出しだけで、中身は下の節にある
+§3.1	Run Lifecycle	未着手	#44 の PR2 で書く
+§3.2	Core Execution Loop	未着手	#44 の PR2 で書く
+§3.3	Edge Selection Algorithm	未着手	#44 の PR2 で書く
+§3.4	Goal Gate Enforcement	未着手	#44 の PR2 で書く
+§3.5	Retry Logic	未着手	#44 の PR2 で書く
+§3.6	Retry Policy	未着手	#44 の PR2 で書く
+§3.7	Failure Routing	未着手	#44 の PR2 で書く
+§3.8	Concurrency Model	未着手	#44 の PR2 で書く
+§4	Node Handlers	対象外	見出しだけで、中身は下の節にある
+§4.1	Handler Interface	未着手	#44 の PR3 で書く
+§4.2	Handler Registry	未着手	#44 の PR3 で書く
+§4.3	Start Handler	未着手	#44 の PR3 で書く
+§4.4	Exit Handler	未着手	#44 の PR3 で書く
+§4.5	Codergen Handler (LLM Task)	未着手	#44 の PR3 で書く
+§4.6	Wait For Human Handler	未着手	#44 の PR3 で書く
+§4.7	Conditional Handler	未着手	#44 の PR3 で書く
+§4.8	Parallel Handler	未着手	#44 の PR3 で書く
+§4.9	Fan-In Handler	未着手	#44 の PR3 で書く
+§4.10	Tool Handler	未着手	#44 の PR3 で書く
+§4.11	Manager Loop Handler	未着手	#44 の PR3 で書く
+§4.12	Custom Handlers	未着手	#44 の PR3 で書く
+§5	State and Context	対象外	見出しだけで、中身は下の節にある
+§5.1	Context	未着手	#44 の PR2 で書く
+§5.2	Outcome	未着手	#44 の PR2 で書く
+§5.3	Checkpoint	未着手	#44 の PR2 で書く
+§5.4	Context Fidelity	未着手	#44 の PR2 で書く
+§5.5	Artifact Store	未着手	#44 の PR2 で書く
+§5.6	Run Directory Structure	未着手	#44 の PR2 で書く
+§6	Human-in-the-Loop (Interviewer Pattern)	対象外	見出しだけで、中身は下の節にある
+§6.1	Interviewer Interface	未着手	#44 の PR3 で書く
+§6.2	Question Model	未着手	#44 の PR3 で書く
+§6.3	Answer Model	未着手	#44 の PR3 で書く
+§6.4	Built-In Interviewer Implementations	未着手	#44 の PR3 で書く
+§6.5	Timeout Handling	未着手	#44 の PR3 で書く
+§7	Validation and Linting	対象外	見出しだけで、中身は下の節にある
+§7.1	Diagnostic Model	未着手	#44 の PR4 で書く
+§7.2	Built-In Lint Rules	未着手	#44 の PR4 で書く
+§7.3	Validation API	未着手	#44 の PR4 で書く
+§7.4	Custom Lint Rules	未着手	#44 の PR4 で書く
+§8	Model Stylesheet	対象外	見出しだけで、中身は下の節にある
+§8.1	Overview	未着手	#44 の PR4 で書く
+§8.2	Stylesheet Grammar	未着手	#44 の PR4 で書く
+§8.3	Selectors and Specificity	未着手	#44 の PR4 で書く
+§8.4	Recognized Properties	未着手	#44 の PR4 で書く
+§8.5	Application Order	未着手	#44 の PR4 で書く
+§8.6	Example	対象外	例で、規範ではない
+§9	Transforms and Extensibility	対象外	見出しだけで、中身は下の節にある
+§9.1	AST Transforms	未着手	#44 の PR4 で書く
+§9.2	Built-In Transforms	未着手	#44 の PR4 で書く
+§9.3	Custom Transforms	未着手	#44 の PR4 で書く
+§9.4	Pipeline Composition	未着手	#44 の PR4 で書く
+§9.5	HTTP Server Mode	未着手	#44 の PR4 で書く
+§9.6	Observability and Events	未着手	#44 の PR4 で書く
+§9.7	Tool Call Hooks	未着手	#44 の PR4 で書く
+§10	Condition Expression Language	対象外	見出しだけで、中身は下の節にある
+§10.1	Overview	要求	
+§10.2	Grammar	要求	
+§10.3	Semantics	要求	
+§10.4	Variable Resolution	要求	
+§10.5	Evaluation	要求	
+§10.6	Examples	対象外	例で、規範ではない
+§10.7	Extended Operators (Future)	要求	
+§11	Definition of Done	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.1	DOT Parsing	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.2	Validation and Linting	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.3	Execution Engine	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.4	Goal Gate Enforcement	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.5	Retry Logic	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.6	Node Handlers	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.7	State and Context	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.8	Human-in-the-Loop	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.9	Condition Expressions	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.10	Model Stylesheet	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.11	Transforms and Extensibility	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.12	Cross-Feature Parity Matrix	対象外	完了の定義で、要求の漏れの突き合わせに使う
+§11.13	Integration Smoke Test	対象外	完了の定義で、要求の漏れの突き合わせに使う
+付録 A	Complete Attribute Reference	要求	
+付録 B	Shape-to-Handler-Type Mapping	要求	
+付録 C	Status File Contract	未着手	#44 の PR4 で書く
+付録 D	Error Categories	未着手	#44 の PR4 で書く

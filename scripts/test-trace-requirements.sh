@@ -3,6 +3,7 @@
 # 要求とタグのあるファイルを一時ディレクトリに写し、ケースごとにタグを外すか足して検査を流す。
 # 手を加えない写しが通ること、要求のある種類のタグをすべて外すと落ちること、要求に無いタグ、
 # 版の違うタグ、Needs: にない種類のタグ、置き場所の違うタグ、形の崩れたタグを足すと落ちることを見る。
+# draft の要求は、覆われていなくても落ちず、指すタグを足すと落ち、draft を外すと今どおり落ちることを見る。
 # 落ちた理由も確かめるため、終了コードに加えて、NG の行の集合が期待と完全に一致することを見る。
 set -euo pipefail
 
@@ -117,6 +118,125 @@ fresh_copy
 file=crates/fraktory-domain/tests/node_id.rs
 line=$(append_line "$file" '// [utest->req~attractor-node-id]')
 expect 1 '形の崩れたタグを足すと落ちる' "$file:$line: タグを読めない: // [utest->req~attractor-node-id]"
+
+# 仮の要求を使うケース。実際の draft の要求は実装が入ると draft でなくなるので、写しに仮の要求を足して使う。
+# 引数は、要求の文、EARS の型、出典の行、Status: の行。行を空にすると、その行のない要求になる。
+probe_statement='負の対照のための仮の要求は、検査で数えられなければならない。'
+append_probe() {
+  local statement=$1 ears=$2 source=$3 status=$4
+  {
+    printf '\n### 負の対照のための仮の要求\n\n`req~attractor-probe~1`\n\n%s\n\n' "$statement"
+    [[ -n "$source" ]] && printf -- '- %s\n' "$source"
+    [[ -n "$ears" ]] && printf -- '- EARS の型: %s\n' "$ears"
+    printf '\n'
+    [[ -n "$status" ]] && printf '%s\n' "$status"
+    printf 'Needs: impl, utest\n'
+  } >>"$work/repo/$requirements"
+}
+probe_line() { line_of "$requirements" '`req~attractor-probe~1`'; }
+probe=req~attractor-probe~1
+
+fresh_copy
+append_probe "$probe_statement" 常時 '出典: §2.1' 'Status: draft'
+expect 0 '覆われていない draft の要求では落ちない'
+
+fresh_copy
+append_probe "$probe_statement" 常時 '出典: §2.1' 'Status: draft'
+file=crates/fraktory-domain/src/attractor/node_id.rs
+line=$(append_line "$file" "// [impl->$probe]")
+expect 1 'draft の要求を指すタグを足すと落ちる' \
+  "$file:$line: [impl->$probe] の指す要求は draft（draft を外してからタグを付ける）"
+
+fresh_copy
+append_probe "$probe_statement" 常時 '出典: §2.1' ''
+expect 1 'draft を外した覆われていない要求は落ちる' \
+  "$requirements:$(probe_line): $probe を覆う impl のタグがない" \
+  "$requirements:$(probe_line): $probe を覆う utest のタグがない"
+
+# EARS の文の形
+fresh_copy
+append_probe '仮の要求は、数えられなければならない。仮の要求は、読まれなければならない。' 常時 '出典: §2.1' 'Status: draft'
+expect 1 '要求の文が2文だと落ちる' "$requirements:$(probe_line): $probe の文が1文でない（「。」が 2 個ある）"
+
+fresh_copy
+append_probe '仮の要求は、数えられる。' 常時 '出典: §2.1' 'Status: draft'
+expect 1 '「しなければならない。」で終わらない文は落ちる' \
+  "$requirements:$(probe_line): $probe の文が「しなければならない。」で終わらない"
+
+fresh_copy
+append_probe '仮の要求は、検査（負の対照）で数えられなければならない。' 常時 '出典: §2.1' 'Status: draft'
+expect 1 '文に括弧の補足があると落ちる' "$requirements:$(probe_line): $probe の文に括弧の補足がある"
+
+fresh_copy
+append_probe "$probe_statement" 事象 '出典: §2.1' 'Status: draft'
+expect 1 '書き出しが EARS の型と合わない文は落ちる' \
+  "$requirements:$(probe_line): $probe の文の書き出しが EARS の型（事象）と合わない"
+
+fresh_copy
+append_probe 'キーが `outcome`、`preferred_label` のどれでもないとき、Fraktory は、空の文字列を返さなければならない。' \
+  事象 '出典: §2.1' 'Status: draft'
+expect 0 '書き出しに読点を含む事象の文は通る'
+
+fresh_copy
+append_probe "$probe_statement" '' '出典: §2.1' 'Status: draft'
+expect 1 'EARS の型の行のない要求は落ちる' "$requirements:$(probe_line): $probe に EARS の型の行がない"
+
+# 出典の節の実在と、仕様の節の被覆
+fresh_copy
+append_probe "$probe_statement" 常時 '出典: §2.99、付録 Z' 'Status: draft'
+src_line=$(line_of "$requirements" '- 出典: §2.99、付録 Z')
+expect 1 '仕様にない節を出典にすると落ちる' \
+  "$requirements:$src_line: 出典の §2.99 が仕様の節の一覧にない" \
+  "$requirements:$src_line: 出典の 付録 Z が仕様の節の一覧にない"
+
+fresh_copy
+append_probe "$probe_statement" 常時 '' 'Status: draft'
+expect 1 '出典の行のない要求は落ちる' "$requirements:$(probe_line): $probe に出典の行がない"
+
+fresh_copy
+sections=docs/requirements/attractor.sections.tsv
+sed -i.bak 's/^§2\.13	\(.*\)	対象外	.*$/§2.13	\1	要求	/' "$work/repo/$sections" && rm "$work/repo/$sections.bak"
+expect 1 '要求で扱う節を出典にした要求がないと落ちる' \
+  "$sections:$(line_of "$sections" '§2.13	'): §2.13 を出典にした要求がない（扱いは 要求）"
+
+fresh_copy
+sed -i.bak 's/^\(§2\.13	.*	対象外\)	.*$/\1	/' "$work/repo/$sections" && rm "$work/repo/$sections.bak"
+expect 1 '理由のない対象外の節は落ちる' \
+  "$sections:$(line_of "$sections" '§2.13	'): 節の一覧の行を読めない（対象外と未着手には理由が要る）: §2.13	Minimal Examples	対象外	"
+
+# utest のタグの置き場所
+fresh_copy
+file=crates/fraktory-domain/tests/node_id.rs
+line=$(append_line "$file" '// [utest->req~attractor-node-id~1]')
+append_line "$file" 'fn not_a_test() {}' >/dev/null
+expect 1 'テストでない関数の utest のタグは落ちる' \
+  "$file:$line: [utest->req~attractor-node-id~1] が走るテストの関数か MBT の driver の分岐の直前にない"
+
+fresh_copy
+line=$(append_line "$file" '// [utest->req~attractor-node-id~1]')
+printf '#[test]\n#[ignore = "負の対照"]\nfn ignored() {}\n' >>"$work/repo/$file"
+expect 1 '#[ignore] のテストの utest のタグは落ちる' \
+  "$file:$line: [utest->req~attractor-node-id~1] が走るテストの関数か MBT の driver の分岐の直前にない"
+
+fresh_copy
+file=crates/fraktory-domain/tests/names/not_a_module.rs
+printf '// [utest->req~attractor-node-id~1]\n#[test]\nfn never_compiled() {}\n' >"$work/repo/$file"
+expect 1 'テストのターゲットから読まれないファイルの utest のタグは落ちる' \
+  "$file:1: [utest->req~attractor-node-id~1] のファイルはテストのターゲットから読まれない"
+
+# 節の一覧と固定した版の照合（attractor-spec-sections.sh）。固定した版を取ってくるので、ネットワークが要る。
+fresh_copy
+sed -i.bak 's/^\(§2\.13	\)Minimal Examples/\1Examples/' "$work/repo/$sections" && rm "$work/repo/$sections.bak"
+set +e
+output=$("$repo_root/scripts/attractor-spec-sections.sh" "$work/repo/$sections" 2>&1)
+status=$?
+set -e
+if [[ "$status" == 1 && "$output" == *'NG 節の番号と見出しが固定した版と違う'* ]]; then
+  printf 'OK  %s\n' '節の一覧の見出しを固定した版と変えると落ちる'
+else
+  printf 'NG  %s（終了コード %s、期待 1）\n出力:\n%s\n' '節の一覧の見出しを固定した版と変えると落ちる' "$status" "$output"
+  failures=$((failures + 1))
+fi
 
 if ((failures > 0)); then
   printf '%d 件のケースが期待と違った\n' "$failures" >&2
