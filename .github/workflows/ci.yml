@@ -125,6 +125,8 @@ jobs:
         run: mise run test-trace-requirements
       - name: Requirement trace
         run: mise run trace-requirements
+      - name: Attractor spec sections
+        run: mise run check-attractor-spec-sections
       - uses: actions/cache@v5
         with:
           path: ~/.quint/apalache-dist-*

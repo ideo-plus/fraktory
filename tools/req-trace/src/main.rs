@@ -8,8 +8,19 @@
 //! Markdown file except `README.md`, and a directory given to `--src` for every `.rs`, `.qnt`, and `.lean` file.
 //! Hidden files and directories (such as `.lake`) are skipped, and a symbolic link under a directory is an error.
 //!
-//! Exits with 0 when every requirement is covered by every artifact type it needs and every tag points to a
-//! requirement that needs its type, with 1 when there is a defect, and with 2 on a usage or I/O error.
+//! A requirement marked `Status: draft` is not implemented yet: it is counted apart, its coverage is not checked, and a
+//! tag that points to it is a defect.
+//!
+//! Every requirement is also checked for its form: one statement in the EARS template it names, and a source line
+//! whose sections are in the list of the pinned specification beside the requirements file. Every section the list
+//! marks as required must be the source of a requirement, and a `utest` tag must sit on a test that runs.
+//!
+//! Exits with 0 when every requirement that is not a draft is covered by every artifact type it needs and every tag
+//! points to such a requirement that needs its type, with 1 when there is a defect, and with 2 on a usage or I/O error.
+
+mod ears;
+mod sections;
+mod test_site;
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -17,6 +28,9 @@ use std::{
   path::{Path, PathBuf},
   process::ExitCode,
 };
+
+use ears::{EarsType, FormProblem};
+use sections::{Handling, MalformedRow, SectionId, SectionList};
 
 /// The file extensions whose comments may hold coverage tags.
 const SOURCE_EXTENSIONS: [&str; 3] = ["rs", "qnt", "lean"];
@@ -102,12 +116,42 @@ impl fmt::Display for RequirementId {
   }
 }
 
+/// Whether a requirement is implemented yet. Only `Status: draft` is written; a requirement without a status line is
+/// approved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+  Approved,
+  Draft,
+}
+
+/// The `EARS の型` line of a requirement.
+#[derive(Debug)]
+enum EarsLine {
+  Missing,
+  /// The line is there but names no template. The defect is reported where the line is read.
+  Unreadable,
+  Named(EarsType),
+}
+
+/// The `出典` line of a requirement and the sections it names.
+#[derive(Debug)]
+struct Source {
+  location: Location,
+  line: String,
+  sections: Vec<SectionId>,
+}
+
 /// A requirement and the artifact types that must cover it.
 #[derive(Debug)]
 struct Requirement {
   id: RequirementId,
+  status: Status,
   needs: BTreeSet<String>,
   location: Location,
+  /// The lines of the statement between the id and the first list item.
+  statement: Vec<String>,
+  ears: EarsLine,
+  source: Option<Source>,
 }
 
 /// A coverage tag `[<artifact type>->req~<name>~<revision>]` found in a source file.
@@ -116,6 +160,10 @@ struct CoverageTag {
   artifact_type: String,
   target: RequirementId,
   location: Location,
+  /// Whether the tag sits right before a test that runs. Only a `utest` tag needs it.
+  on_running_test: bool,
+  /// Whether the tag is in a comment. A tag in a `.rs` file must be a line comment of its own, not text in a literal.
+  in_comment: bool,
 }
 
 impl fmt::Display for CoverageTag {
@@ -131,13 +179,29 @@ enum Defect {
   DuplicateRequirement { name: String, first: Location, second: Location },
   MissingNeeds { id: RequirementId, location: Location },
   MalformedNeeds { location: Location, line: String },
+  MalformedStatus { location: Location, line: String },
   MalformedRequirement { location: Location, line: String },
   MalformedTag { location: Location, line: String },
   Uncovered { id: RequirementId, artifact_type: String, location: Location },
   Orphaned { tag: CoverageTag, known_revision: Option<u32> },
   Unwanted { tag: CoverageTag },
+  DraftTarget { tag: CoverageTag },
   UnknownType { tag: CoverageTag },
   Misplaced { tag: CoverageTag, placement: &'static Placement },
+  NotInComment { tag: CoverageTag },
+  NotOnRunningTest { tag: CoverageTag },
+  NotCompiledByTestTarget { tag: CoverageTag },
+  MissingStatement { id: RequirementId, location: Location },
+  Form { id: RequirementId, location: Location, problem: FormProblem },
+  MissingEars { id: RequirementId, location: Location },
+  MalformedEars { location: Location, line: String },
+  MissingSource { id: RequirementId, location: Location },
+  MalformedSource { location: Location, line: String },
+  SourceWithoutSection { location: Location, line: String },
+  UnknownSection { location: Location, section: SectionId },
+  MissingSectionList { list: PathBuf, requirements: PathBuf },
+  MalformedSectionRow(MalformedRow),
+  UncitedSection { location: Location, section: SectionId },
 }
 
 impl fmt::Display for Defect {
@@ -149,6 +213,7 @@ impl fmt::Display for Defect {
       },
       | Self::MissingNeeds { id, location } => write!(f, "{location}: {id} に Needs: の行がない"),
       | Self::MalformedNeeds { location, line } => write!(f, "{location}: Needs: の行を読めない: {line}"),
+      | Self::MalformedStatus { location, line } => write!(f, "{location}: Status: の行を読めない: {line}"),
       | Self::MalformedRequirement { location, line } => write!(f, "{location}: 要求の識別子を読めない: {line}"),
       | Self::MalformedTag { location, line } => write!(f, "{location}: タグを読めない: {line}"),
       | Self::Uncovered { id, artifact_type, location } => {
@@ -163,6 +228,9 @@ impl fmt::Display for Defect {
       | Self::Unwanted { tag } => {
         write!(f, "{}: {tag} の種類 {} を要求の Needs: が挙げていない", tag.location, tag.artifact_type)
       },
+      | Self::DraftTarget { tag } => {
+        write!(f, "{}: {tag} の指す要求は draft（draft を外してからタグを付ける）", tag.location)
+      },
       | Self::UnknownType { tag } => {
         let known: Vec<&str> = PLACEMENTS.iter().map(|placement| placement.artifact_type).collect();
         write!(
@@ -175,6 +243,33 @@ impl fmt::Display for Defect {
       },
       | Self::Misplaced { tag, placement } => {
         write!(f, "{}: {tag} は {placement}にしか置けない", tag.location)
+      },
+      | Self::NotInComment { tag } => write!(f, "{}: {tag} が行コメントの中にない", tag.location),
+      | Self::NotOnRunningTest { tag } => {
+        write!(f, "{}: {tag} が走るテストの関数か MBT の driver の分岐の直前にない", tag.location)
+      },
+      | Self::NotCompiledByTestTarget { tag } => {
+        write!(f, "{}: {tag} のファイルはテストのターゲットから読まれない", tag.location)
+      },
+      | Self::MissingStatement { id, location } => write!(f, "{location}: {id} に要求の文がない"),
+      | Self::Form { id, location, problem } => write!(f, "{location}: {id} {problem}"),
+      | Self::MissingEars { id, location } => write!(f, "{location}: {id} に EARS の型の行がない"),
+      | Self::MalformedEars { location, line } => write!(f, "{location}: EARS の型を読めない: {line}"),
+      | Self::MissingSource { id, location } => write!(f, "{location}: {id} に出典の行がない"),
+      | Self::MalformedSource { location, line } => write!(f, "{location}: 出典の行を読めない: {line}"),
+      | Self::SourceWithoutSection { location, line } => write!(f, "{location}: 出典の行に節がない: {line}"),
+      | Self::UnknownSection { location, section } => {
+        write!(f, "{location}: 出典の {section} が仕様の節の一覧にない")
+      },
+      | Self::MissingSectionList { list, requirements } => {
+        write!(f, "{} がない（{} の出典の節の一覧）", list.display(), requirements.display())
+      },
+      | Self::MalformedSectionRow(MalformedRow { location, line, detail }) => match detail {
+        | Some(detail) => write!(f, "{location}: 節の一覧の行を読めない（{detail}）: {line}"),
+        | None => write!(f, "{location}: 節の一覧の行を読めない: {line}"),
+      },
+      | Self::UncitedSection { location, section } => {
+        write!(f, "{location}: {section} を出典にした要求がない（扱いは 要求）")
       },
     }
   }
@@ -232,21 +327,35 @@ fn main() -> ExitCode {
 fn run(arguments: &Arguments) -> Result<bool, String> {
   let mut defects = Vec::new();
   let mut requirements = Vec::new();
+  let mut section_lists = BTreeMap::new();
   for root in &arguments.specs {
     for file in files_under(root, is_requirements_file)? {
       let text = read(&file)?;
       requirements.extend(read_requirements(&file, &text, &mut defects));
+      let list = SectionList::path_for(&file);
+      if list.is_file() {
+        let mut malformed = Vec::new();
+        section_lists.insert(file, SectionList::read(&list, &read(&list)?, &mut malformed));
+        defects.extend(malformed.into_iter().map(Defect::MalformedSectionRow));
+      } else {
+        defects.push(Defect::MissingSectionList { list, requirements: file });
+      }
     }
   }
-  let mut tags = Vec::new();
+  let mut sources = BTreeMap::new();
   for root in &arguments.sources {
     for file in files_under(root, is_source_file)? {
       let text = read(&file)?;
-      tags.extend(read_tags(&file, &text, &mut defects));
+      sources.insert(file, text);
     }
   }
-  let tag_counts = check(&requirements, tags, &mut defects);
-  print_summary(&requirements, &tag_counts, &defects);
+  let mut tags = Vec::new();
+  for (file, text) in &sources {
+    tags.extend(read_tags(file, text, &mut defects));
+  }
+  check_form(&requirements, &section_lists, &mut defects);
+  let tag_counts = check(&requirements, tags, &sources, &mut defects);
+  print_summary(&requirements, &section_lists, &tag_counts, &defects);
   Ok(defects.is_empty())
 }
 
@@ -255,27 +364,127 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 /// Reads requirements in the OpenFastTrace Markdown notation: a line that is only `req~<name>~<revision>` (backticks
-/// around it are allowed) starts a requirement, and a `Needs:` line lists the artifact types that must cover it.
+/// around it are allowed) starts a requirement, a `Status: draft` line before its `Needs:` line marks it as a draft, and
+/// a `Needs:` line lists the artifact types that must cover it. The text between the id and the first list item is the
+/// statement, and the list items `- 出典:` and `- EARS の型:` give its source and its EARS template.
 fn read_requirements(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<Requirement> {
   let mut requirements: Vec<Requirement> = Vec::new();
+  let mut in_statement = false;
   for (index, line) in text.lines().enumerate() {
     let location = Location { path: path.to_owned(), line: index + 1 };
     let trimmed = line.trim();
-    if let Some(list) = trimmed.strip_prefix("Needs:") {
+    if let Some(sections) = trimmed.strip_prefix("- 出典:") {
+      in_statement = false;
+      match requirements.last_mut() {
+        | Some(requirement) if requirement.source.is_none() => {
+          let sections = SectionId::find_all(sections);
+          requirement.source = Some(Source { location, line: line.to_owned(), sections });
+        },
+        | _ => defects.push(Defect::MalformedSource { location, line: line.to_owned() }),
+      }
+    } else if let Some(name) = trimmed.strip_prefix("- EARS の型:") {
+      in_statement = false;
+      match (requirements.last_mut(), EarsType::parse(name.trim())) {
+        | (Some(requirement), Some(ears)) if matches!(requirement.ears, EarsLine::Missing) => {
+          requirement.ears = EarsLine::Named(ears)
+        },
+        | (requirement, _) => {
+          if let Some(requirement) = requirement.filter(|requirement| matches!(requirement.ears, EarsLine::Missing)) {
+            requirement.ears = EarsLine::Unreadable;
+          }
+          defects.push(Defect::MalformedEars { location, line: line.to_owned() });
+        },
+      }
+    } else if let Some(list) = trimmed.strip_prefix("Needs:") {
+      in_statement = false;
       let needs: BTreeSet<String> = list.split(',').map(|item| item.trim().to_owned()).collect();
       let readable = needs.iter().all(|item| Placement::of(item).is_some());
       match requirements.last_mut() {
         | Some(requirement) if readable && requirement.needs.is_empty() => requirement.needs = needs,
         | _ => defects.push(Defect::MalformedNeeds { location, line: line.to_owned() }),
       }
+    } else if let Some(value) = trimmed.strip_prefix("Status:") {
+      in_statement = false;
+      match requirements.last_mut() {
+        | Some(requirement)
+          if value.trim() == "draft" && requirement.status == Status::Approved && requirement.needs.is_empty() =>
+        {
+          requirement.status = Status::Draft
+        },
+        | _ => defects.push(Defect::MalformedStatus { location, line: line.to_owned() }),
+      }
     } else if trimmed.contains(REQUIREMENT_MARKER) {
+      in_statement = false;
       match RequirementId::parse(trimmed.trim_matches('`')) {
-        | Some(id) => requirements.push(Requirement { id, needs: BTreeSet::new(), location }),
+        | Some(id) => {
+          in_statement = true;
+          requirements.push(Requirement {
+            id,
+            status: Status::Approved,
+            needs: BTreeSet::new(),
+            location,
+            statement: Vec::new(),
+            ears: EarsLine::Missing,
+            source: None,
+          });
+        },
         | None => defects.push(Defect::MalformedRequirement { location, line: line.to_owned() }),
+      }
+    } else if trimmed.starts_with('#') || trimmed.starts_with("- ") || trimmed.starts_with('|') {
+      in_statement = false;
+    } else if in_statement && !trimmed.is_empty() {
+      if let Some(requirement) = requirements.last_mut() {
+        requirement.statement.push(trimmed.to_owned());
       }
     }
   }
   requirements
+}
+
+/// Checks the statement, the EARS template, and the source of every requirement, and that every section the list marks
+/// as required is the source of a requirement in the same file.
+fn check_form(requirements: &[Requirement], section_lists: &BTreeMap<PathBuf, SectionList>, defects: &mut Vec<Defect>) {
+  let mut cited: BTreeSet<(&Path, &SectionId)> = BTreeSet::new();
+  for requirement in requirements {
+    let id = &requirement.id;
+    let location = &requirement.location;
+    let ears = match requirement.ears {
+      | EarsLine::Named(ears) => Some(ears),
+      | EarsLine::Missing => {
+        defects.push(Defect::MissingEars { id: id.clone(), location: location.clone() });
+        None
+      },
+      | EarsLine::Unreadable => None,
+    };
+    if requirement.statement.is_empty() {
+      defects.push(Defect::MissingStatement { id: id.clone(), location: location.clone() });
+    } else {
+      for problem in ears::check(&requirement.statement.concat(), ears) {
+        defects.push(Defect::Form { id: id.clone(), location: location.clone(), problem });
+      }
+    }
+    let Some(source) = &requirement.source else {
+      defects.push(Defect::MissingSource { id: id.clone(), location: location.clone() });
+      continue;
+    };
+    if source.sections.is_empty() {
+      defects.push(Defect::SourceWithoutSection { location: source.location.clone(), line: source.line.clone() });
+    }
+    let list = section_lists.get(&location.path);
+    for section in &source.sections {
+      cited.insert((location.path.as_path(), section));
+      if list.is_some_and(|list| !list.contains(section)) {
+        defects.push(Defect::UnknownSection { location: source.location.clone(), section: section.clone() });
+      }
+    }
+  }
+  for (file, list) in section_lists {
+    for row in list.rows.iter().filter(|row| row.handling == Handling::Required) {
+      if !cited.contains(&(file.as_path(), &row.id)) {
+        defects.push(Defect::UncitedSection { location: row.location.clone(), section: row.id.clone() });
+      }
+    }
+  }
 }
 
 fn is_artifact_type(text: &str) -> bool {
@@ -333,11 +542,22 @@ fn files_under(root: &Path, wanted: fn(&Path) -> bool) -> Result<Vec<PathBuf>, S
 /// fails the trace instead of being skipped.
 fn read_tags(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<CoverageTag> {
   let mut tags = Vec::new();
+  let mut tokens: Option<Option<test_site::SourceTokens>> = None;
   for (index, line) in text.lines().enumerate() {
     let location = Location { path: path.to_owned(), line: index + 1 };
     for (start, _) in line.match_indices(REQUIREMENT_MARKER) {
       match parse_tag(line, start) {
-        | Some((artifact_type, target)) => tags.push(CoverageTag { artifact_type, target, location: location.clone() }),
+        | Some((artifact_type, target)) => {
+          let rust = has_extension(path, &["rs"]);
+          if rust && tokens.is_none() {
+            tokens = Some(test_site::SourceTokens::lex(text));
+          }
+          let lexed = tokens.as_ref().and_then(Option::as_ref);
+          let in_comment = !rust || test_site::is_line_comment(text, index + 1);
+          let on_running_test =
+            artifact_type == "utest" && lexed.is_some_and(|tokens| tokens.has_running_test_after(index + 1));
+          tags.push(CoverageTag { artifact_type, target, location: location.clone(), on_running_test, in_comment });
+        },
         | None => defects.push(Defect::MalformedTag { location: location.clone(), line: line.trim().to_owned() }),
       }
     }
@@ -356,7 +576,12 @@ fn parse_tag(line: &str, marker: usize) -> Option<(String, RequirementId)> {
 }
 
 /// Matches the tags to the requirements, and returns the number of tags that cover a requirement, by artifact type.
-fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec<Defect>) -> BTreeMap<String, usize> {
+fn check(
+  requirements: &[Requirement],
+  tags: Vec<CoverageTag>,
+  sources: &BTreeMap<PathBuf, String>,
+  defects: &mut Vec<Defect>,
+) -> BTreeMap<String, usize> {
   if requirements.is_empty() {
     defects.push(Defect::NoRequirements);
   }
@@ -388,6 +613,21 @@ fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec
         defects.push(Defect::Misplaced { tag, placement });
         continue;
       },
+      | Some(_) if !tag.in_comment => {
+        defects.push(Defect::NotInComment { tag });
+        continue;
+      },
+      | Some(placement) if placement.artifact_type == "utest" && !tag.on_running_test => {
+        defects.push(Defect::NotOnRunningTest { tag });
+        continue;
+      },
+      | Some(placement)
+        if placement.artifact_type == "utest"
+          && !test_site::is_compiled_by_test_target(&tag.location.path, sources) =>
+      {
+        defects.push(Defect::NotCompiledByTestTarget { tag });
+        continue;
+      },
       | Some(_) => {},
     }
     match by_name.get(tag.target.name.as_str()) {
@@ -396,13 +636,14 @@ fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec
         defects.push(Defect::Orphaned { tag, known_revision: Some(requirement.id.revision) })
       },
       | Some(requirement) if !requirement.needs.contains(&tag.artifact_type) => defects.push(Defect::Unwanted { tag }),
+      | Some(requirement) if requirement.status == Status::Draft => defects.push(Defect::DraftTarget { tag }),
       | Some(requirement) => {
         *tag_counts.entry(tag.artifact_type.clone()).or_default() += 1;
         covered.insert((&requirement.id, tag.artifact_type));
       },
     }
   }
-  for requirement in requirements {
+  for requirement in requirements.iter().filter(|requirement| requirement.status == Status::Approved) {
     for artifact_type in &requirement.needs {
       if !covered.contains(&(&requirement.id, artifact_type.clone())) {
         defects.push(Defect::Uncovered {
@@ -416,12 +657,19 @@ fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec
   tag_counts
 }
 
-/// Prints the defects, then the number of requirements, how many are covered, and the breakdown by artifact type.
-/// The tag counts leave out the tags that are defects.
-fn print_summary(requirements: &[Requirement], tag_counts: &BTreeMap<String, usize>, defects: &[Defect]) {
+/// Prints the defects, then the number of requirements that are not drafts, how many are covered, the breakdown by
+/// artifact type, and the number of drafts. The tag counts leave out the tags that are defects.
+fn print_summary(
+  requirements: &[Requirement],
+  section_lists: &BTreeMap<PathBuf, SectionList>,
+  tag_counts: &BTreeMap<String, usize>,
+  defects: &[Defect],
+) {
   for defect in defects {
     println!("NG {defect}");
   }
+  let (drafts, requirements): (Vec<&Requirement>, Vec<&Requirement>) =
+    requirements.iter().partition(|requirement| requirement.status == Status::Draft);
   let uncovered: BTreeSet<&RequirementId> = defects
     .iter()
     .filter_map(|defect| match defect {
@@ -431,7 +679,7 @@ fn print_summary(requirements: &[Requirement], tag_counts: &BTreeMap<String, usi
     .collect();
   let mut needed: BTreeMap<&str, usize> = BTreeMap::new();
   let mut missing: BTreeMap<&str, usize> = BTreeMap::new();
-  for requirement in requirements {
+  for requirement in &requirements {
     for artifact_type in &requirement.needs {
       *needed.entry(artifact_type).or_default() += 1;
     }
@@ -445,7 +693,7 @@ fn print_summary(requirements: &[Requirement], tag_counts: &BTreeMap<String, usi
     .iter()
     .filter(|requirement| !requirement.needs.is_empty() && !uncovered.contains(&requirement.id))
     .count();
-  println!("要求 {} 件、すべての種類で覆われた要求 {covered_count} 件", requirements.len());
+  println!("draft でない要求 {} 件、すべての種類で覆われた要求 {covered_count} 件", requirements.len());
   for (artifact_type, count) in &needed {
     let missing_count = missing.get(artifact_type).copied().unwrap_or_default();
     let tag_count = tag_counts.get(*artifact_type).copied().unwrap_or_default();
@@ -454,6 +702,15 @@ fn print_summary(requirements: &[Requirement], tag_counts: &BTreeMap<String, usi
       count - missing_count
     );
   }
+  println!("draft の要求 {} 件（覆われているかを検査しない）", drafts.len());
+  let sections = |handling: Handling| section_lists.values().map(|list| list.count(&handling)).sum::<usize>();
+  let total: usize = section_lists.values().map(|list| list.rows.len()).sum();
+  println!(
+    "仕様の節 {total} 個のうち、要求で扱う節 {} 個、対象外 {} 個、未着手 {} 個",
+    sections(Handling::Required),
+    sections(Handling::Excluded),
+    sections(Handling::Pending)
+  );
   if defects.is_empty() {
     println!("OK");
   } else {
