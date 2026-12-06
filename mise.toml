@@ -6,7 +6,7 @@ _.path = ["/Users/j5ik2o/local/takt-custom/bin"]
 node = "24.22.3"
 "npm:@informalsystems/quint" = "0.32.0"
 # syn-check は fraktor-rs の版を固定して参照し、ビルドする。写さない理由と使う規則は docs/syn-check.md にある。
-"cargo:https://github.com/ideo-plus/fraktor-rs" = { version = "rev:b6b45324a5957abef5ff04279644f3c6cb8e4a24", crate = "syn-check", locked = true }
+"cargo:https://github.com/ideo-plus/fraktor-rs" = { version = "rev:c762e0e6f37d7f2a7d624d51e90bd1ae6374ec12", crate = "syn-check", locked = true }
 
 [tasks.install-hooks]
 description = "main への直接 push を止める pre-push フックを、すべての git worktree に効くように入れる"
@@ -21,11 +21,11 @@ description = "CI で .qnt の変異検査を走らせるかの判定が、変�
 run = "scripts/test-mutate-model-changes.sh"
 
 [tasks.syn-check]
-description = "syn-check で crates のモジュールの配線（再エクスポートの規則など）を検査する。規則の一覧は scripts/syn-check.sh にある"
+description = "syn-check の全 11 規則（再エクスポートの規則、英語の rustdoc、1ファイル1型など）で crates を検査する。規則の一覧は scripts/syn-check.sh にある"
 run = "scripts/syn-check.sh"
 
 [tasks.test-syn-check]
-description = "規則に反する再エクスポート（親子関係のない pub use、prelude）を crates の写しに足し、syn-check が落ちることを確かめる"
+description = "規則に反するコード（親子関係のない pub use、prelude、日本語の rustdoc など）を crates の写しに足し、syn-check が規則ごとに落ちることを確かめる"
 run = "scripts/test-syn-check.sh"
 
 [tasks.test-takt-gate-base]

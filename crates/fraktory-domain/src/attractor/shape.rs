@@ -1,37 +1,28 @@
 use core::fmt;
 
-use super::BuiltInHandlerType;
+use super::{BuiltInHandlerType, ParseShapeError};
 
-/// Node の形（仕様 §2.8）。
+/// The shape of a node (specification section 2.8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-  /// `Mdiamond`。開始の Node。
+  /// `Mdiamond`. The start node.
   Mdiamond,
-  /// `Msquare`。終了の Node。
+  /// `Msquare`. The exit node.
   Msquare,
-  /// `box`。
+  /// `box`.
   Box,
-  /// `hexagon`。
+  /// `hexagon`.
   Hexagon,
-  /// `diamond`。
+  /// `diamond`.
   Diamond,
-  /// `component`。
+  /// `component`.
   Component,
-  /// `tripleoctagon`。
+  /// `tripleoctagon`.
   Tripleoctagon,
-  /// `parallelogram`。
+  /// `parallelogram`.
   Parallelogram,
-  /// `house`。
+  /// `house`.
   House,
-}
-
-/// `Shape::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseShapeError {
-  /// 入力が空文字だった。未設定は `Option<Shape>` で表し、空文字を `None` にするのは外の層の仕事。
-  Empty,
-  /// 入力が Shape の名前の表にない。
-  UnlistedName,
 }
 
 impl Shape {
@@ -47,11 +38,13 @@ impl Shape {
     Self::House,
   ];
 
-  /// 仕様の綴りから Shape を得る。比較は完全一致で、大文字小文字の揺れや前後の空白を受け付けない。
+  /// Gets the shape from its spelling in the specification. The match is exact: it rejects a different letter case and
+  /// leading or trailing spaces.
   ///
   /// # Errors
   ///
-  /// 空文字なら [`ParseShapeError::Empty`]、名前の表にない文字列なら [`ParseShapeError::UnlistedName`] を返す。
+  /// Returns [`ParseShapeError::Empty`] for an empty string, and [`ParseShapeError::UnlistedName`] for a string that is
+  /// not in the name table.
   pub fn parse(text: &str) -> Result<Self, ParseShapeError> {
     if text.is_empty() {
       return Err(ParseShapeError::Empty);
@@ -59,7 +52,7 @@ impl Shape {
     Self::ALL.into_iter().find(|shape| shape.name() == text).ok_or(ParseShapeError::UnlistedName)
   }
 
-  /// この形の Node を処理する組み込みの handler（仕様 §2.8 の対応）。
+  /// The built-in handler that processes a node of this shape (the mapping in specification section 2.8).
   #[must_use]
   pub const fn handler_type(self) -> BuiltInHandlerType {
     match self {

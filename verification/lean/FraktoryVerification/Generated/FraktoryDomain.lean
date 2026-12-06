@@ -40,13 +40,13 @@ axiom alloc.string.String.Insts.CoreConvertFromShared0Str.from
   : Str → Result String
 
 /-- [fraktory_domain::attractor::edge_weight::EdgeWeight]
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 7:0-7:27
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 10:0-10:27
     Visibility: public -/
 @[reducible]
 def attractor.edge_weight.EdgeWeight := Std.I64
 
 /-- [fraktory_domain::attractor::edge_weight::{impl core::cmp::PartialEq<fraktory_domain::attractor::edge_weight::EdgeWeight> for fraktory_domain::attractor::edge_weight::EdgeWeight}::eq]:
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 6:29-6:38
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 9:29-9:38
     Visibility: public -/
 def attractor.edge_weight.EdgeWeight.Insts.CoreCmpPartialEqEdgeWeight.eq
   (self : attractor.edge_weight.EdgeWeight)
@@ -56,7 +56,7 @@ def attractor.edge_weight.EdgeWeight.Insts.CoreCmpPartialEqEdgeWeight.eq
   ok (self = other)
 
 /-- Trait implementation: [fraktory_domain::attractor::edge_weight::{impl core::cmp::PartialEq<fraktory_domain::attractor::edge_weight::EdgeWeight> for fraktory_domain::attractor::edge_weight::EdgeWeight}]
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 6:29-6:38 -/
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 9:29-9:38 -/
 @[reducible]
 def attractor.edge_weight.EdgeWeight.Insts.CoreCmpPartialEqEdgeWeight :
   core.cmp.PartialEq attractor.edge_weight.EdgeWeight
@@ -65,14 +65,14 @@ def attractor.edge_weight.EdgeWeight.Insts.CoreCmpPartialEqEdgeWeight :
 }
 
 /-- [fraktory_domain::attractor::edge_weight::{impl core::cmp::Eq for fraktory_domain::attractor::edge_weight::EdgeWeight}::assert_fields_are_eq]:
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 6:40-6:42
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 9:40-9:42
     Visibility: public -/
 def attractor.edge_weight.EdgeWeight.Insts.CoreCmpEq.assert_fields_are_eq
   (self : attractor.edge_weight.EdgeWeight) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [fraktory_domain::attractor::edge_weight::{impl core::cmp::Eq for fraktory_domain::attractor::edge_weight::EdgeWeight}]
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 6:40-6:42 -/
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 9:40-9:42 -/
 @[reducible]
 def attractor.edge_weight.EdgeWeight.Insts.CoreCmpEq : core.cmp.Eq
   attractor.edge_weight.EdgeWeight := {
@@ -83,7 +83,7 @@ def attractor.edge_weight.EdgeWeight.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [fraktory_domain::attractor::edge_weight::{impl core::cmp::Ord for fraktory_domain::attractor::edge_weight::EdgeWeight}::cmp]:
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 6:56-6:59
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 9:56-9:59
     Visibility: public -/
 def attractor.edge_weight.EdgeWeight.Insts.CoreCmpOrd.cmp
   (self : attractor.edge_weight.EdgeWeight)
@@ -93,7 +93,7 @@ def attractor.edge_weight.EdgeWeight.Insts.CoreCmpOrd.cmp
   ok (core.cmp.impls.OrdI64.cmp self other)
 
 /-- [fraktory_domain::attractor::edge_weight::{impl core::cmp::PartialOrd<fraktory_domain::attractor::edge_weight::EdgeWeight> for fraktory_domain::attractor::edge_weight::EdgeWeight}::partial_cmp]:
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 6:44-6:54
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 9:44-9:54
     Visibility: public -/
 def
   attractor.edge_weight.EdgeWeight.Insts.CoreCmpPartialOrdEdgeWeight.partial_cmp
@@ -105,7 +105,7 @@ def
   ok (some o)
 
 /-- Trait implementation: [fraktory_domain::attractor::edge_weight::{impl core::cmp::PartialOrd<fraktory_domain::attractor::edge_weight::EdgeWeight> for fraktory_domain::attractor::edge_weight::EdgeWeight}]
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 6:44-6:54 -/
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 9:44-9:54 -/
 @[reducible]
 def attractor.edge_weight.EdgeWeight.Insts.CoreCmpPartialOrdEdgeWeight :
   core.cmp.PartialOrd attractor.edge_weight.EdgeWeight
@@ -117,7 +117,7 @@ def attractor.edge_weight.EdgeWeight.Insts.CoreCmpPartialOrdEdgeWeight :
 }
 
 /-- Trait implementation: [fraktory_domain::attractor::edge_weight::{impl core::cmp::Ord for fraktory_domain::attractor::edge_weight::EdgeWeight}]
-    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 6:56-6:59 -/
+    Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 9:56-9:59 -/
 @[reducible]
 def attractor.edge_weight.EdgeWeight.Insts.CoreCmpOrd : core.cmp.Ord
   attractor.edge_weight.EdgeWeight := {
@@ -128,13 +128,13 @@ def attractor.edge_weight.EdgeWeight.Insts.CoreCmpOrd : core.cmp.Ord
 }
 
 /-- [fraktory_domain::attractor::max_retries::MaxRetries]
-    Source: 'crates/fraktory-domain/src/attractor/max_retries.rs', lines 7:0-7:27
+    Source: 'crates/fraktory-domain/src/attractor/max_retries.rs', lines 10:0-10:27
     Visibility: public -/
 @[reducible]
 def attractor.max_retries.MaxRetries := Std.U32
 
 /-- [fraktory_domain::attractor::max_retries::{fraktory_domain::attractor::max_retries::MaxRetries}::total_attempts]:
-    Source: 'crates/fraktory-domain/src/attractor/max_retries.rs', lines 49:2-51:3
+    Source: 'crates/fraktory-domain/src/attractor/max_retries.rs', lines 43:2-45:3
     Visibility: public -/
 def attractor.max_retries.MaxRetries.total_attempts
   (self : attractor.max_retries.MaxRetries) : Result Std.U64 := do
@@ -142,22 +142,24 @@ def attractor.max_retries.MaxRetries.total_attempts
   i + 1#u64
 
 /-- [fraktory_domain::attractor::node_id::NodeId]
-    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 11:0-11:26
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 14:0-14:26
     Visibility: public -/
 @[reducible]
 def attractor.node_id.NodeId := String
 
-/-- [fraktory_domain::attractor::node_id::ParseNodeIdError]
-    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 15:0-25:1
+/-- [fraktory_domain::attractor::parse_node_id_error::ParseNodeIdError]
+    Source: 'crates/fraktory-domain/src/attractor/parse_node_id_error.rs', lines 3:0-14:1
     Visibility: public -/
 @[discriminant isize]
-inductive attractor.node_id.ParseNodeIdError where
-| Empty : attractor.node_id.ParseNodeIdError
-| InvalidStart : attractor.node_id.ParseNodeIdError
-| InvalidCharacter : Std.Usize → attractor.node_id.ParseNodeIdError
+inductive attractor.parse_node_id_error.ParseNodeIdError where
+| Empty : attractor.parse_node_id_error.ParseNodeIdError
+| InvalidStart : attractor.parse_node_id_error.ParseNodeIdError
+| InvalidCharacter :
+  Std.Usize →
+  attractor.parse_node_id_error.ParseNodeIdError
 
 /-- [fraktory_domain::attractor::node_id::is_identifier_continue]:
-    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 54:0-56:1 -/
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 44:0-46:1 -/
 def attractor.node_id.is_identifier_continue
   (byte : Std.U8) : Result Bool := do
   if 65#u8 <= byte
@@ -220,7 +222,7 @@ def attractor.node_id.is_identifier_continue
            | _ => ok false
 
 /-- [fraktory_domain::attractor::node_id::is_identifier_start]:
-    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 49:0-51:1 -/
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 39:0-41:1 -/
 def attractor.node_id.is_identifier_start (byte : Std.U8) : Result Bool := do
   if 65#u8 <= byte
   then
@@ -250,12 +252,12 @@ def attractor.node_id.is_identifier_start (byte : Std.U8) : Result Bool := do
          | _ => ok false
 
 /-- [fraktory_domain::attractor::node_id::check_identifier]: loop body 0:
-    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 69:2-76:1 -/
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 61:2-68:1 -/
 @[rust_loop_body]
 def attractor.node_id.check_identifier_loop.body
   (bytes : Slice Std.U8) (index : Std.Usize) :
   Result (ControlFlow Std.Usize (core.result.Result Unit
-    attractor.node_id.ParseNodeIdError))
+    attractor.parse_node_id_error.ParseNodeIdError))
   := do
   let i := Slice.len bytes
   if index < i
@@ -267,29 +269,34 @@ def attractor.node_id.check_identifier_loop.body
          ok (cont index1)
     else
       ok (done (core.result.Result.Err
-        (attractor.node_id.ParseNodeIdError.InvalidCharacter index)))
+        (attractor.parse_node_id_error.ParseNodeIdError.InvalidCharacter
+        index)))
   else ok (done (core.result.Result.Ok ()))
 
 /-- [fraktory_domain::attractor::node_id::check_identifier]: loop 0:
-    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 69:2-76:1 -/
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 61:2-68:1 -/
 @[rust_loop]
 def attractor.node_id.check_identifier_loop
   (bytes : Slice Std.U8) (index : Std.Usize) :
-  Result (core.result.Result Unit attractor.node_id.ParseNodeIdError)
+  Result (core.result.Result Unit
+    attractor.parse_node_id_error.ParseNodeIdError)
   := do
   loop
     (fun index1 => attractor.node_id.check_identifier_loop.body bytes index1)
     index
 
 /-- [fraktory_domain::attractor::node_id::check_identifier]:
-    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 61:0-76:1 -/
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 53:0-68:1 -/
 def attractor.node_id.check_identifier
   (bytes : Slice Std.U8) :
-  Result (core.result.Result Unit attractor.node_id.ParseNodeIdError)
+  Result (core.result.Result Unit
+    attractor.parse_node_id_error.ParseNodeIdError)
   := do
   let b ← core.slice.Slice.is_empty bytes
   if b
-  then ok (core.result.Result.Err attractor.node_id.ParseNodeIdError.Empty)
+  then
+    ok (core.result.Result.Err
+      attractor.parse_node_id_error.ParseNodeIdError.Empty)
   else
     let i ← Slice.index_usize bytes 0#usize
     let b1 ← attractor.node_id.is_identifier_start i
@@ -297,15 +304,15 @@ def attractor.node_id.check_identifier
     then attractor.node_id.check_identifier_loop bytes 1#usize
     else
       ok (core.result.Result.Err
-        attractor.node_id.ParseNodeIdError.InvalidStart)
+        attractor.parse_node_id_error.ParseNodeIdError.InvalidStart)
 
 /-- [fraktory_domain::attractor::node_id::{fraktory_domain::attractor::node_id::NodeId}::parse]:
-    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 34:2-39:3
+    Source: 'crates/fraktory-domain/src/attractor/node_id.rs', lines 24:2-29:3
     Visibility: public -/
 def attractor.node_id.NodeId.parse
   (text : Str) :
   Result (core.result.Result attractor.node_id.NodeId
-    attractor.node_id.ParseNodeIdError)
+    attractor.parse_node_id_error.ParseNodeIdError)
   := do
   let s ← core.str.Str.as_bytes text
   let r ← attractor.node_id.check_identifier s
@@ -315,20 +322,20 @@ def attractor.node_id.NodeId.parse
     ok (core.result.Result.Ok s1)
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
-/-- [fraktory_domain::attractor::timeout::ParseTimeoutError]
-    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 11:0-24:1
+/-- [fraktory_domain::attractor::parse_timeout_error::ParseTimeoutError]
+    Source: 'crates/fraktory-domain/src/attractor/parse_timeout_error.rs', lines 3:0-17:1
     Visibility: public -/
 @[discriminant isize]
-inductive attractor.timeout.ParseTimeoutError where
-| Empty : attractor.timeout.ParseTimeoutError
-| NotDecimal : attractor.timeout.ParseTimeoutError
-| MissingUnit : attractor.timeout.ParseTimeoutError
-| UnknownUnit : attractor.timeout.ParseTimeoutError
-| ZeroAmount : attractor.timeout.ParseTimeoutError
-| Overflow : attractor.timeout.ParseTimeoutError
+inductive attractor.parse_timeout_error.ParseTimeoutError where
+| Empty : attractor.parse_timeout_error.ParseTimeoutError
+| NotDecimal : attractor.parse_timeout_error.ParseTimeoutError
+| MissingUnit : attractor.parse_timeout_error.ParseTimeoutError
+| UnknownUnit : attractor.parse_timeout_error.ParseTimeoutError
+| ZeroAmount : attractor.parse_timeout_error.ParseTimeoutError
+| Overflow : attractor.parse_timeout_error.ParseTimeoutError
 
 /-- [fraktory_domain::attractor::timeout::TimeUnit]
-    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 81:0-87:1 -/
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 69:0-75:1 -/
 @[discriminant isize]
 inductive attractor.timeout.TimeUnit where
 | Millisecond : attractor.timeout.TimeUnit
@@ -338,7 +345,7 @@ inductive attractor.timeout.TimeUnit where
 | Day : attractor.timeout.TimeUnit
 
 /-- [fraktory_domain::attractor::timeout::{fraktory_domain::attractor::timeout::TimeUnit}::millis]:
-    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 104:2-112:3 -/
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 92:2-100:3 -/
 def attractor.timeout.TimeUnit.millis
   (self : attractor.timeout.TimeUnit) : Result Std.U64 := do
   match self with
@@ -349,16 +356,18 @@ def attractor.timeout.TimeUnit.millis
   | attractor.timeout.TimeUnit.Day => ok 86400000#u64
 
 /-- [fraktory_domain::attractor::timeout::{fraktory_domain::attractor::timeout::TimeUnit}::millis_of]:
-    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 117:2-122:3 -/
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 105:2-110:3 -/
 def attractor.timeout.TimeUnit.millis_of
   (self : attractor.timeout.TimeUnit) (amount : Std.U64) :
-  Result (core.result.Result Std.U64 attractor.timeout.ParseTimeoutError)
+  Result (core.result.Result Std.U64
+    attractor.parse_timeout_error.ParseTimeoutError)
   := do
   let i ← attractor.timeout.TimeUnit.millis self
   let o ← lift (U64.checked_mul amount i)
   match o with
   | none =>
-    ok (core.result.Result.Err attractor.timeout.ParseTimeoutError.Overflow)
+    ok (core.result.Result.Err
+      attractor.parse_timeout_error.ParseTimeoutError.Overflow)
   | some millis => ok (core.result.Result.Ok millis)
 
 end fraktory_domain

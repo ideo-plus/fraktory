@@ -1,6 +1,6 @@
-# syn-check によるモジュールの配線の検査
+# syn-check による Rust のコードの検査
 
-`crates` の Rust のファイルを syn-check で検査し、再エクスポートの規則（module-wiring）などを CI で守らせます。syn-check は対象のコードをコンパイルせず、構文だけを見ます。
+`crates` の Rust のファイルを syn-check の全 11 規則で検査し、再エクスポートの規則（module-wiring）、英語の rustdoc、1ファイル1型などを CI で守らせます。syn-check は対象のコードをコンパイルせず、構文だけを見ます。
 
 ## 再エクスポートの規則
 
@@ -9,8 +9,10 @@
 ```rust
 // src/attractor.rs（子を持つモジュール）
 mod node_id;
+mod parse_node_id_error;
 
-pub use node_id::{NodeId, ParseNodeIdError};
+pub use node_id::NodeId;
+pub use parse_node_id_error::ParseNodeIdError;
 ```
 
 次の再エクスポートは、すべて違反になります。
@@ -27,7 +29,7 @@ pub use node_id::{NodeId, ParseNodeIdError};
 | 項目 | 値 |
 |------|----|
 | リポジトリ | [ideo-plus/fraktor-rs](https://github.com/ideo-plus/fraktor-rs) の `tools/syn-check`（crate 名 `syn-check`） |
-| 版 | `b6b45324a5957abef5ff04279644f3c6cb8e4a24`（main に入った PR #1210 の版） |
+| 版 | `c762e0e6f37d7f2a7d624d51e90bd1ae6374ec12`（main に入った PR #1349 の版。lock-callback が入った版） |
 | 固定している場所 | `mise.toml` の `[tools]` の `"cargo:https://github.com/ideo-plus/fraktor-rs"` |
 
 この版の module-wiring には、許す一覧（取り込み元の旧 `port_reexport.rs`）も、prelude の例外の分岐もありません。fraktory でも、規則を弱める設定や除外するパスを足しません。
@@ -43,30 +45,42 @@ pub use node_id::{NodeId, ParseNodeIdError};
 
 CI の時間に大きな差はないので、保守の手間が小さい方を選びました。版を上げるときは、`mise.toml` の rev を完全な SHA で書き換え、`mise run syn-check` と `mise run test-syn-check` が通ることを確かめます。
 
-## 使う規則と使わない規則
+## 使う規則
 
-規則の一覧は `scripts/syn-check.sh` にだけ置きます。
+syn-check の全 11 規則を使います。使わない規則はありません。規則の一覧は `scripts/syn-check.sh` にだけ置きます。
 
-| 規則 | 使うか | 理由 |
-|------|--------|------|
-| `module-wiring` | 使う | 再エクスポートの規則そのもの。`#[path]`（`#[cfg(test)] #[path = "<stem>_test.rs"] mod tests;` の形だけは許す）、`include!`、末端モジュールの `pub mod` も禁じる |
-| `mod-file` | 使う | fraktory は `mod.rs` を使わない（`src/attractor.rs` と `src/attractor/node_id.rs` の形）。規約と一致する |
-| `use-placement` | 使う | `use` と `mod` をファイルの冒頭に置く前提と食い違う規約がない |
-| `ambiguous-suffix` | 使う | 名前の規則で、配置に関係しない。食い違う規約がない |
-| `rustdoc` | 使わない | doc コメントの日本語を禁じる規則だが、fraktory は rustdoc を日本語で書いている |
-| `type-per-file` | 使わない | fraktory の値オブジェクトは、型と `ParseXxxError` を同じファイルに置く形にしている |
-| `tests-location` | 使わない | 本番のファイルの中のテストを禁じる規則だが、fraktory のテスト方針は、例のテストを型のファイルの `#[cfg(test)]` に置くことを認めている |
-| `module-examples` | 使わない | 取り込み元の `examples/` と `showcases/` の配置を前提にした規則で、fraktory にはその配置がない |
-| `port-adaptor-boundary` | 使わない | 取り込み元の `src/kernel/**` と `src/adaptor/**` の配置を前提にした規則で、fraktory にはその配置がない |
-| `cfg-std-forbid` | 使わない | 同じく `src/kernel/**` の配置が前提。`fraktory-domain` の `no_std` は `#![no_std]` でコンパイルの段階で守っている |
+| 規則 | 禁じること | 今の fraktory での当たり方 |
+|------|------------|----------------------------|
+| `module-wiring` | 直属の親が末端の子を配線する形のほかの再エクスポート、`#[path]`（`#[cfg(test)] #[path = "<stem>_test.rs"] mod tests;` の形だけは許す）、`include!`、末端モジュールの `pub mod` | `tests/` を含むすべてのファイルに当たる |
+| `mod-file` | `mod.rs` | すべてのファイルに当たる。fraktory は `src/attractor.rs` と `src/attractor/node_id.rs` の形 |
+| `use-placement` | ファイルかモジュールの冒頭の外にある `use` と `mod`、関数とブロックの中の `use` | テスト、ベンチ、例を除くすべてのファイルに当たる |
+| `ambiguous-suffix` | `Manager`、`Service`、`Util` のような、意味のあいまいな接尾辞の名前 | テストを除くすべてのファイルに当たる |
+| `rustdoc` | `///` と `//!` の日本語と、コードフェンスの `ignore` | `tests/` を含むすべてのファイルに当たる。日本語の説明は `//` のコメントか別の資料に置く |
+| `type-per-file` | 1つのファイルに2つ以上の公開の構造体、列挙型、トレイト | テストのファイルを除くすべてのファイルに当たる。値オブジェクトとそのエラー（`ParseXxxError`）を別のファイルに置く。非公開の補助型（`TimeUnit`）は数えない |
+| `tests-location` | 本番のファイルの中のテスト（`mod tests { … }`、`#[test]`、`cfg(test)` で有無が変わるコード） | 本番のファイルに当たる。今のテストはすべて `tests/` にあり、本番のファイルにはない。例のテストを型の近くに置くときは、兄弟のファイル `<module>_test.rs` に置き、親に `#[cfg(test)] #[path = "<module>_test.rs"] mod tests;` だけを書く |
+| `module-examples` | `crates/<crate>/examples/` の下の実行できる例 | `examples/` を作ったときに当たる。今はない |
+| `port-adaptor-boundary` | `src/adaptor.rs` と `src/adaptor/` の公開の構造体が、kernel の具体の API（`crate::kernel::…` か `fraktor_*::kernel::…` の名前が `Api` で終わる型）を持つこと | `src/adaptor` を作ったときに当たる。今はない |
+| `cfg-std-forbid` | `src/kernel.rs` と `src/kernel/` の `#[cfg(feature = "std")]` と `use std::…` | `src/kernel` を作ったときに当たる。今はない。`fraktory-domain` の `no_std` は、`#![no_std]` でもコンパイルの段階で守っている |
+| `lock-callback` | ロックのガードを持ったまま、ジェネリックの `T` のメソッド、クロージャー、関数の値、`Waker::wake` を呼ぶこと | テスト、ベンチ、例を除くすべてのファイルに当たる。今のコードにはロックがない。syn-check の既定では無効の規則なので、`--rules` で名指しして動かす |
+
+`module-examples`、`port-adaptor-boundary`、`cfg-std-forbid`、`lock-callback` は、今の `crates` では違反の対象になるコードがないので、何も検出しません。fraktor-rs のアクター基盤の上に `kernel` と `adaptor` を作ったときや、ロックを使うコードを書いたときから効きます。今の配置でも規則が動くことは、`mise run test-syn-check` の負の対照で確かめています。
 
 `--rules` の指定に関係なく、syn-check は抑制のコメント（`syn-check:`）を必ず違反にします（`suppression`）。fraktory では抑制のコメントを使いません。
 
 ## 今の main を規則に合わせた変更
 
+### module-wiring を入れたとき（PR #36）
+
 取り込む前の main には、module-wiring の違反が7件ありました。名前の補助（1か所だけ壊した名前の生成器）を、7つのテストのファイルが `#[path = "support/name_mutation.rs"] mod name_mutation;` で読み込んでいたためです。
 
 7つのテストと補助を、1つのテストの crate `crates/fraktory-domain/tests/names/` にまとめ、`tests/names/main.rs` の `mod` 宣言だけで配線しました。テストの中身は変えていません。
+
+### 全 11 規則に広げたとき
+
+全 11 規則で流すと、違反が 175 件ありました。rustdoc が 164 件、type-per-file が 11 件で、ほかの規則の違反はありませんでした。rustdoc は doc コメントのまとまりごとに最初の日本語の行だけを数えるので、英語にした行はこれより多くあります。
+
+- type-per-file：11 個の値オブジェクトのファイルから、エラーの enum（`ParseNodeIdError` など）を兄弟のファイル（`src/attractor/parse_node_id_error.rs` など）に分けました。`src/attractor.rs` が配線するので、公開のパス（`fraktory_domain::attractor::ParseNodeIdError`）は変わりません。Lean の生成ファイルでは型の名前空間が `attractor.parse_node_id_error` と `attractor.parse_timeout_error` に変わるので、証明の `open` に足しました。
+- rustdoc：`src` と `tests` の `///` と `//!` を英語にしました。中身は変えていません。`//` のコメントは日本語のままです。
 
 ## ローカルでの流し方
 
@@ -86,6 +100,13 @@ mise run test-syn-check
   - `src/attractor/timeout.rs` に足した `pub use super::node_id::NodeId;` は落ちる
   - `src/lib.rs` の `pub mod prelude;` と `src/prelude.rs` の `pub use crate::attractor::NodeId;` は、どちらも落ちる
   - `target` という名前のディレクトリの中のモジュール（`src/target/value.rs`）に足した `pub use alloc::string::String;` は落ちる
+  - `src/attractor/decimal.rs` に足した日本語の `///` は落ちる（rustdoc）
+  - `src/attractor/shape.rs` に足した2つ目の公開の型は落ちる（type-per-file）
+  - `src/attractor/node_id.rs` に足した `#[cfg(test)] mod tests {}` は落ちる（tests-location）
+  - `crates/fraktory-domain/examples/demo.rs` は落ちる（module-examples）
+  - `src/kernel.rs` の `use std::vec::Vec;` は落ちる（cfg-std-forbid）
+  - `src/adaptor/store.rs` の公開の構造体が持つ `crate::kernel::RegistryApi` は落ちる（port-adaptor-boundary）
+  - `src/attractor/timeout.rs` に足した、ロックのガードを持ったままクロージャーを呼ぶコードは落ちる（lock-callback）
   - `scripts/syn-check.sh crates missing-directory` のように、ないパスを渡すと落ちる
 
 ## CI

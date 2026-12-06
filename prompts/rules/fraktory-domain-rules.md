@@ -4,7 +4,7 @@
 
 - `fraktory-domain` は `#![no_std]` と `extern crate alloc` で組む。`std` と I/O を使わない。
 - 外部の crate に依存しない。serde を付けない（直列化は外側の層で DTO と相互変換する）。fraktor-rs にも依存しない。
-- モジュールは `src/<name>.rs` と `src/<name>/` で置き、`mod.rs` を使わない。値オブジェクトは1型1ファイルにし、親モジュールで再エクスポートする。
+- モジュールは `src/<name>.rs` と `src/<name>/` で置き、`mod.rs` を使わない。公開する型（値オブジェクトとそのエラーの enum）は1型1ファイルにし、親モジュールで再エクスポートする。rustdoc（`///` と `//!`）は英語で書く。
 - 値オブジェクトのフィールドは非公開にする。`Default` と `FromStr` を実装しない。書き戻しは `Display` で行う。
 - `parse(&str)` は常に `Result<Self, XxxError>` を返す。`new(...)` は失敗しうるときだけ `Result` を返し、失敗しないなら `Self` を返す。エラーは型ごとの enum にし、`Other(String)` のような何でも入るバリアントを作らない。
 - 空の値を許さない。「未設定」は `Option<Vo>` で表し、空文字を `None` にするのはドメインの外の仕事にする。

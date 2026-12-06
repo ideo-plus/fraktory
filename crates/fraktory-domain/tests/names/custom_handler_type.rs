@@ -1,4 +1,4 @@
-//! `CustomHandlerType` の受理と拒否、`parse` と `Display` の性質。
+//! Acceptance and rejection, and the properties of `parse` and `Display` for `CustomHandlerType`.
 
 use crate::name_mutation::mutated_name;
 use fraktory_domain::attractor::{BuiltInHandlerType, CustomHandlerType, ParseCustomHandlerTypeError};
@@ -42,7 +42,7 @@ fn any_built_in_handler_type() -> impl Strategy<Value = BuiltInHandlerType> {
   ]
 }
 
-/// 空でなく、組み込みの名前と一致しない文字列。組み込みの名前の近くの入力を混ぜる。
+/// A non-empty string that equals no built-in name. Inputs close to the built-in names are mixed in.
 fn custom_name() -> impl Strategy<Value = String> {
   prop_oneof![any::<String>(), mutated_name(&BUILT_IN_NAMES)].prop_filter("空文字か組み込みの名前", |text| {
     !text.is_empty() && !BUILT_IN_NAMES.contains(&text.as_str())

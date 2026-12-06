@@ -1,28 +1,19 @@
 use alloc::string::String;
 use core::fmt;
 
-use super::{BuiltInHandlerType, ParseBuiltInHandlerTypeError};
+use super::{BuiltInHandlerType, ParseBuiltInHandlerTypeError, ParseCustomHandlerTypeError};
 
-/// 組み込みの名前と重ならない、空でない独自の handler の名前。
+/// A non-empty custom handler name that does not equal any built-in name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustomHandlerType(String);
 
-/// `CustomHandlerType::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseCustomHandlerTypeError {
-  /// 入力が空文字だった。
-  Empty,
-  /// 組み込みの handler の名前と同じだった。どの名前と重なったかを持つ。
-  BuiltInName(BuiltInHandlerType),
-}
-
 impl CustomHandlerType {
-  /// 独自の handler の名前を得る。空でないことと組み込みの名前と重ならないこと以外の制限は付けない。
+  /// Gets a custom handler name. The only restrictions are that it is not empty and does not equal a built-in name.
   ///
   /// # Errors
   ///
-  /// 空文字なら [`ParseCustomHandlerTypeError::Empty`]、組み込みの名前と同じなら
-  /// [`ParseCustomHandlerTypeError::BuiltInName`] を返す。
+  /// Returns [`ParseCustomHandlerTypeError::Empty`] for an empty string, and
+  /// [`ParseCustomHandlerTypeError::BuiltInName`] for a string that equals a built-in name.
   pub fn parse(text: &str) -> Result<Self, ParseCustomHandlerTypeError> {
     match BuiltInHandlerType::parse(text) {
       | Ok(built_in) => Err(ParseCustomHandlerTypeError::BuiltInName(built_in)),

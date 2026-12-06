@@ -14,16 +14,29 @@ builtin のアーキテクチャ知識に、fraktory の構成を足す。
 
 値を1つ包み、値の規則を入口で確かめる。存在する値は常に正しい。等価は値で決まる。
 
-```rust
-use core::fmt;
+エラーの enum は、型と別のファイルに置く（syn-check の type-per-file）。
 
+```rust
+// src/attractor/parse_max_retries_error.rs
+/// Why `MaxRetries::parse` failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParseMaxRetriesError {
+  /// The input was empty.
   Empty,
+  /// The input is not made of ASCII digits only.
   NotDecimal,
+  /// The value exceeds the u32 maximum.
   Overflow,
 }
+```
 
+```rust
+// src/attractor/max_retries.rs
+use core::fmt;
+
+use super::ParseMaxRetriesError;
+
+/// The number of retries after the first attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaxRetries(u32);
 

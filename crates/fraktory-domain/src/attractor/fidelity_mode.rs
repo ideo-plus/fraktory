@@ -1,41 +1,34 @@
 use core::fmt;
 
-/// 文脈を次の stage へ渡すときの忠実度。
+use super::ParseFidelityModeError;
+
+/// How faithfully the context is passed to the next stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FidelityMode {
-  /// `full`。
+  /// `full`.
   Full,
-  /// `truncate`。
+  /// `truncate`.
   Truncate,
-  /// `compact`。
+  /// `compact`.
   Compact,
-  /// `summary:low`。
+  /// `summary:low`.
   SummaryLow,
-  /// `summary:medium`。
+  /// `summary:medium`.
   SummaryMedium,
-  /// `summary:high`。
+  /// `summary:high`.
   SummaryHigh,
-}
-
-/// `FidelityMode::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseFidelityModeError {
-  /// 入力が空文字だった。
-  Empty,
-  /// 入力が FidelityMode の名前の表にない。
-  UnlistedName,
 }
 
 impl FidelityMode {
   const ALL: [Self; 6] =
     [Self::Full, Self::Truncate, Self::Compact, Self::SummaryLow, Self::SummaryMedium, Self::SummaryHigh];
 
-  /// 仕様の綴りから忠実度を得る。比較は完全一致。
+  /// Gets the fidelity mode from its spelling in the specification. The match is exact.
   ///
   /// # Errors
   ///
-  /// 空文字なら [`ParseFidelityModeError::Empty`]、名前の表にない文字列なら [`ParseFidelityModeError::UnlistedName`]
-  /// を返す。
+  /// Returns [`ParseFidelityModeError::Empty`] for an empty string, and [`ParseFidelityModeError::UnlistedName`] for a
+  /// string that is not in the name table.
   pub fn parse(text: &str) -> Result<Self, ParseFidelityModeError> {
     if text.is_empty() {
       return Err(ParseFidelityModeError::Empty);

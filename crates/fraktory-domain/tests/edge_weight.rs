@@ -1,16 +1,17 @@
-//! `EdgeWeight` の受理と拒否、比較、`parse` と `Display` の性質。
+//! Acceptance and rejection, ordering, and the properties of `parse` and `Display` for `EdgeWeight`.
 
 use fraktory_domain::attractor::{EdgeWeight, ParseEdgeWeightError};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
-/// 符号（高々1つ）と1つ以上の ASCII の数字の並びか。テストの側の構文の定義。
+/// Whether the text is an optional sign (at most one) and one or more ASCII digits. The test-side definition of the
+/// syntax.
 fn is_signed_decimal(text: &str) -> bool {
   let magnitude = text.strip_prefix(['+', '-']).unwrap_or(text);
   !magnitude.is_empty() && magnitude.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// `-?(0|[1-9][0-9]*)` に合い、`-0` でない。
+/// Whether the text matches `-?(0|[1-9][0-9]*)` and is not `-0`.
 fn is_canonical(text: &str) -> bool {
   let magnitude = text.strip_prefix('-').unwrap_or(text);
   let digits_only = !magnitude.is_empty() && magnitude.bytes().all(|byte| byte.is_ascii_digit());
@@ -18,7 +19,7 @@ fn is_canonical(text: &str) -> bool {
   digits_only && no_leading_zero && text != "-0"
 }
 
-/// 値 `value` を、先頭の0と符号の書き方を変えて書いた文字列。
+/// The value `value`, written with varied leading zeros and sign.
 fn spelling_of(value: i64) -> impl Strategy<Value = String> {
   let signs: Vec<&'static str> = match value.signum() {
     | 1 => vec!["", "+"],
@@ -87,21 +88,21 @@ fn apply(text: &str, breakage: &Breakage, index: &Index) -> String {
   chars.into_iter().collect()
 }
 
-/// 正しい文字列を1か所だけ壊したもの。壊した結果が正しい文字列か空文字になったものは除く。
+/// A valid string broken at exactly one place. Excludes results that are valid or empty.
 fn broken_spelling() -> impl Strategy<Value = String> {
   (valid_spelling(), breakage(), any::<Index>())
     .prop_map(|((_, text), breakage, index)| apply(&text, &breakage, &index))
     .prop_filter("まだ正しい文字列か空文字", |text| !text.is_empty() && !is_signed_decimal(text))
 }
 
-/// i64 の範囲の外の整数の10進表記。
+/// The decimal notation of an integer outside the i64 range.
 fn out_of_range_integer() -> impl Strategy<Value = String> {
   let above = (i128::from(i64::MAX) + 1)..=i128::MAX;
   let below = i128::MIN..=(i128::from(i64::MIN) - 1);
   prop_oneof![above, below].prop_map(|value| value.to_string())
 }
 
-/// 先頭が 1〜9 の21〜40桁の数字の並び（符号つきも）。
+/// A run of 21 to 40 digits whose first digit is 1 to 9, with or without a sign.
 fn long_digits() -> impl Strategy<Value = String> {
   (proptest::sample::select(vec!["", "+", "-"]), "[1-9][0-9]{20,39}")
     .prop_map(|(sign, digits)| format!("{sign}{digits}"))

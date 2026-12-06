@@ -1,6 +1,6 @@
-//! 名前の表で受理する値オブジェクトのテスト。
+//! Tests for the value objects that accept names from a table.
 //!
-//! 1か所だけ壊した名前の生成器（`name_mutation`）を共有するため、1つのテストの crate にまとめる。
+//! They share one test crate so that they can share the generator of names broken at one place (`name_mutation`).
 
 mod built_in_handler_type;
 mod custom_handler_type;

@@ -1,38 +1,31 @@
 use core::fmt;
 
-/// stage の実行結果の状態。
+use super::ParseStageStatusError;
+
+/// The outcome status of a stage run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StageStatus {
-  /// `success`。
+  /// `success`.
   Success,
-  /// `partial_success`。
+  /// `partial_success`.
   PartialSuccess,
-  /// `retry`。
+  /// `retry`.
   Retry,
-  /// `fail`。
+  /// `fail`.
   Fail,
-  /// `skipped`。
+  /// `skipped`.
   Skipped,
-}
-
-/// `StageStatus::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseStageStatusError {
-  /// 入力が空文字だった。
-  Empty,
-  /// 入力が StageStatus の名前の表にない。
-  UnlistedName,
 }
 
 impl StageStatus {
   const ALL: [Self; 5] = [Self::Success, Self::PartialSuccess, Self::Retry, Self::Fail, Self::Skipped];
 
-  /// 仕様の綴りから stage の状態を得る。比較は完全一致。
+  /// Gets the stage status from its spelling in the specification. The match is exact.
   ///
   /// # Errors
   ///
-  /// 空文字なら [`ParseStageStatusError::Empty`]、名前の表にない文字列なら [`ParseStageStatusError::UnlistedName`]
-  /// を返す。
+  /// Returns [`ParseStageStatusError::Empty`] for an empty string, and [`ParseStageStatusError::UnlistedName`] for a
+  /// string that is not in the name table.
   pub fn parse(text: &str) -> Result<Self, ParseStageStatusError> {
     if text.is_empty() {
       return Err(ParseStageStatusError::Empty);

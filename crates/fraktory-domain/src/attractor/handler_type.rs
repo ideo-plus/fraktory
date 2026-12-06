@@ -1,29 +1,22 @@
 use core::fmt;
 
-use super::{BuiltInHandlerType, CustomHandlerType, ParseCustomHandlerTypeError};
+use super::{BuiltInHandlerType, CustomHandlerType, ParseCustomHandlerTypeError, ParseHandlerTypeError};
 
-/// Node の handler の種類。組み込みか独自か。
+/// The handler type of a node: built-in or custom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandlerType {
-  /// 仕様が定める組み込みの handler。
+  /// A built-in handler that the specification defines.
   BuiltIn(BuiltInHandlerType),
-  /// 組み込みの名前と重ならない独自の handler。
+  /// A custom handler whose name does not equal any built-in name.
   Custom(CustomHandlerType),
 }
 
-/// `HandlerType::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseHandlerTypeError {
-  /// 入力が空文字だった。
-  Empty,
-}
-
 impl HandlerType {
-  /// handler の名前を、組み込みの名前なら `BuiltIn`、それ以外なら `Custom` に分ける。
+  /// Classifies a handler name as `BuiltIn` when it is a built-in name, and as `Custom` otherwise.
   ///
   /// # Errors
   ///
-  /// 空文字なら [`ParseHandlerTypeError::Empty`] を返す。
+  /// Returns [`ParseHandlerTypeError::Empty`] for an empty string.
   pub fn parse(text: &str) -> Result<Self, ParseHandlerTypeError> {
     match CustomHandlerType::parse(text) {
       | Ok(custom) => Ok(Self::Custom(custom)),

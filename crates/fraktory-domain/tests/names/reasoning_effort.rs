@@ -1,4 +1,4 @@
-//! `ReasoningEffort` の受理と拒否、`parse` と `Display` の性質。
+//! Acceptance and rejection, and the properties of `parse` and `Display` for `ReasoningEffort`.
 
 use crate::name_mutation::mutated_name;
 use fraktory_domain::attractor::{ParseReasoningEffortError, ReasoningEffort};

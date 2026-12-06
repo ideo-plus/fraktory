@@ -1,34 +1,27 @@
 use core::fmt;
 
-/// LLM に求める推論の度合い。
+use super::ParseReasoningEffortError;
+
+/// How much reasoning to ask of the LLM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReasoningEffort {
-  /// `low`。
+  /// `low`.
   Low,
-  /// `medium`。
+  /// `medium`.
   Medium,
-  /// `high`。
+  /// `high`.
   High,
-}
-
-/// `ReasoningEffort::parse` が失敗した理由。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseReasoningEffortError {
-  /// 入力が空文字だった。
-  Empty,
-  /// 入力が ReasoningEffort の名前の表にない。
-  UnlistedName,
 }
 
 impl ReasoningEffort {
   const ALL: [Self; 3] = [Self::Low, Self::Medium, Self::High];
 
-  /// 仕様の綴りから推論の度合いを得る。比較は完全一致。
+  /// Gets the reasoning effort from its spelling in the specification. The match is exact.
   ///
   /// # Errors
   ///
-  /// 空文字なら [`ParseReasoningEffortError::Empty`]、名前の表にない文字列なら
-  /// [`ParseReasoningEffortError::UnlistedName`] を返す。
+  /// Returns [`ParseReasoningEffortError::Empty`] for an empty string, and
+  /// [`ParseReasoningEffortError::UnlistedName`] for a string that is not in the name table.
   pub fn parse(text: &str) -> Result<Self, ParseReasoningEffortError> {
     if text.is_empty() {
       return Err(ParseReasoningEffortError::Empty);
