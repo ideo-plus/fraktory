@@ -820,7 +820,7 @@ Needs: impl, utest
 
 - 出典: §3.2、§3.4、§11.3
 - EARS の型: 事象
-- 補足: 終端の node は形が `Msquare` の node である。goal gate の確かめ方は「goal gate の確かめ」にある。
+- 補足: 終端の node は、形が `Msquare` の node で、それがなければ識別子が `exit` か `end` の node である（node の handler の要求「exit の node の識別子」）。goal gate の確かめ方は「goal gate の確かめ」にある。
 
 Status: draft
 Needs: impl, utest
@@ -1858,7 +1858,7 @@ Needs: impl, utest
 
 `req~attractor-handler-human-unmatched-answer~1`
 
-答えに合う選択肢がないとき、Fraktory は、最初の選択肢を選ばなければならない。
+`TIMEOUT` でも `SKIPPED` でもない答えがどの選択肢にも合わないとき、Fraktory は、最初の選択肢を選ばなければならない。
 
 - 出典: §4.6
 - EARS の型: 事象
@@ -1874,7 +1874,7 @@ Needs: impl, utest
 
 - 出典: §4.6、§5.1
 - EARS の型: 事象
-- 補足: §11.6 は、選んだラベルを `preferred_label` として返すとしている。
+- 補足: §11.6 は、選んだラベルを `preferred_label` として返すとしている。選択肢には条件式のある辺も入るので、実行エンジンの辺の選び方では、人が選んだ辺より条件式が真の辺が先に選ばれることがある。選択肢を条件式のない辺に限るか、人の選んだ辺を先にするかは、仕様に書かれていない。
 
 Status: draft
 Needs: impl, utest
@@ -1996,7 +1996,7 @@ Needs: impl, utest
 
 `req~attractor-handler-fan-in-outcome~1`
 
-最良の候補を選んだとき、Fraktory は、文脈の更新の `parallel.fan_in.best_id` に候補の識別子を、`parallel.fan_in.best_outcome` に候補の結果を入れた成功を返さなければならない。
+失敗でない候補があり、その中から最良の候補を選んだとき、Fraktory は、文脈の更新の `parallel.fan_in.best_id` に候補の識別子を、`parallel.fan_in.best_outcome` に候補の結果を入れた成功を返さなければならない。
 
 - 出典: §4.9、§5.1
 - EARS の型: 事象
@@ -2033,11 +2033,24 @@ Needs: impl, utest
 
 `req~attractor-handler-tool-run~1`
 
-tool の handler を実行するとき、Fraktory は、`tool_command` を、node の `timeout` を上限としてシェルで実行し、標準出力を文脈の更新の `tool.output` に入れた成功を返さなければならない。
+tool の handler を実行するとき、Fraktory は、`tool_command` を、node の `timeout` を上限としてシェルで実行しなければならない。
 
 - 出典: §4.10、§11.6
 - EARS の型: 事象
-- 補足: 終了コードが 0 でないときの扱いは、仕様に書かれていない。
+- 補足: 起動できないときと上限の時間を超えたときは、「tool の実行の誤り」に当たる。
+
+Status: draft
+Needs: impl, utest
+
+### tool の実行の完了
+
+`req~attractor-handler-tool-completed~1`
+
+`tool_command` の実行が最後まで終わったとき、Fraktory は、標準出力を文脈の更新の `tool.output` に入れた成功を返さなければならない。
+
+- 出典: §4.10、§11.6
+- EARS の型: 事象
+- 補足: 終了コードが 0 でないときに成功とするかは、仕様に書かれていない。
 
 Status: draft
 Needs: impl, utest
@@ -2046,7 +2059,7 @@ Needs: impl, utest
 
 `req~attractor-handler-tool-error~1`
 
-コマンドの実行が誤りで終わったならば、Fraktory は、誤りを理由とした失敗を返さなければならない。
+コマンドを起動できないか、実行が上限の時間を超えるか、実行が誤りで終わったならば、Fraktory は、誤りを理由とした失敗を返さなければならない。
 
 - 出典: §4.10
 - EARS の型: 望まない振る舞い
@@ -2258,7 +2271,7 @@ Needs: impl, utest
 
 `req~attractor-human-console~1`
 
-端末の interviewer に問いを渡したとき、Fraktory は、問いの文と選択肢のキーを表示し、標準入力から答えを読まなければならない。
+端末の interviewer に問いを渡したとき、Fraktory は、問いの文と、選択肢ごとのキーと表示の文を表示し、標準入力から答えを読まなければならない。
 
 - 出典: §6.4、§11.8
 - EARS の型: 事象
