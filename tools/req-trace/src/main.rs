@@ -174,7 +174,7 @@ impl fmt::Display for Defect {
         )
       },
       | Self::Misplaced { tag, placement } => {
-        write!(f, "{}: {tag} は {placement} にしか置けない", tag.location)
+        write!(f, "{}: {tag} は {placement}にしか置けない", tag.location)
       },
     }
   }

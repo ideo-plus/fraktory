@@ -172,10 +172,7 @@ fn a_tag_in_a_file_its_type_does_not_belong_to_fails() {
       Tree::covered("misplaced", |files| append(files, "crates/a/src/max_retries.rs", &format!("// {tag}\n"))).trace();
     let report = stdout(&output);
     assert_eq!(output.status.code(), Some(1), "{report}");
-    assert!(
-      report.contains(&format!("crates/a/src/max_retries.rs:3: {tag} は {placement} にしか置けない")),
-      "{report}"
-    );
+    assert!(report.contains(&format!("crates/a/src/max_retries.rs:3: {tag} は {placement}にしか置けない")), "{report}");
   }
 }
 
