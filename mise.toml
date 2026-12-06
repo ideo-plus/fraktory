@@ -48,6 +48,10 @@ run = "scripts/test-syn-check.sh"
 description = "TAKT がタスクに作る複製の形ごとに、検査ゲートが正しい base を選ぶことを確かめる"
 run = "scripts/takt/test-gate-base.sh"
 
+[tasks.merge-pr]
+description = "PR のマージの判断を確かめてマージする（TAKT のマージ工程と同じ。引数は [--dry-run] [<PR 番号>]）。判断は crates/fraktory-tool-decision にある"
+run = "cargo xtask merge-pr"
+
 [tasks.test-takt-merge-pr]
 description = "gh をスタブに差し替え、マージ工程の merge-pr.sh が PR の状態ごとに期待の Outcome を返すことを確かめる"
 run = "scripts/takt/test-merge-pr.sh"

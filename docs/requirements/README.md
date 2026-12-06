@@ -6,6 +6,7 @@
 | --- | --- |
 | [attractor.md](attractor.md) | Attractor 仕様の要求。`fraktory_domain::attractor` に実装済みの値オブジェクトの規則と、まだ実装していない要求（draft） |
 | [attractor.sections.tsv](attractor.sections.tsv) | 版を固定した Attractor 仕様の節の一覧と、各節を要求でどう扱うか |
+| [tooling.md](tooling.md) | 開発のツールの判断の要求。第1段は、`fraktory_tool_decision::merge_pr` のマージの判断 |
 
 ## 要求の書き方
 

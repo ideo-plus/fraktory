@@ -1,0 +1,3 @@
+# ツールの入口。mise のタスクと scripts/ の薄い入口は cargo xtask <命令> を呼ぶ。組み方は docs/tooling.md にある。
+[alias]
+xtask = "run --quiet --locked --package xtask --"
