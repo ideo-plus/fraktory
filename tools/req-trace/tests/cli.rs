@@ -472,7 +472,11 @@ fn a_broken_section_list_fails() {
       SECTIONS.replace("\t対象外\t例", "\t対象外\t"),
       "docs/attractor.sections.tsv:4: 節の一覧の行を読めない（対象外と未着手には理由が要る）",
     ),
-    ("bad-kind", SECTIONS.replace("\t対象外\t別の", "\tあとで\t別の"), "docs/attractor.sections.tsv:5: 節の一覧の行を読めない"),
+    (
+      "bad-kind",
+      SECTIONS.replace("\t対象外\t別の", "\tあとで\t別の"),
+      "docs/attractor.sections.tsv:5: 節の一覧の行を読めない",
+    ),
     ("bad-section", SECTIONS.replace("§2.13\t", "2.13\t"), "docs/attractor.sections.tsv:4: 節の一覧の行を読めない"),
     (
       "twice",
