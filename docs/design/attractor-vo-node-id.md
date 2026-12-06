@@ -46,6 +46,7 @@ crates/fraktory-domain/src/attractor/node_id.rs     NodeId、ParseNodeIdError、
 ```
 
 - `attractor.rs` に `mod node_id;` と `pub use node_id::{NodeId, ParseNodeIdError};` を足す（並びは今の名前順に合わせる）。
+- 後に syn-check の全 11 規則を有効にしたとき、`ParseNodeIdError` を `src/attractor/parse_node_id_error.rs` に分けた（[syn-check.md](../syn-check.md)）。
 - `lib.rs` の lint はそのまま。公開する項目にはすべて doc コメントを付ける。
 - 本体の依存は足さない。値は `alloc::string::String` で持つ（`CustomHandlerType` と同じ）。
 

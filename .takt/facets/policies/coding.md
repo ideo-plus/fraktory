@@ -9,7 +9,9 @@ builtin のコーディングポリシーに、fraktory の規約を足す。両
 | `fraktory-domain` | `#![no_std]` と `extern crate alloc`。I/O を構造で締め出す |
 | 依存 | 外部の crate を使わない。serde を付けない。fraktor-rs に依存しない |
 | モジュール | `src/attractor.rs` と `src/attractor/` の形。`mod.rs` は使わない |
-| 型の置き方 | 値オブジェクトは1型1ファイル。親で `pub use` し、`attractor::NodeId` の形で使わせる |
+| 型の置き方 | 公開する型は1ファイルに1つ。値オブジェクトとそのエラーの enum も分ける（`node_id.rs` と `parse_node_id_error.rs`）。親で `pub use` し、`attractor::NodeId` の形で使わせる |
+| rustdoc | `///` と `//!` は英語で書く。日本語の説明は `//` のコメントか別の資料に置く |
+| 構文の検査 | `mise run syn-check` の全規則を通す。規則と理由は `docs/syn-check.md` にある |
 
 ## 値オブジェクト（Always Valid と Domain Primitive）
 

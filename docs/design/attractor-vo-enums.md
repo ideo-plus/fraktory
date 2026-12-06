@@ -73,8 +73,8 @@ crates/fraktory-domain/src/attractor/reasoning_effort.rs
 ```
 
 - `lib.rs` の既存の lint の設定（`missing_docs`、`unreachable_pub`、`missing_const_for_fn`、`must_use_candidate` など）は残す。公開する項目にはすべて doc コメントを付ける。
-- 子モジュールは非公開（`mod shape;`）にし、`attractor.rs` で `pub use shape::{ParseShapeError, Shape};` のように型とエラー型を再エクスポートする。使う側は `fraktory_domain::attractor::Shape` と書く。
-- エラーの enum は、その型のファイルに同居させる（その型の `parse` だけが返す補助型で、変わる理由が同じ）。
+- 子モジュールは非公開（`mod shape;` と `mod parse_shape_error;`）にし、`attractor.rs` で `pub use shape::Shape;` と `pub use parse_shape_error::ParseShapeError;` のように型とエラー型を再エクスポートする。使う側は `fraktory_domain::attractor::Shape` と書く。
+- エラーの enum は、兄弟のファイル（`parse_shape_error.rs`）に置く。syn-check の type-per-file が、1つのファイルに公開の型を1つだけ許すため（[syn-check.md](../syn-check.md)）。最初はその型のファイルに同居させていたが、全 11 規則を有効にしたときに分けた。
 - `alloc` を使うのは `CustomHandlerType`（`alloc::string::String`）だけ。
 - 本体の依存は追加しない。dev-dependencies に `proptest` を足す。既存の `quint-connect` と `serde`（MBT の `State` の `Deserialize` に使う）は dev-dependencies のまま残す。
 

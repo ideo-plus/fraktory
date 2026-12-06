@@ -20,7 +20,7 @@ mise exec -- cargo test --workspace --locked
 
 ## GitHub Actions で実行する検査
 
-GitHub Actions は pre-push フックの検査（[git-hooks.md](git-hooks.md)）、Rust の整形、Clippy による静的解析、syn-check によるモジュールの配線の検査（[syn-check.md](syn-check.md)）、Quint の型検査と不変条件の検査、ワークスペース全体のテストを実行します。Aislop のコード検査も実行し、`main` への変更提案では `Fraktory CI Gate` に結果をまとめます。
+GitHub Actions は pre-push フックの検査（[git-hooks.md](git-hooks.md)）、Rust の整形、Clippy による静的解析、syn-check の全 11 規則によるコードの検査（[syn-check.md](syn-check.md)）、Quint の型検査と不変条件の検査、ワークスペース全体のテストを実行します。Aislop のコード検査も実行し、`main` への変更提案では `Fraktory CI Gate` に結果をまとめます。
 
 Aislop の検査を手元で実行するには、`mise install` のあとに次を実行します。
 

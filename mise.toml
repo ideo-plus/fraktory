@@ -21,11 +21,11 @@ description = "CI で .qnt の変異検査を走らせるかの判定が、変�
 run = "scripts/test-mutate-model-changes.sh"
 
 [tasks.syn-check]
-description = "syn-check で crates のモジュールの配線（再エクスポートの規則など）を検査する。規則の一覧は scripts/syn-check.sh にある"
+description = "syn-check の全 11 規則（再エクスポートの規則、英語の rustdoc、1ファイル1型など）で crates を検査する。規則の一覧は scripts/syn-check.sh にある"
 run = "scripts/syn-check.sh"
 
 [tasks.test-syn-check]
-description = "規則に反する再エクスポート（親子関係のない pub use、prelude）を crates の写しに足し、syn-check が落ちることを確かめる"
+description = "規則に反するコード（親子関係のない pub use、prelude、日本語の rustdoc など）を crates の写しに足し、syn-check が規則ごとに落ちることを確かめる"
 run = "scripts/test-syn-check.sh"
 
 [tasks.test-takt-gate-base]

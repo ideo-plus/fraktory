@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# crates を一時ディレクトリに写し、規則に反する再エクスポートを1つずつ足して scripts/syn-check.sh を流す。
+# crates を一時ディレクトリに写し、規則に反するコードを1つずつ足して scripts/syn-check.sh を流す。
 # 手を加えない写しが通ること、親子関係のない pub use と prelude の再エクスポートが落ちることを確かめる。
+# rustdoc、type-per-file、tests-location、module-examples、cfg-std-forbid、port-adaptor-boundary、lock-callback の
+# 7規則も、それぞれの違反を1つ足すと落ちることを確かめる（規則の一覧から抜けたら、ここで気づく）。
 # 落ちた理由も確かめるため、終了コードに加えて、違反の (規則, パス, 行) の組が期待と完全に一致し、
 # パースの失敗が0件であることを見る。
 set -euo pipefail
@@ -98,6 +100,64 @@ mkdir "$domain/src/target"
 printf '%s\n' 'pub use alloc::string::String;' '' 'pub struct Value;' >"$domain/src/target/value.rs"
 expect 1 'target という名前のディレクトリの中のモジュールも検査する' \
   "module-wiring $domain/src/target/value.rs:1"
+
+fresh_copy
+append_line "$domain/src/attractor/decimal.rs" '' >/dev/null
+line=$(append_line "$domain/src/attractor/decimal.rs" '/// 日本語の説明。')
+append_line "$domain/src/attractor/decimal.rs" 'pub(super) const fn probe() {}' >/dev/null
+expect 1 '日本語の rustdoc は落ちる（rustdoc）' \
+  "rustdoc $domain/src/attractor/decimal.rs:$line"
+
+fresh_copy
+append_line "$domain/src/attractor/shape.rs" '' >/dev/null
+append_line "$domain/src/attractor/shape.rs" '/// A second public type.' >/dev/null
+line=$(append_line "$domain/src/attractor/shape.rs" 'pub struct Extra;')
+expect 1 '1つのファイルに2つ目の公開の型を置くと落ちる（type-per-file）' \
+  "type-per-file $domain/src/attractor/shape.rs:$line"
+
+fresh_copy
+append_line "$domain/src/attractor/node_id.rs" '' >/dev/null
+append_line "$domain/src/attractor/node_id.rs" '#[cfg(test)]' >/dev/null
+line=$(append_line "$domain/src/attractor/node_id.rs" 'mod tests {}')
+expect 1 '本番のファイルの中のテストのモジュールは落ちる（tests-location）' \
+  "tests-location $domain/src/attractor/node_id.rs:$line"
+
+fresh_copy
+mkdir "$domain/examples"
+printf '%s\n' 'fn main() {}' >"$domain/examples/demo.rs"
+expect 1 'crate の examples の下の実行できる例は落ちる（module-examples）' \
+  "module-examples $domain/examples/demo.rs:1"
+
+fresh_copy
+append_line "$domain/src/lib.rs" 'mod kernel;' >/dev/null
+printf '%s\n' 'use std::vec::Vec;' >"$domain/src/kernel.rs"
+expect 1 'kernel のモジュールの use std は落ちる（cfg-std-forbid）' \
+  "cfg-std-forbid $domain/src/kernel.rs:1"
+
+fresh_copy
+append_line "$domain/src/lib.rs" 'mod adaptor;' >/dev/null
+printf '%s\n' 'mod store;' '' 'pub use store::Store;' >"$domain/src/adaptor.rs"
+mkdir "$domain/src/adaptor"
+printf '%s\n' 'use crate::kernel::RegistryApi;' '' '/// Probe.' 'pub struct Store {' '  registry: RegistryApi,' '}' \
+  >"$domain/src/adaptor/store.rs"
+expect 1 'adaptor の公開の構造体が kernel の具体の API を持つと落ちる（port-adaptor-boundary）' \
+  "port-adaptor-boundary $domain/src/adaptor/store.rs:5"
+
+fresh_copy
+start=$(append_line "$domain/src/attractor/timeout.rs" '')
+printf '%s\n' \
+  'struct Guarded<T> {' \
+  '  inner: spin::Mutex<T>,' \
+  '}' \
+  '' \
+  'impl<T> Guarded<T> {' \
+  '  fn with(&self, f: impl Fn(&T)) {' \
+  '    let guard = self.inner.lock();' \
+  '    f(&guard);' \
+  '  }' \
+  '}' >>"$domain/src/attractor/timeout.rs"
+expect 1 'ロックを持ったまま呼び出し側の関数を呼ぶと落ちる（lock-callback）' \
+  "lock-callback $domain/src/attractor/timeout.rs:$((start + 8))"
 
 fresh_copy
 set +e
