@@ -204,6 +204,11 @@ sed -i.bak 's/^\(§2\.13	.*	対象外\)	.*$/\1	/' "$work/repo/$sections" && rm "
 expect 1 '理由のない対象外の節は落ちる' \
   "$sections:$(line_of "$sections" '§2.13	'): 節の一覧の行を読めない（対象外と未着手には理由が要る）: §2.13	Minimal Examples	対象外	"
 
+fresh_copy
+sed -i.bak 's/^\(§2\.13	.*	\)対象外	.*$/\1未着手	後で書く/' "$work/repo/$sections" && rm "$work/repo/$sections.bak"
+expect 1 '未着手の節が残ると落ちる' \
+  "$sections:$(line_of "$sections" '§2.13	'): §2.13 が未着手のまま（要求を書くか、理由を付けて対象外にする）"
+
 # utest のタグの置き場所
 fresh_copy
 file=crates/fraktory-domain/tests/node_id.rs
