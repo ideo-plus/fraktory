@@ -842,7 +842,7 @@ Needs: impl, utest
 
 `req~attractor-engine-record-outcome~1`
 
-node の結果が決まったとき、Fraktory は、node を完了した node の並びに加え、その結果を node ごとに記録しなければならない。
+node の結果が `skipped` 以外に決まったとき、Fraktory は、node を完了した node の並びに加え、その結果を node ごとに記録しなければならない。
 
 - 出典: §3.2
 - EARS の型: 事象
@@ -903,7 +903,7 @@ Needs: impl, utest
 
 `req~attractor-engine-no-next-edge~1`
 
-次の辺が選べないとき、Fraktory は、node の結果が失敗ならその結果で、そうでなければ成功で run を終えなければならない。
+次の辺が選べず、node の結果が失敗でないとき、Fraktory は、run を成功で終えなければならない。
 
 - 出典: §3.2
 - EARS の型: 事象
@@ -931,7 +931,7 @@ Needs: impl, utest
 
 - 出典: §3.3、§11.3
 - EARS の型: 事象
-- 補足: 条件式のない辺は、この段では選ばない。
+- 補足: 条件式のない辺は、この段では選ばない。node の結果が失敗のときも同じで、`outcome=fail` の条件式の辺も、ほかの真の条件式の辺と重みで比べる。
 
 Status: draft
 Needs: impl, utest
@@ -1004,6 +1004,7 @@ Needs: impl, utest
 
 - 出典: §3.4、§11.4
 - EARS の型: 事象
+- 補足: §3.4 は実行した node だけを確かめる。§2.6 の `goal_gate` と §11.3 は、すべての goal gate の node が成功に届くことを求めるように読めるので、通らなかった goal gate の扱いは決める必要がある。
 
 Status: draft
 Needs: impl, utest
@@ -1172,10 +1173,11 @@ Needs: impl, utest
 
 `req~attractor-engine-failure-routing~1`
 
-node の結果が失敗のとき、Fraktory は、`outcome=fail` の条件式の辺、node の `retry_target`、node の `fallback_retry_target` の順で、最初に見つかった行き先へ進まなければならない。
+node の結果が失敗で、辺の選び方で次の辺が選べないとき、Fraktory は、node の `retry_target`、node の `fallback_retry_target` の順で、最初に設定された node へ進まなければならない。
 
 - 出典: §3.7
 - EARS の型: 事象
+- 補足: §3.7 は失敗の行き先を、`outcome=fail` の辺、`retry_target`、`fallback_retry_target` の順で探す。`outcome=fail` の辺は条件の合う辺として先に選ばれるので、この要求は辺が選べないときの残りの2つを決める。§3.2 の擬似コードは、辺が選べないときに `retry_target` へ進まずに run を終える。
 
 Status: draft
 Needs: impl, utest
@@ -1381,10 +1383,11 @@ Needs: impl, utest
 
 `req~attractor-state-partial-success-as-success~1`
 
-Fraktory は、部分的な成功を、辺の選び方と goal gate では成功と同じに扱わなければならない。
+Fraktory は、部分的な成功を、goal gate の確かめと再試行の終わりでは成功と同じに扱い、条件式のキー `outcome` では `partial_success` として比べなければならない。
 
-- 出典: §3.4、§5.2
+- 出典: §3.4、§3.5、§5.2、§10.3
 - EARS の型: 常時
+- 補足: §5.2 は部分的な成功を辺の選び方でも成功と同じに扱うとしているが、§10.3 の `outcome` は状態の綴りをそのまま比べるので、`outcome=success` の辺は部分的な成功では選ばれない。
 
 Status: draft
 Needs: impl, utest
@@ -1442,11 +1445,11 @@ Needs: impl, utest
 
 `req~attractor-state-resume-fidelity-degrade~1`
 
-再開した最初の node の前の node が `full` の忠実度を使っていたとき、Fraktory は、その最初の node だけを `summary:high` の忠実度で実行しなければならない。
+再開した最初の node の前の node が `full` の忠実度を使い、最初の node の忠実度も `full` に決まったとき、Fraktory は、その最初の node だけを `summary:high` の忠実度で実行しなければならない。
 
 - 出典: §5.3
 - EARS の型: 事象
-- 補足: メモリの中の LLM のセッションは直列化できないからである。2つ目の node からは `full` に戻してよい。
+- 補足: メモリの中の LLM のセッションは直列化できないからである。最初の node の忠実度が「忠実度の決め方」で `full` 以外に決まるときは、その忠実度を使う。2つ目の node からは `full` に戻してよい。
 
 Status: draft
 Needs: impl, utest
