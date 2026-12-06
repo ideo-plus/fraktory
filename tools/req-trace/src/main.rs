@@ -666,7 +666,7 @@ fn print_summary(
     .collect();
   let mut needed: BTreeMap<&str, usize> = BTreeMap::new();
   let mut missing: BTreeMap<&str, usize> = BTreeMap::new();
-  for requirement in requirements {
+  for requirement in &requirements {
     for artifact_type in &requirement.needs {
       *needed.entry(artifact_type).or_default() += 1;
     }
