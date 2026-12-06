@@ -21,4 +21,3 @@ impl CommitId {
     true
   }
 }
-// [impl->req~tool-merge-pr-head-pin~1]

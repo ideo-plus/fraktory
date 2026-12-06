@@ -206,7 +206,6 @@ fn record(need: Need, o: &mut Observations, answers: &Observations) {
 const NUMBER: Request = Request { dry_run: false, number_given: true };
 const BRANCH: Request = Request { dry_run: false, number_given: false };
 
-// [utest->req~tool-merge-pr-total~1]
 #[test]
 fn reads_in_the_order_of_the_shell_script() {
   let answers =
@@ -238,7 +237,6 @@ fn reads_in_the_order_of_the_shell_script() {
   assert_eq!(reason, Reason::Merged);
 }
 
-// [utest->req~tool-merge-pr-merge-gate~1]
 #[test]
 fn a_given_number_skips_the_local_head() {
   let o = Observations { local_head: None, ..passing() };
@@ -246,7 +244,6 @@ fn a_given_number_skips_the_local_head() {
   assert_eq!(decide(BRANCH, &o), Step::Observe(Need::LocalHead));
 }
 
-// [utest->req~tool-merge-pr-merge-gate~1]
 #[test]
 fn a_local_head_that_differs_in_one_byte_is_a_mismatch() {
   let mut local_head = HEAD;
@@ -264,7 +261,6 @@ fn dry_run_stops_before_the_merge() {
   assert_eq!(Reason::DryRunPassed.outcome(), Outcome::Success);
 }
 
-// [utest->req~tool-merge-pr-retry~1]
 #[test]
 fn the_ci_gate_is_looked_at_before_the_comments_check() {
   let checks = |ci_gate, unresolved_comments| Observations {
@@ -324,7 +320,6 @@ fn reevaluation_results() {
   assert_eq!(Reason::ReevaluationNotSuccessful.outcome(), Outcome::Retry);
 }
 
-// [utest->req~tool-merge-pr-total~1]
 #[test]
 fn check_state_examples() {
   assert_eq!(CheckState::of(&[]), CheckState::NotFinished);
@@ -336,7 +331,6 @@ fn check_state_examples() {
 proptest! {
   #![proptest_config(ProptestConfig::with_cases(4096))]
 
-  // [utest->req~tool-merge-pr-merge-gate~1]
   // MergePr.lean の decide_success_spec。
   #[test]
   fn success_needs_every_check_and_a_confirmed_merge(request in request(), o in any_observations()) {
@@ -346,7 +340,6 @@ proptest! {
     }
   }
 
-  // [utest->req~tool-merge-pr-merge-gate~1]
   // MergePr.lean の decide_merge_spec。
   #[test]
   fn merges_only_after_every_check(request in request(), o in any_observations()) {
@@ -356,7 +349,6 @@ proptest! {
     }
   }
 
-  // [utest->req~tool-merge-pr-head-pin~1]
   // MergePr.lean の decide_merge_head_spec。マージは、読んだ PR の HEAD に固定する。
   #[test]
   fn a_merge_is_pinned_to_the_head_that_was_read(request in request(), o in any_observations()) {
@@ -365,14 +357,12 @@ proptest! {
     }
   }
 
-  // [utest->req~tool-merge-pr-head-pin~1]
   // MergePr.lean の CommitId.same_spec。
   #[test]
   fn same_compares_every_byte(a in commit_id(), b in commit_id()) {
     prop_assert_eq!(a.same(b), a == b);
   }
 
-  // [utest->req~tool-merge-pr-merge-gate~1]
   // MergePr.lean の decide_unresolved_spec。
   #[test]
   fn an_unresolved_thread_never_merges(request in request(), o in any_observations(), unresolved in 1..=u64::MAX) {
@@ -383,7 +373,6 @@ proptest! {
     prop_assert!(!matches!(outcome_of(step), Some(Outcome::Success | Outcome::PartialSuccess)));
   }
 
-  // [utest->req~tool-merge-pr-retry~1]
   // MergePr.lean の decide_not_finished_spec。
   #[test]
   fn an_unfinished_check_without_a_failed_one_retries(
@@ -405,7 +394,6 @@ proptest! {
     prop_assert_eq!(outcome_of(decide(request, &o)), Some(Outcome::Retry));
   }
 
-  // [utest->req~tool-merge-pr-retry~1]
   // MergePr.lean の decide_ci_gate_not_finished_spec。
   #[test]
   fn an_unfinished_ci_gate_retries(request in request(), o in any_observations(), unresolved_comments in check_state()) {
@@ -418,7 +406,6 @@ proptest! {
     prop_assert_eq!(decide(request, &o), Step::Finish(Reason::CheckNotFinished(RequiredCheck::CiGate)));
   }
 
-  // [utest->req~tool-merge-pr-total~1]
   // MergePr.lean の decide_observe_spec。
   #[test]
   fn asks_only_for_what_is_not_observed(request in request(), o in any_observations()) {
@@ -427,7 +414,6 @@ proptest! {
     }
   }
 
-  // [utest->req~tool-merge-pr-total~1]
   // 呼び出しのループは、観測を1つずつ埋めれば、どの答えでも8回以内に終わる。
   #[test]
   fn the_caller_loop_finishes(request in request(), answers in any_observations()) {
@@ -455,7 +441,6 @@ proptest! {
     prop_assert!(finished);
   }
 
-  // [utest->req~tool-merge-pr-total~1]
   // MergePr.lean の CheckState.of_spec。
   #[test]
   fn check_state_summarises_the_buckets(

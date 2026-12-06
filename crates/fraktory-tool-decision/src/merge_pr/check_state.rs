@@ -40,4 +40,3 @@ impl CheckState {
     }
   }
 }
-// [impl->req~tool-merge-pr-total~1]

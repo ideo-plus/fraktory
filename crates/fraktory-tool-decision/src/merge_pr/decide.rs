@@ -101,7 +101,3 @@ pub const fn decide(request: Request, observations: &Observations) -> Step {
     | Some(PlainMerge::Merged) => Step::Finish(Reason::Merged),
   }
 }
-// [impl->req~tool-merge-pr-merge-gate~1]
-// [impl->req~tool-merge-pr-head-pin~1]
-// [impl->req~tool-merge-pr-retry~1]
-// [impl->req~tool-merge-pr-total~1]

@@ -16,7 +16,7 @@ cargo-make は使いません。タスクの入口は mise が担っています
 
 ### 置き場所と名前を決めた理由
 
-- 判断のライブラリは `crates/` に置きます。syn-check（[syn-check.md](syn-check.md)）と要求の追跡（[requirements/README.md](requirements/README.md)）は `crates/` を見るので、判断のコードは本番の crate と同じ規則（再エクスポートは直属の親だけ、1ファイル1型、英語の rustdoc、テストは `tests/`）で検査されます。モジュールは `merge_pr` のようにツールの名前で切り、型ごとにファイルを分けて `merge_pr.rs` が配線します。使う側は `fraktory_tool_decision::merge_pr::decide` のように、定義の場所のパスから import します。
+- 判断のライブラリは `crates/` に置きます。syn-check（[syn-check.md](syn-check.md)）は `crates/` を見るので、判断のコードは本番の crate と同じ規則（再エクスポートは直属の親だけ、1ファイル1型、英語の rustdoc、テストは `tests/`）で検査されます。モジュールは `merge_pr` のようにツールの名前で切り、型ごとにファイルを分けて `merge_pr.rs` が配線します。使う側は `fraktory_tool_decision::merge_pr::decide` のように、定義の場所のパスから import します。
 - xtask は、Rust の慣習どおりワークスペースの直下の `xtask/` に置きます。`cargo xtask` の alias は `.cargo/config.toml` にあります。xtask は syn-check の対象の外です。判断を持たない薄い外側なので、本番の crate の規則は当てません。
 - 判断のライブラリは `#![no_std]` で、依存の crate を持ちません。入出力（`std::fs`、`std::process`、`std::env`）はコンパイルの段階で使えないので、判断に入出力が混ざることはありません。
 
@@ -45,7 +45,7 @@ loop {
 
 ## マージの判断で証明している性質
 
-証明は `verification/lean/FraktoryVerification/Tooling/MergePr.lean` にあります。一覧は [lean-verification.md](lean-verification.md) の「証明している性質」にあり、要求は [requirements/tooling.md](requirements/tooling.md) にあります。proptest（`crates/fraktory-tool-decision/tests/merge_pr.rs`）は、同じ性質を同じ形で確かめます。
+証明は `verification/lean/FraktoryVerification/Tooling/MergePr.lean` にあります。一覧は [lean-verification.md](lean-verification.md) の「証明している性質」にあります。proptest（`crates/fraktory-tool-decision/tests/merge_pr.rs`）は、同じ性質を同じ形で確かめます。
 
 証明の外で守っている性質は次のとおりです。どれも gh、git、GitHub の振る舞いに頼るので、`gh` のスタブを使う統合テスト（`scripts/takt/test-merge-pr.sh` と `xtask/tests/merge_pr.rs`）で確かめます。
 
@@ -57,6 +57,8 @@ loop {
 | 必須のチェックの名前（`Fraktory CI Gate`、`Check unresolved comments`）と、それが GitHub の上で正しい検査を表すこと | xtask とリポジトリの設定 |
 | 利用者に見せる理由の文と、標準出力の語、終了コード | xtask。統合テスト |
 
+ツールの判断は、要求の追跡（[requirements/README.md](requirements/README.md)）にはまだ載せていません。要求の追跡は、要求の出典を版を固定した仕様の節（`§2.6` など）に結ぶ形で、ツールの判断には結ぶ仕様の節がないためです。ツールの要求の出典の書き方を決めてから載せます。
+
 ## 新しいツールを足す手順
 
 1. 今のスクリプトのテストを今の main で流し、緑であることを確かめます。これを移行の正解にします。
@@ -64,7 +66,7 @@ loop {
 3. 判断をライブラリに移します。例のテストと proptest を `crates/fraktory-tool-decision/tests/` に書きます。
 4. `xtask/src/` に命令を足し、`xtask/src/main.rs` の分岐に名前を足します。外側は判断が求めるものを読んで渡すだけにします。統合テストを `xtask/tests/` に書きます。
 5. 入口を `cargo xtask <命令>` の1行にします。mise のタスクは `run = "cargo xtask <命令>"` にします。`scripts/` の入口を残すときは、`scripts/takt/merge-pr.sh` のように、ワークスペースの `Cargo.toml` を指して xtask を動かします（`cargo xtask` の alias は作業ディレクトリの `.cargo/config.toml` から引かれるため、呼び出し元の作業ディレクトリが別のリポジトリだと見つからない）。
-6. 要求を `docs/requirements/tooling.md` に書き、タグで結びます。Lean の証明を `verification/lean/FraktoryVerification/Tooling/` に書き、`FraktoryVerification.lean` から import します。
+6. Lean の証明を `verification/lean/FraktoryVerification/Tooling/` に書き、`FraktoryVerification.lean` から import します。
 7. 判断をわざと崩し、proptest と Lean の証明の両方が落ちることを確かめます。
 
 ## 移行の記録（merge-pr）

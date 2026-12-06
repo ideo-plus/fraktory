@@ -58,7 +58,6 @@ def Summary (l : List Bucket) : CheckState :=
   else if ∀ b ∈ l, b = Bucket.Pass then .Passed
   else .Failed
 
--- [lean->req~tool-merge-pr-total~1]
 /-- 理由ごとの結果の語は、上の表と一致する。 -/
 theorem Reason.outcome_spec (r : Reason) : Reason.outcome r ⦃ x => x = OutcomeOf r ⦄ := by
   unfold Reason.outcome
@@ -196,7 +195,6 @@ theorem CheckState.of_loop_spec (bs : Slice Bucket) (failed : Bool) (index : Std
         exact hallp
   · exact ⟨h, hpre, hfailed⟩
 
--- [lean->req~tool-merge-pr-total~1]
 /-- `CheckState::of` は panic せず、bucket の要約を返す。 -/
 theorem CheckState.of_spec (bs : Slice Bucket) : CheckState.of bs ⦃ c => c = Summary bs.val ⦄ := by
   unfold CheckState.of
@@ -211,13 +209,11 @@ theorem CheckState.of_spec (bs : Slice Bucket) : CheckState.of bs ⦃ c => c = S
       simp_all [Slice.length]
     exact CheckState.of_loop_spec bs false 0#usize hne (by simp) (by simp) (by simp)
 
--- [lean->req~tool-merge-pr-total~1]
 /-- `decide` はどの入力でも panic しない。 -/
 theorem decide_no_panic (r : Request) (o : Observations) : merge_pr.decide.decide r o ⦃ _ => True ⦄ := by
   unfold merge_pr.decide.decide
   step*
 
--- [lean->req~tool-merge-pr-merge-gate~1]
 /-- SUCCESS か PARTIAL_SUCCESS を返すのは、マージの前の条件がすべて通ったときだけ。さらに SUCCESS は、
 `--dry-run` か、マージを確かめたときだけ。 -/
 theorem decide_success_spec (r : Request) (o : Observations) :
@@ -227,7 +223,6 @@ theorem decide_success_spec (r : Request) (o : Observations) :
   unfold merge_pr.decide.decide
   step* <;> simp_all [OutcomeOf, PassesBeforeMerge, MergeConfirmed, merge_pr.decide.MAX_REVIEW_THREADS]
 
--- [lean->req~tool-merge-pr-merge-gate~1]
 /-- マージ（`--auto` か通常のマージ）を求めるのは、マージの前の条件がすべて通り、`--dry-run` でないときだけ。
 固定する HEAD は、読んだ PR の HEAD と等しい。 -/
 theorem decide_merge_spec (r : Request) (o : Observations) :
@@ -236,14 +231,12 @@ theorem decide_merge_spec (r : Request) (o : Observations) :
   unfold merge_pr.decide.decide
   step* <;> simp_all [PassesBeforeMerge, merge_pr.decide.MAX_REVIEW_THREADS]
 
--- [lean->req~tool-merge-pr-head-pin~1]
 /-- マージを求めるとき、固定する HEAD は、読んだ PR の HEAD そのもの。 -/
 theorem decide_merge_head_spec (r : Request) (o : Observations) :
     merge_pr.decide.decide r o ⦃ s => ∀ h, (s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
       o.pull_request = some (.Open h) ⦄ :=
   WP.spec_mono (decide_merge_spec r o) (fun _ hs h hm => (hs h hm).1.1)
 
--- [lean->req~tool-merge-pr-merge-gate~1]
 /-- 未解決のスレッドが1件でもあれば、マージを求めず、SUCCESS も PARTIAL_SUCCESS も返さない。 -/
 theorem decide_unresolved_spec (r : Request) (o : Observations) (t : ReviewThreads)
     (ht : o.review_threads = some t) (hu : 0 < t.unresolved.val) :
@@ -262,7 +255,6 @@ theorem decide_unresolved_spec (r : Request) (o : Observations) (t : ReviewThrea
   exact ⟨fun hS => let ⟨h, hp⟩ := (hs reason he).1 (Or.inl hS); hno h hp,
     fun hP => let ⟨h, hp⟩ := (hs reason he).1 (Or.inr hP); hno h hp⟩
 
--- [lean->req~tool-merge-pr-retry~1]
 /-- PR が OPEN で HEAD の確認を通り、必須のチェックのどれかが終わっておらず、失敗したチェックが無いなら、
 結果は RETRY（FAIL でも SUCCESS でもない）。 -/
 theorem decide_not_finished_spec (r : Request) (o : Observations) (h : CommitId) (c : RequiredChecks)
@@ -276,7 +268,6 @@ theorem decide_not_finished_spec (r : Request) (o : Observations) (h : CommitId)
   unfold merge_pr.decide.decide
   cases g <;> cases u <;> step* <;> simp_all [OutcomeOf]
 
--- [lean->req~tool-merge-pr-retry~1]
 /-- PR が OPEN で HEAD の確認を通り、Fraktory CI Gate が終わっていなければ、Check unresolved comments に
 関係なく、Gate が終わっていないことを理由に RETRY を返す。 -/
 theorem decide_ci_gate_not_finished_spec (r : Request) (o : Observations) (h : CommitId) (c : RequiredChecks)
@@ -289,7 +280,6 @@ theorem decide_ci_gate_not_finished_spec (r : Request) (o : Observations) (h : C
   unfold merge_pr.decide.decide
   step*
 
--- [lean->req~tool-merge-pr-total~1]
 /-- 求めるのは、まだ観測していないものだけ。呼び出し側は観測を1つずつ埋めるので、ループは止まる。 -/
 theorem decide_observe_spec (r : Request) (o : Observations) :
     merge_pr.decide.decide r o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
