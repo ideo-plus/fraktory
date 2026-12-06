@@ -105,12 +105,14 @@ impl Driver for ValueRulesDriver {
   fn step(&mut self, step: &Step) -> Result {
     switch!(step {
       init => *self = Self::unresolved(),
+      // [utest->req~attractor-shape-handler-type~1]
       resolveShape(name: String) => {
         let shape = Shape::parse(&name).map_err(|error| {
           anyhow::anyhow!("driver parse failed: action=resolveShape Shape::parse({name:?}) -> {error:?}")
         })?;
         self.resolved = Some((shape, shape.handler_type()));
       },
+      // [utest->req~attractor-max-retries-total-attempts~1]
       resolveMaxRetries(retries_text: String) => {
         let retries = MaxRetries::parse(&retries_text).map_err(|error| {
           anyhow::anyhow!(
@@ -119,6 +121,8 @@ impl Driver for ValueRulesDriver {
         })?;
         self.max_retries = Some(retries);
       },
+      // [utest->req~attractor-timeout-overflow~1]
+      // [utest->req~attractor-timeout-millis~1]
       resolveTimeout(timeout_text: String) => {
         self.timeout = match Timeout::parse(&timeout_text) {
           | Ok(timeout) => TimeoutResolution::Resolved(timeout),
@@ -130,6 +134,7 @@ impl Driver for ValueRulesDriver {
           },
         };
       },
+      // [utest->req~attractor-edge-weight-order~1]
       compareEdgeWeights(left_text: String, right_text: String) => {
         let left = parse_edge_weight(&left_text)?;
         let right = parse_edge_weight(&right_text)?;

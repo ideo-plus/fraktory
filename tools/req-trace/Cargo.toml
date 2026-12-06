@@ -1,0 +1,6 @@
+[package]
+name = "req-trace"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license.workspace = true

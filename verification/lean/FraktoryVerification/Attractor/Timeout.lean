@@ -18,12 +18,15 @@ def unitMillis : TimeUnit → Nat
   | .Hour => 3600000
   | .Day => 86400000
 
+-- [lean->req~attractor-timeout-millis~1]
 /-- `TimeUnit::millis` は panic せず、仕様の表の値を返す。 -/
 @[step]
 theorem TimeUnit.millis_spec (u : TimeUnit) :
     TimeUnit.millis u ⦃ m => m.val = unitMillis u ⦄ := by
   cases u <;> simp [TimeUnit.millis, unitMillis]
 
+-- [lean->req~attractor-timeout-overflow~1]
+-- [lean->req~attractor-timeout-millis~1]
 /-- `TimeUnit::millis_of` は panic しない。量×単位のミリ秒が u64 に収まるなら `Ok` でその値を返し、
 収まらないなら必ず `Err(Overflow)` を返す。 -/
 theorem TimeUnit.millis_of_spec (u : TimeUnit) (amount : Std.U64) :

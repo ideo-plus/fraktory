@@ -26,6 +26,7 @@ fn any_fidelity_mode() -> impl Strategy<Value = FidelityMode> {
   ]
 }
 
+// [utest->req~attractor-fidelity-mode-names~1]
 #[test]
 fn each_spec_name_parses_to_its_mode() {
   for (name, mode) in MODES_BY_NAME {
@@ -38,6 +39,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(FidelityMode::parse(""), Err(ParseFidelityModeError::Empty));
 }
 
+// [utest->req~attractor-fidelity-mode-names~1]
 #[test]
 fn variations_of_names_are_rejected_as_unlisted() {
   for text in ["summary", "summary:", "summary_low", "summary:lowest"] {
@@ -51,6 +53,7 @@ proptest! {
     prop_assert_eq!(FidelityMode::parse(&mode.to_string()), Ok(mode));
   }
 
+  // [utest->req~attractor-fidelity-mode-names~1]
   #[test]
   fn only_names_in_the_table_are_accepted(
     text in prop_oneof![any::<String>(), proptest::sample::select(NAMES.to_vec()).prop_map(String::from), mutated_name(&NAMES)],

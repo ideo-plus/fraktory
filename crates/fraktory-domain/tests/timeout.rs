@@ -124,6 +124,7 @@ fn is_valid_spelling(text: &str) -> bool {
   unit.len() < text.len() && UNITS.iter().any(|(name, _)| *name == unit)
 }
 
+// [utest->req~attractor-timeout-millis~1]
 #[test]
 fn accepted_spellings_hold_their_millis() {
   for (text, millis) in [("250ms", 250), ("900s", 900_000), ("2h", 7_200_000), ("1d", 86_400_000), ("0005s", 5_000)] {
@@ -131,6 +132,7 @@ fn accepted_spellings_hold_their_millis() {
   }
 }
 
+// [utest->req~attractor-timeout-display~1]
 #[test]
 fn display_uses_the_largest_unit_that_divides_the_millis() {
   for (text, written) in
@@ -141,6 +143,7 @@ fn display_uses_the_largest_unit_that_divides_the_millis() {
   }
 }
 
+// [utest->req~attractor-timeout-overflow~1]
 #[test]
 fn each_unit_accepts_its_upper_bound_and_overflows_just_above_it() {
   let bounds = [
@@ -157,6 +160,7 @@ fn each_unit_accepts_its_upper_bound_and_overflows_just_above_it() {
   }
 }
 
+// [utest->req~attractor-timeout-display~1]
 #[test]
 fn maximum_millis_is_written_in_milliseconds() {
   assert_eq!(Timeout::new(NonZeroU64::MAX).to_string(), "18446744073709551615ms");
@@ -167,6 +171,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(Timeout::parse(""), Err(ParseTimeoutError::Empty));
 }
 
+// [utest->req~attractor-timeout-syntax~1]
 #[test]
 fn rejections_report_the_first_failed_check() {
   let cases = [
@@ -200,6 +205,7 @@ fn rejections_report_the_first_failed_check() {
 }
 
 proptest! {
+  // [utest->req~attractor-timeout-display~1]
   /// T1
   #[test]
   fn display_round_trips_the_value(millis in millis_with_every_unit()) {
@@ -207,6 +213,7 @@ proptest! {
     prop_assert_eq!(Timeout::parse(&timeout.to_string()), Ok(timeout));
   }
 
+  // [utest->req~attractor-timeout-millis~1]
   /// T2
   #[test]
   fn amount_times_unit_is_the_millis(spelling in valid_spelling()) {
@@ -214,6 +221,7 @@ proptest! {
     prop_assert_eq!(millis_of(&text), Ok(spelling.amount * UNITS[spelling.unit].1), "{:?}", text);
   }
 
+  // [utest->req~attractor-timeout-display~1]
   /// T3
   #[test]
   fn display_uses_the_largest_dividing_unit(millis in millis_with_every_unit()) {
@@ -231,12 +239,14 @@ proptest! {
     }
   }
 
+  // [utest->req~attractor-timeout-syntax~1]
   /// T4
   #[test]
   fn broken_spelling_is_rejected_with_its_reason((text, error) in broken_spelling()) {
     prop_assert_eq!(Timeout::parse(&text), Err(error), "{:?}", text);
   }
 
+  // [utest->req~attractor-timeout-syntax~1]
   /// T5 (the amount is 0)
   #[test]
   fn zero_amount_is_rejected(unit in unit_index(), zeros in 1_usize..=5) {
@@ -244,6 +254,7 @@ proptest! {
     prop_assert_eq!(Timeout::parse(&text), Err(ParseTimeoutError::ZeroAmount), "{:?}", text);
   }
 
+  // [utest->req~attractor-timeout-overflow~1]
   /// T5 (amount times unit exceeds u64)
   #[test]
   fn amount_times_unit_beyond_u64_is_rejected(
@@ -253,6 +264,7 @@ proptest! {
     prop_assert_eq!(Timeout::parse(&text), Err(ParseTimeoutError::Overflow), "{:?}", text);
   }
 
+  // [utest->req~attractor-timeout-overflow~1]
   /// T5 (the amount itself exceeds u64)
   #[test]
   fn amount_beyond_u64_is_rejected(unit in unit_index(), digits in "[1-9][0-9]{20,39}") {

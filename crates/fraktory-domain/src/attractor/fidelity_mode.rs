@@ -53,3 +53,4 @@ impl fmt::Display for FidelityMode {
     f.write_str(self.name())
   }
 }
+// [impl->req~attractor-fidelity-mode-names~1]

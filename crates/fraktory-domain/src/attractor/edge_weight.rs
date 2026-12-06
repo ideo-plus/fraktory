@@ -57,3 +57,5 @@ impl fmt::Display for EdgeWeight {
     write!(f, "{}", self.0)
   }
 }
+// [impl->req~attractor-edge-weight-syntax~1]
+// [impl->req~attractor-edge-weight-order~1]

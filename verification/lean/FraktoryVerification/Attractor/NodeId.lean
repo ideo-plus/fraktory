@@ -73,6 +73,7 @@ theorem check_identifier_loop_spec (bytes : Slice Std.U8) (index : Std.Usize)
       exact hipre j hj hj0 (by scalar_tac)
   · exact ⟨h1, h2, hpre⟩
 
+-- [lean->req~attractor-node-id~1]
 /-- `check_identifier` はどのバイト列でも panic しない。`Ok` なら必ず規則を満たし、規則を満たすなら必ず `Ok`。 -/
 theorem check_identifier_spec (bytes : Slice Std.U8) :
     check_identifier bytes ⦃ r => (r = .Ok () ↔ IsIdentifier bytes.val) ⦄ := by
@@ -100,6 +101,7 @@ theorem check_identifier_spec (bytes : Slice Std.U8) :
       rintro ⟨_, hstart, _⟩
       simp_all
 
+-- [lean->req~attractor-node-id~1]
 /-- `as_bytes` が `b` を返し、`String` の `from` が panic しないなら、`parse` は panic せず、
 `Ok` なら `b` は規則を満たし、`Err` なら `b` は規則を満たさない（規則を満たす入力は必ず `Ok`）。 -/
 theorem NodeId.parse_spec (text : Str) (b : Slice Std.U8) (hb : core.str.Str.as_bytes text = ok b)

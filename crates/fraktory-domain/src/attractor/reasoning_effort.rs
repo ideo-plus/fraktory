@@ -43,3 +43,4 @@ impl fmt::Display for ReasoningEffort {
     f.write_str(self.name())
   }
 }
+// [impl->req~attractor-reasoning-effort-names~1]

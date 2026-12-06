@@ -10,6 +10,7 @@ namespace fraktory_domain
 
 open attractor.edge_weight
 
+-- [lean->req~attractor-edge-weight-order~1]
 /-- `cmp` は panic せず、`lt`、`eq`、`gt` は中の i64 の `<`、`=`、`>` と一致する。 -/
 theorem EdgeWeight.cmp_spec (a b : EdgeWeight) :
     EdgeWeight.Insts.CoreCmpOrd.cmp a b ⦃ o =>
@@ -42,6 +43,7 @@ theorem EdgeWeight.cmp_trans (a b c : EdgeWeight)
   simp only [EdgeWeight.cmp_eq, ok.injEq, compare_lt_iff_lt] at *
   omega
 
+-- [lean->req~attractor-edge-weight-order~1]
 /-- 全順序: どの2つも、`lt`、`eq`、`gt` のちょうど1つになる。 -/
 theorem EdgeWeight.cmp_total (a b : EdgeWeight) :
     (EdgeWeight.Insts.CoreCmpOrd.cmp a b = ok .lt ∧ a.val < b.val) ∨

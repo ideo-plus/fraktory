@@ -50,3 +50,5 @@ impl fmt::Display for MaxRetries {
     write!(f, "{}", self.0)
   }
 }
+// [impl->req~attractor-max-retries-syntax~1]
+// [impl->req~attractor-max-retries-total-attempts~1]

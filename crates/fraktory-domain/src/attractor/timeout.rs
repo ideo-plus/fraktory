@@ -124,3 +124,7 @@ impl TimeUnit {
     }
   }
 }
+// [impl->req~attractor-timeout-syntax~1]
+// [impl->req~attractor-timeout-millis~1]
+// [impl->req~attractor-timeout-overflow~1]
+// [impl->req~attractor-timeout-display~1]
