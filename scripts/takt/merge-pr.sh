@@ -16,6 +16,8 @@
 #                    マージを拒否された
 # --dry-run は再評価までを行ってマージの前で止まり、確認の結果だけを返す。引数の誤りは Outcome を書かずに
 # 終了コード 2 で止まる。
+# 再評価の実行を読む間隔は MERGE_PR_REEVAL_POLL_SECONDS（既定 5）、待つ期限は MERGE_PR_REEVAL_TIMEOUT_SECONDS
+# （既定 240）で変えられる。どちらも単位を付けない秒数で渡す（間隔は 0.5 のような小数でもよい。期限は整数）。
 #
 # Check unresolved comments は次に review-thread-resolution が走るまで前の結果のまま残るので、success でも
 # その後に付いたコメントを見ていないことがある。そこでマージの直前に review-thread-resolution.yml を
