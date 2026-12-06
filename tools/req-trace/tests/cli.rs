@@ -55,10 +55,8 @@ impl Tree {
 
   /// The requirements and the four covering files, changed by `edit`.
   fn covered(name: &str, edit: impl FnOnce(&mut Vec<(&'static str, String)>)) -> Self {
-    let mut files: Vec<(&'static str, String)> = vec![
-      ("docs/attractor.md", String::from(REQUIREMENTS)),
-      ("docs/attractor.sections.tsv", String::from(SECTIONS)),
-    ];
+    let mut files: Vec<(&'static str, String)> =
+      vec![("docs/attractor.md", String::from(REQUIREMENTS)), ("docs/attractor.sections.tsv", String::from(SECTIONS))];
     files.extend(COVERING_FILES.iter().map(|(path, text)| (*path, String::from(*text))));
     edit(&mut files);
     let borrowed: Vec<(&str, &str)> = files.iter().map(|(path, text)| (*path, text.as_str())).collect();
@@ -205,7 +203,11 @@ fn text_that_looks_like_a_tag_but_is_not_one_fails() {
 #[test]
 fn a_requirement_defined_twice_fails() {
   let output = Tree::covered("duplicate", |files| {
-    append(files, "docs/attractor.md", "\n`req~total-attempts~2`\n\nX は、Y しなければならない。\n\n- 出典: §2.6\n- EARS の型: 常時\n\nNeeds: impl\n");
+    append(
+      files,
+      "docs/attractor.md",
+      "\n`req~total-attempts~2`\n\nX は、Y しなければならない。\n\n- 出典: §2.6\n- EARS の型: 常時\n\nNeeds: impl\n",
+    );
   })
   .trace();
   let report = stdout(&output);
@@ -282,7 +284,9 @@ fn a_tag_pointing_to_a_draft_requirement_fails() {
   let report = stdout(&output);
   assert_eq!(output.status.code(), Some(1), "{report}");
   assert!(
-    report.contains("crates/a/src/max_retries.rs:3: [impl->req~not-yet~1] の指す要求は draft（draft を外してからタグを付ける）"),
+    report.contains(
+      "crates/a/src/max_retries.rs:3: [impl->req~not-yet~1] の指す要求は draft（draft を外してからタグを付ける）"
+    ),
     "{report}"
   );
   assert!(report.contains("draft でない要求 1 件、すべての種類で覆われた要求 1 件"), "{report}");
@@ -332,7 +336,10 @@ fn a_status_line_that_does_not_mark_one_requirement_as_draft_fails() {
     ("approved", DRAFT_REQUIREMENT.replace("Status: draft", "Status: approved")),
     ("capitalized", DRAFT_REQUIREMENT.replace("Status: draft", "Status: Draft")),
     ("twice", DRAFT_REQUIREMENT.replace("Status: draft\n", "Status: draft\nStatus: draft\n")),
-    ("after-needs", DRAFT_REQUIREMENT.replace("Status: draft\nNeeds: impl, utest\n", "Needs: impl, utest\nStatus: draft\n")),
+    (
+      "after-needs",
+      DRAFT_REQUIREMENT.replace("Status: draft\nNeeds: impl, utest\n", "Needs: impl, utest\nStatus: draft\n"),
+    ),
   ] {
     let output = Tree::covered(label, |files| append(files, "docs/attractor.md", &requirements)).trace();
     let report = stdout(&output);
@@ -359,8 +366,7 @@ fn probe(statement: &str, ears: Option<&str>, source: Option<&str>) -> String {
 }
 
 fn trace_probe(name: &str, statement: &str, ears: Option<&str>, source: Option<&str>) -> (Option<i32>, String) {
-  let output =
-    Tree::covered(name, |files| append(files, "docs/attractor.md", &probe(statement, ears, source))).trace();
+  let output = Tree::covered(name, |files| append(files, "docs/attractor.md", &probe(statement, ears, source))).trace();
   (output.status.code(), stdout(&output))
 }
 
@@ -390,7 +396,11 @@ fn a_statement_that_breaks_the_ears_form_fails() {
     ("事象", "X は、A しなければならない。", "の文の書き出しが EARS の型（事象）と合わない"),
     ("状態", "空でない間、X は、A しなければならない。", "の文の書き出しが EARS の型（状態）と合わない"),
     ("常時", "A のとき、X は、B しなければならない。", "の文の書き出しが EARS の型（常時）と合わない"),
-    ("望まない振る舞い", "A とき、X は、B しなければならない。", "の文の書き出しが EARS の型（望まない振る舞い）と合わない"),
+    (
+      "望まない振る舞い",
+      "A とき、X は、B しなければならない。",
+      "の文の書き出しが EARS の型（望まない振る舞い）と合わない",
+    ),
     ("事象", "A しなければならない。", "の文の書き出しが EARS の型（事象）と合わない"),
   ] {
     let (code, report) = trace_probe("ears-ng", statement, Some(ears), Some("§2.6"));
@@ -408,7 +418,11 @@ fn a_requirement_without_a_statement_or_an_ears_type_fails() {
   assert_eq!(code, Some(1), "{report}");
   assert!(report.contains("EARS の型を読めない: - EARS の型: いつも"), "{report}");
   let output = Tree::covered("no-statement", |files| {
-    append(files, "docs/attractor.md", &probe("X は、A しなければならない。", Some("常時"), Some("§2.6")).replace("X は、A しなければならない。\n", ""))
+    append(
+      files,
+      "docs/attractor.md",
+      &probe("X は、A しなければならない。", Some("常時"), Some("§2.6")).replace("X は、A しなければならない。\n", ""),
+    )
   })
   .trace();
   let report = stdout(&output);
@@ -418,7 +432,8 @@ fn a_requirement_without_a_statement_or_an_ears_type_fails() {
 
 #[test]
 fn a_source_that_is_not_a_section_of_the_pinned_spec_fails() {
-  let (code, report) = trace_probe("no-section", "X は、A しなければならない。", Some("常時"), Some("§2.99（`x`）、付録 Z"));
+  let (code, report) =
+    trace_probe("no-section", "X は、A しなければならない。", Some("常時"), Some("§2.99（`x`）、付録 Z"));
   assert_eq!(code, Some(1), "{report}");
   assert!(report.contains("docs/attractor.md:20: 出典の §2.99 が仕様の節の一覧にない"), "{report}");
   assert!(report.contains("docs/attractor.md:20: 出典の 付録 Z が仕様の節の一覧にない"), "{report}");
@@ -452,10 +467,18 @@ fn the_section_list_is_reported_by_its_handling() {
 #[test]
 fn a_broken_section_list_fails() {
   for (label, sections, defect) in [
-    ("no-reason", SECTIONS.replace("\t対象外\t例", "\t対象外\t"), "docs/attractor.sections.tsv:4: 節の一覧の行を読めない（対象外と未着手には理由が要る）"),
+    (
+      "no-reason",
+      SECTIONS.replace("\t対象外\t例", "\t対象外\t"),
+      "docs/attractor.sections.tsv:4: 節の一覧の行を読めない（対象外と未着手には理由が要る）",
+    ),
     ("bad-kind", SECTIONS.replace("\t未着手\t", "\tあとで\t"), "docs/attractor.sections.tsv:5: 節の一覧の行を読めない"),
     ("bad-section", SECTIONS.replace("§2.13\t", "2.13\t"), "docs/attractor.sections.tsv:4: 節の一覧の行を読めない"),
-    ("twice", format!("{SECTIONS}§2.6\tNode Attributes\t要求\t\n"), "docs/attractor.sections.tsv:6: 節の一覧の行を読めない（§2.6 が2回ある）"),
+    (
+      "twice",
+      format!("{SECTIONS}§2.6\tNode Attributes\t要求\t\n"),
+      "docs/attractor.sections.tsv:6: 節の一覧の行を読めない（§2.6 が2回ある）",
+    ),
   ] {
     let output = Tree::covered(label, |files| files[1].1 = sections.clone()).trace();
     let report = stdout(&output);
@@ -517,10 +540,15 @@ fn a_utest_tag_that_is_not_on_a_running_test_fails() {
 
 #[test]
 fn a_utest_tag_in_a_file_no_test_target_reads_fails() {
-  for (label, main) in [("no-main", None), ("not-declared", Some("mod other;\n")), ("commented-out", Some("// mod total;\n"))] {
+  for (label, main) in
+    [("no-main", None), ("not-declared", Some("mod other;\n")), ("commented-out", Some("// mod total;\n"))]
+  {
     let output = Tree::covered(label, |files| {
       files.retain(|(name, _)| *name != "crates/a/tests/max_retries.rs");
-      files.push(("crates/a/tests/names/total.rs", String::from("// [utest->req~total-attempts~1]\n#[test]\nfn total() {}\n")));
+      files.push((
+        "crates/a/tests/names/total.rs",
+        String::from("// [utest->req~total-attempts~1]\n#[test]\nfn total() {}\n"),
+      ));
       if let Some(main) = main {
         files.push(("crates/a/tests/names/main.rs", String::from(main)));
       }
@@ -529,7 +557,9 @@ fn a_utest_tag_in_a_file_no_test_target_reads_fails() {
     let report = stdout(&output);
     assert_eq!(output.status.code(), Some(1), "{label}: {report}");
     assert!(
-      report.contains("crates/a/tests/names/total.rs:1: [utest->req~total-attempts~1] のファイルはテストのターゲットから読まれない"),
+      report.contains(
+        "crates/a/tests/names/total.rs:1: [utest->req~total-attempts~1] のファイルはテストのターゲットから読まれない"
+      ),
       "{label}: {report}"
     );
   }

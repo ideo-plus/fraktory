@@ -32,6 +32,10 @@ run = "scripts/syn-check.sh"
 description = "docs/requirements の要求が、コード、テスト、Quint、Lean のコメントのタグで覆われているかを確かめる。規則は docs/requirements/README.md にある"
 run = "scripts/trace-requirements.sh"
 
+[tasks.check-attractor-spec-sections]
+description = "docs/requirements/attractor.sections.tsv の節の一覧が、固定した版の attractor-spec.md と一致することを、その版を取ってきて確かめる"
+run = "scripts/attractor-spec-sections.sh"
+
 [tasks.test-trace-requirements]
 description = "リポジトリの写しでタグを外すか足し、要求の追跡の検査がタグの欠けと要求に無いタグで落ちることを確かめる"
 run = "scripts/test-trace-requirements.sh"
