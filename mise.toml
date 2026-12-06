@@ -33,7 +33,7 @@ description = "docs/requirements の要求が、コード、テスト、Quint、
 run = "scripts/trace-requirements.sh"
 
 [tasks.check-attractor-spec-sections]
-description = "docs/requirements/attractor.sections.tsv の節の一覧が、固定した版の attractor-spec.md と一致することを、その版を取ってきて確かめる"
+description = "docs/requirements/attractor.sections.tsv の節の一覧が、third_party/attractor に取り込んだ版の attractor-spec.md と一致することを確かめる"
 run = "scripts/attractor-spec-sections.sh"
 
 [tasks.test-trace-requirements]

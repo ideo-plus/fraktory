@@ -61,7 +61,7 @@ impl fmt::Display for FormProblem {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       | Self::NotOneSentence { full_stops } => write!(f, "の文が1文でない（「。」が {full_stops} 個ある）"),
-      | Self::NotShall => write!(f, "の文が「しなければならない。」で終わらない"),
+      | Self::NotShall => write!(f, "の文が「なければならない。」で終わらない"),
       | Self::Parenthetical => write!(f, "の文に括弧の補足がある"),
       | Self::Opening(ears) => write!(f, "の文の書き出しが EARS の型（{ears}）と合わない"),
     }
@@ -77,7 +77,7 @@ pub fn check(statement: &str, ears: Option<EarsType>) -> Vec<FormProblem> {
   if full_stops != 1 || !prose.ends_with('。') {
     problems.push(FormProblem::NotOneSentence { full_stops });
   }
-  if !prose.ends_with("しなければならない。") {
+  if !prose.ends_with("なければならない。") {
     problems.push(FormProblem::NotShall);
   }
   if prose.contains(['（', '）', '(', ')']) {

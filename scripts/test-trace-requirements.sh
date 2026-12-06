@@ -160,8 +160,8 @@ expect 1 '要求の文が2文だと落ちる' "$requirements:$(probe_line): $pro
 
 fresh_copy
 append_probe '仮の要求は、数えられる。' 常時 '出典: §2.1' 'Status: draft'
-expect 1 '「しなければならない。」で終わらない文は落ちる' \
-  "$requirements:$(probe_line): $probe の文が「しなければならない。」で終わらない"
+expect 1 '「なければならない。」で終わらない文は落ちる' \
+  "$requirements:$(probe_line): $probe の文が「なければならない。」で終わらない"
 
 fresh_copy
 append_probe '仮の要求は、検査（負の対照）で数えられなければならない。' 常時 '出典: §2.1' 'Status: draft'
@@ -224,19 +224,28 @@ printf '// [utest->req~attractor-node-id~1]\n#[test]\nfn never_compiled() {}\n' 
 expect 1 'テストのターゲットから読まれないファイルの utest のタグは落ちる' \
   "$file:1: [utest->req~attractor-node-id~1] のファイルはテストのターゲットから読まれない"
 
-# 節の一覧と固定した版の照合（attractor-spec-sections.sh）。固定した版を取ってくるので、ネットワークが要る。
-fresh_copy
-sed -i.bak 's/^\(§2\.13	\)Minimal Examples/\1Examples/' "$work/repo/$sections" && rm "$work/repo/$sections.bak"
-set +e
-output=$("$repo_root/scripts/attractor-spec-sections.sh" "$work/repo/$sections" 2>&1)
-status=$?
-set -e
-if [[ "$status" == 1 && "$output" == *'NG 節の番号と見出しが固定した版と違う'* ]]; then
-  printf 'OK  %s\n' '節の一覧の見出しを固定した版と変えると落ちる'
-else
-  printf 'NG  %s（終了コード %s、期待 1）\n出力:\n%s\n' '節の一覧の見出しを固定した版と変えると落ちる' "$status" "$output"
-  failures=$((failures + 1))
-fi
+# 節の一覧と取り込んだ版の照合（attractor-spec-sections.sh）。見出しを変えた一覧と、中身を変えた仕様のファイルで落ちる。
+expect_sections() {
+  local label=$1 want=$2 output status
+  set +e
+  output=$("$repo_root/scripts/attractor-spec-sections.sh" "$work/sections.tsv" "$work/spec.md" 2>&1)
+  status=$?
+  set -e
+  if [[ "$status" == 1 && "$output" == *"$want"* ]]; then
+    printf 'OK  %s\n' "$label"
+  else
+    printf 'NG  %s（終了コード %s、期待 1）\n出力:\n%s\n' "$label" "$status" "$output"
+    failures=$((failures + 1))
+  fi
+}
+
+cp "$repo_root/third_party/attractor/attractor-spec.md" "$work/spec.md"
+sed 's/^\(§2\.13	\)Minimal Examples/\1Examples/' "$repo_root/$sections" >"$work/sections.tsv"
+expect_sections '節の一覧の見出しを取り込んだ版と変えると落ちる' 'NG 節の番号と見出しが取り込んだ版と違う'
+
+cp "$repo_root/$sections" "$work/sections.tsv"
+printf '\n' >>"$work/spec.md"
+expect_sections '取り込んだ仕様のファイルを変えると落ちる' 'の sha256 が一覧と違う'
 
 if ((failures > 0)); then
   printf '%d 件のケースが期待と違った\n' "$failures" >&2

@@ -1,5 +1,6 @@
 # Attractor 仕様の節の一覧と、各節を要求でどう扱うか。規則は README.md の「出典の節の一覧」にある。
-# 1列目と2列目は固定した版から作る（scripts/attractor-spec-sections.sh --print）。3列目は 要求、対象外、未着手 のどれか。
+# 仕様は third_party/attractor/attractor-spec.md に取り込んだ版。1列目と2列目はそのファイルから作る（scripts/attractor-spec-sections.sh --print）。
+# 3列目は 要求、対象外、未着手 のどれかで、対象外と未着手は4列目に理由を書く。
 # source: https://github.com/strongdm/attractor/blob/fb57a55ed97372a27ac90102f436947e29f48426/attractor-spec.md
 # commit: fb57a55ed97372a27ac90102f436947e29f48426
 # sha256: 235354496e2bc35cba9822cded2ebd71ff35a8fb7fce4e51f52b2788586e92ec
