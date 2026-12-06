@@ -88,3 +88,5 @@ impl fmt::Display for Shape {
     f.write_str(self.name())
   }
 }
+// [impl->req~attractor-shape-names~1]
+// [impl->req~attractor-shape-handler-type~1]

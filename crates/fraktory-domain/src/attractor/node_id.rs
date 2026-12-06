@@ -66,3 +66,4 @@ const fn check_identifier(bytes: &[u8]) -> Result<(), ParseNodeIdError> {
   }
   Ok(())
 }
+// [impl->req~attractor-node-id~1]

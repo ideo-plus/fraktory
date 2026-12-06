@@ -49,6 +49,7 @@ fn custom_name() -> impl Strategy<Value = String> {
   })
 }
 
+// [utest->req~attractor-custom-handler-type~1]
 #[test]
 fn built_in_names_are_rejected_with_the_overlapping_handler() {
   for (name, built_in) in BUILT_INS_BY_NAME {
@@ -87,11 +88,13 @@ proptest! {
     let _ = CustomHandlerType::parse(&text);
   }
 
+  // [utest->req~attractor-custom-handler-type~1]
   #[test]
   fn non_empty_non_built_in_name_is_accepted_unchanged(text in custom_name()) {
     prop_assert_eq!(CustomHandlerType::parse(&text).map(|custom| custom.to_string()), Ok(text));
   }
 
+  // [utest->req~attractor-custom-handler-type~1]
   #[test]
   fn built_in_name_is_rejected_with_the_overlapping_handler(built_in in any_built_in_handler_type()) {
     prop_assert_eq!(

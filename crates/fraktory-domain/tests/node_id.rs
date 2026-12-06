@@ -99,6 +99,7 @@ fn broken_identifier() -> impl Strategy<Value = String> {
   )
 }
 
+// [utest->req~attractor-node-id~1]
 #[test]
 fn valid_identifiers_are_accepted_and_displayed_unchanged() {
   for text in ["a", "_", "A", "Z", "z", "__", "_1", "start", "node_1", "a0", "a9", "aZ", "az", "MyNode_42"] {
@@ -119,6 +120,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(NodeId::parse(""), Err(ParseNodeIdError::Empty));
 }
 
+// [utest->req~attractor-node-id~1]
 #[test]
 fn invalid_first_characters_are_rejected_as_invalid_start() {
   for text in ["0", "9a", "1_", "@a", "[a", "`a", "{a", "/a", ":a", " a", "-a", "é", "日本", "Ａ", "\u{80}"] {
@@ -126,6 +128,7 @@ fn invalid_first_characters_are_rejected_as_invalid_start() {
   }
 }
 
+// [utest->req~attractor-node-id~1]
 #[test]
 fn invalid_later_characters_are_rejected_with_their_char_index() {
   let cases = [
@@ -161,6 +164,7 @@ fn equality_is_by_value_and_case_sensitive() {
 }
 
 proptest! {
+  // [utest->req~attractor-node-id~1]
   /// N1 Acceptance and round trip.
   #[test]
   fn valid_identifier_is_accepted_and_round_trips(text in identifier(0..=63)) {
@@ -192,6 +196,7 @@ proptest! {
     prop_assert_eq!(NodeId::parse(&text), Err(ParseNodeIdError::InvalidCharacter { index }));
   }
 
+  // [utest->req~attractor-node-id~1]
   /// N4 For any string, the result equals what the rule expects.
   #[test]
   fn parse_agrees_with_the_rule_on_any_text(text in prop_oneof![any::<String>(), broken_identifier()]) {

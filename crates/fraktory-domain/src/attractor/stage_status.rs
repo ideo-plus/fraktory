@@ -49,3 +49,4 @@ impl fmt::Display for StageStatus {
     f.write_str(self.name())
   }
 }
+// [impl->req~attractor-stage-status-names~1]

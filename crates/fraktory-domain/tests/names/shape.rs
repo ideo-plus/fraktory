@@ -34,6 +34,7 @@ fn any_shape() -> impl Strategy<Value = Shape> {
   ]
 }
 
+// [utest->req~attractor-shape-names~1]
 #[test]
 fn each_spec_name_parses_to_its_shape() {
   for (name, shape) in SHAPES_BY_NAME {
@@ -46,6 +47,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(Shape::parse(""), Err(ParseShapeError::Empty));
 }
 
+// [utest->req~attractor-shape-names~1]
 #[test]
 fn unknown_names_and_variations_are_rejected_as_unlisted() {
   for text in ["ellipse", "circle", "Box", "mdiamond", " box", "box\n", "boxx"] {
@@ -53,6 +55,7 @@ fn unknown_names_and_variations_are_rejected_as_unlisted() {
   }
 }
 
+// [utest->req~attractor-shape-handler-type~1]
 #[test]
 fn handler_type_follows_spec_section_2_8() {
   let expected = [
@@ -77,6 +80,7 @@ proptest! {
     prop_assert_eq!(Shape::parse(&shape.to_string()), Ok(shape));
   }
 
+  // [utest->req~attractor-shape-names~1]
   #[test]
   fn only_names_in_the_table_are_accepted(
     text in prop_oneof![any::<String>(), proptest::sample::select(NAMES.to_vec()).prop_map(String::from), mutated_name(&NAMES)],

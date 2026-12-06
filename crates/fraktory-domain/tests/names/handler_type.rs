@@ -58,6 +58,7 @@ fn any_handler_type() -> impl Strategy<Value = HandlerType> {
   ]
 }
 
+// [utest->req~attractor-handler-type-classification~1]
 #[test]
 fn built_in_names_are_classified_as_built_in() {
   for (name, built_in) in BUILT_INS_BY_NAME {
@@ -65,6 +66,7 @@ fn built_in_names_are_classified_as_built_in() {
   }
 }
 
+// [utest->req~attractor-handler-type-classification~1]
 #[test]
 fn variations_of_built_in_names_are_classified_as_custom() {
   for text in ["Tool", "tool "] {
@@ -101,11 +103,13 @@ proptest! {
     let _ = HandlerType::parse(&text);
   }
 
+  // [utest->req~attractor-handler-type-classification~1]
   #[test]
   fn built_in_name_is_classified_as_built_in(built_in in any_built_in_handler_type()) {
     prop_assert_eq!(HandlerType::parse(&built_in.to_string()), Ok(HandlerType::BuiltIn(built_in)));
   }
 
+  // [utest->req~attractor-handler-type-classification~1]
   #[test]
   fn non_empty_non_built_in_name_is_classified_as_custom(text in custom_name()) {
     match HandlerType::parse(&text) {

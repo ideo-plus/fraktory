@@ -108,6 +108,7 @@ fn long_digits() -> impl Strategy<Value = String> {
     .prop_map(|(sign, digits)| format!("{sign}{digits}"))
 }
 
+// [utest->req~attractor-edge-weight-syntax~1]
 #[test]
 fn accepted_spellings_are_written_back_in_canonical_form() {
   for (text, written) in [("42", "42"), ("-1", "-1"), ("0", "0"), ("+7", "7"), ("-0", "0"), ("007", "7")] {
@@ -116,6 +117,7 @@ fn accepted_spellings_are_written_back_in_canonical_form() {
   }
 }
 
+// [utest->req~attractor-edge-weight-syntax~1]
 #[test]
 fn i64_bounds_are_accepted_and_beyond_them_is_out_of_range() {
   assert_eq!(EdgeWeight::parse("9223372036854775807"), Ok(EdgeWeight::new(i64::MAX)));
@@ -129,6 +131,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(EdgeWeight::parse(""), Err(ParseEdgeWeightError::Empty));
 }
 
+// [utest->req~attractor-edge-weight-syntax~1]
 #[test]
 fn malformed_texts_are_rejected_as_not_decimal() {
   for text in ["-", "+", "--1", "+-1", "1-", " 1", "1 ", "1.0", "1e3", "0x10", "１", "٣"] {
@@ -142,6 +145,7 @@ fn too_many_digits_are_out_of_range_but_a_trailing_letter_is_not_decimal() {
   assert_eq!(EdgeWeight::parse("99999999999999999999999x"), Err(ParseEdgeWeightError::NotDecimal));
 }
 
+// [utest->req~attractor-edge-weight-order~1]
 #[test]
 fn weights_compare_by_their_value() {
   let minus_one = EdgeWeight::parse("-1").expect("-1 は受理される");
@@ -160,12 +164,14 @@ proptest! {
     prop_assert_eq!(EdgeWeight::parse(&weight.to_string()), Ok(weight));
   }
 
+  // [utest->req~attractor-edge-weight-syntax~1]
   /// E2
   #[test]
   fn signed_decimal_with_leading_zeros_is_accepted((value, text) in valid_spelling()) {
     prop_assert_eq!(EdgeWeight::parse(&text), Ok(EdgeWeight::new(value)));
   }
 
+  // [utest->req~attractor-edge-weight-syntax~1]
   /// E3
   #[test]
   fn display_is_canonical((_, text) in valid_spelling()) {
@@ -179,12 +185,14 @@ proptest! {
     prop_assert_eq!(EdgeWeight::parse(&text), Err(ParseEdgeWeightError::NotDecimal), "{:?}", text);
   }
 
+  // [utest->req~attractor-edge-weight-syntax~1]
   /// E5
   #[test]
   fn integers_outside_i64_are_rejected_as_out_of_range(text in prop_oneof![out_of_range_integer(), long_digits()]) {
     prop_assert_eq!(EdgeWeight::parse(&text), Err(ParseEdgeWeightError::OutOfRange), "{:?}", text);
   }
 
+  // [utest->req~attractor-edge-weight-order~1]
   /// E6
   #[test]
   fn order_follows_the_i64_order(left in any::<i64>(), right in any::<i64>()) {

@@ -66,6 +66,7 @@ fn beyond_u32() -> impl Strategy<Value = String> {
   prop_oneof![((u64::from(u32::MAX) + 1)..=u64::MAX).prop_map(|value| value.to_string()), "[1-9][0-9]{20,39}",]
 }
 
+// [utest->req~attractor-max-retries-syntax~1]
 #[test]
 fn accepted_spellings_are_written_back_without_leading_zeros() {
   for (text, written) in [("0", "0"), ("3", "3"), ("007", "7"), ("4294967295", "4294967295")] {
@@ -79,6 +80,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(MaxRetries::parse(""), Err(ParseMaxRetriesError::Empty));
 }
 
+// [utest->req~attractor-max-retries-syntax~1]
 #[test]
 fn signs_spaces_and_fractions_are_rejected_as_not_decimal() {
   for text in ["-1", "+1", " 1", "1 ", "1.0", "1e3", "１", "99999999999999999999999x"] {
@@ -86,6 +88,7 @@ fn signs_spaces_and_fractions_are_rejected_as_not_decimal() {
   }
 }
 
+// [utest->req~attractor-max-retries-syntax~1]
 #[test]
 fn values_beyond_u32_are_rejected_as_overflow() {
   for text in ["4294967296", "99999999999999999999999"] {
@@ -93,6 +96,7 @@ fn values_beyond_u32_are_rejected_as_overflow() {
   }
 }
 
+// [utest->req~attractor-max-retries-total-attempts~1]
 #[test]
 fn total_attempts_include_the_first_run_without_overflow() {
   assert_eq!(MaxRetries::new(0).total_attempts(), 1);
@@ -108,12 +112,14 @@ proptest! {
     prop_assert_eq!(MaxRetries::parse(&retries.to_string()), Ok(retries));
   }
 
+  // [utest->req~attractor-max-retries-syntax~1]
   /// M2
   #[test]
   fn digits_with_leading_zeros_are_accepted((value, text) in valid_spelling()) {
     prop_assert_eq!(MaxRetries::parse(&text), Ok(MaxRetries::new(value)));
   }
 
+  // [utest->req~attractor-max-retries-syntax~1]
   /// M3
   #[test]
   fn display_has_no_leading_zero((_, text) in valid_spelling()) {
@@ -130,12 +136,14 @@ proptest! {
     prop_assert_eq!(MaxRetries::parse(&text), Err(ParseMaxRetriesError::NotDecimal), "{:?}", text);
   }
 
+  // [utest->req~attractor-max-retries-syntax~1]
   /// M5
   #[test]
   fn values_beyond_u32_are_rejected(text in beyond_u32()) {
     prop_assert_eq!(MaxRetries::parse(&text), Err(ParseMaxRetriesError::Overflow), "{:?}", text);
   }
 
+  // [utest->req~attractor-max-retries-total-attempts~1]
   /// M6
   #[test]
   fn total_attempts_is_one_more_than_retries(value in any::<u32>()) {

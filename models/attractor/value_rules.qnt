@@ -39,6 +39,7 @@ module value_rules {
     | StackManagerLoop => "stack.manager_loop"
   }
 
+  // [qnt->req~attractor-shape-handler-type~1]
   pure def handlerTypeOfShape(s: Shape): BuiltInHandlerType = match s {
     | Mdiamond => Start
     | Msquare => Exit
@@ -68,6 +69,7 @@ module value_rules {
     "4294967295" -> 4294967295,
   )
 
+  // [qnt->req~attractor-max-retries-total-attempts~1]
   pure def totalAttempts(retries: MaxRetries): int = retries + 1
 
   pure def unitMillis(u: TimeUnit): int = match u {
@@ -78,6 +80,7 @@ module value_rules {
     | Day => 86400000
   }
 
+  // [qnt->req~attractor-timeout-millis~1]
   // 量（上位と下位の32ビット）×単位のミリ秒を、上位と下位の32ビットで返す。
   // 単位のミリ秒は 2^27 未満、量の上位は高々 2^32 なので、途中の値は 2^60 未満で i64 に収まる。
   pure def millisWords(amountHigh: int, amountLow: int, u: TimeUnit): (int, int) = {
@@ -85,6 +88,7 @@ module value_rules {
     (amountHigh * unitMillis(u) + lowProduct / WORD, lowProduct % WORD)
   }
 
+  // [qnt->req~attractor-timeout-overflow~1]
   // ミリ秒の上位の32ビットが u32 に収まれば、ミリ秒は u64 に収まる。
   pure def timeoutFits(millisHigh: int): bool = millisHigh <= U32_MAX
 
@@ -122,6 +126,7 @@ module value_rules {
 
   pure val EDGE_WEIGHTS: Set[EdgeWeight] = EDGE_WEIGHT_SAMPLES.keys().map(text => EDGE_WEIGHT_SAMPLES.get(text))
 
+  // [qnt->req~attractor-edge-weight-order~1]
   pure def compareWeights(left: EdgeWeight, right: EdgeWeight): EdgeOrder =
     if (left < right) Less else if (left > right) Greater else Equal
 
@@ -211,6 +216,7 @@ module value_rules {
 
   action step = any { resolveShape, resolveMaxRetries, resolveTimeout, compareEdgeWeights }
 
+  // [qnt->req~attractor-shape-handler-type~1]
   val shapeMappingIsBijective = SHAPES.map(handlerTypeOfShape).size() == SHAPES.size()
 
   val namesAreDistinct = and {
@@ -223,11 +229,13 @@ module value_rules {
     (handler_text == "exit") iff (shape_text == "Msquare"),
   }
 
+  // [qnt->req~attractor-max-retries-total-attempts~1]
   val totalAttemptsIncludeFirstRun = total_attempts == -1 or total_attempts >= 1
 
   // u32 の値から作る総実行回数は u32::MAX + 1 = 2^32 以下で、u64 に収まる。
   val totalAttemptsAtMostTwoPow32 = total_attempts <= WORD
 
+  // [qnt->req~attractor-timeout-millis~1]
   val timeUnitsAreConsistent = and {
     unitMillis(Millisecond) == 1,
     unitMillis(Second) == 1000 * unitMillis(Millisecond),
@@ -236,6 +244,7 @@ module value_rules {
     unitMillis(Day) == 24 * unitMillis(Hour),
   }
 
+  // [qnt->req~attractor-timeout-overflow~1]
   // 解決した Timeout のミリ秒は 1 以上 u64::MAX 以下（下位と上位がともに 32ビットに収まり、0 でない）。
   // timeoutFits と同じ綴りの式で書かない。変異の置き換え元が1か所だけに当たるようにするため。
   val timeoutMillisFitInU64 = or {
@@ -250,6 +259,7 @@ module value_rules {
     },
   }
 
+  // [qnt->req~attractor-edge-weight-order~1]
   val edgeOrderIsTotal = EDGE_WEIGHTS.forall(a => EDGE_WEIGHTS.forall(b => and {
     (compareWeights(a, b) == Equal) iff (a == b),
     (compareWeights(a, b) == Less) iff (compareWeights(b, a) == Greater),

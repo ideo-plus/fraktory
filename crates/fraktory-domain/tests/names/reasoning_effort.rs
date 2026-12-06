@@ -13,6 +13,7 @@ fn any_reasoning_effort() -> impl Strategy<Value = ReasoningEffort> {
   prop_oneof![Just(ReasoningEffort::Low), Just(ReasoningEffort::Medium), Just(ReasoningEffort::High)]
 }
 
+// [utest->req~attractor-reasoning-effort-names~1]
 #[test]
 fn each_spec_name_parses_to_its_effort() {
   for (name, effort) in EFFORTS_BY_NAME {
@@ -25,6 +26,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(ReasoningEffort::parse(""), Err(ParseReasoningEffortError::Empty));
 }
 
+// [utest->req~attractor-reasoning-effort-names~1]
 #[test]
 fn variations_of_names_are_rejected_as_unlisted() {
   for text in ["Low", "med"] {
@@ -38,6 +40,7 @@ proptest! {
     prop_assert_eq!(ReasoningEffort::parse(&effort.to_string()), Ok(effort));
   }
 
+  // [utest->req~attractor-reasoning-effort-names~1]
   #[test]
   fn only_names_in_the_table_are_accepted(
     text in prop_oneof![any::<String>(), proptest::sample::select(NAMES.to_vec()).prop_map(String::from), mutated_name(&NAMES)],
