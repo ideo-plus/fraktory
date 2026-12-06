@@ -461,7 +461,7 @@ Fraktory は、node の属性 `llm_model`、`llm_provider`、`reasoning_effort` 
 
 - 出典: §2.6、付録 A（Node Attributes）
 - EARS の型: 常時
-- 補足: `reasoning_effort` の綴りは値オブジェクトの要求（推論の度合いの名前）が決める。3つの属性は、node の属性、stylesheet、グラフの既定の属性の順で決まる（§8 の要求「LLM の属性の決め方」）。`high` は、そのどれもが決めないときの既定である。
+- 補足: `reasoning_effort` の綴りは値オブジェクトの要求（推論の度合いの名前）が決める。3つの属性は、node の属性、stylesheet、グラフの既定の属性、handler とシステムの既定の順で決まる（§8 の要求「LLM の属性の決め方」）。`high` は、handler の既定も含めて、そのどれもが決めないときに使う。
 
 Status: draft
 Needs: impl, utest
@@ -1699,11 +1699,11 @@ Needs: impl, utest
 
 `req~attractor-handler-codergen-goal-expansion~1`
 
-プロンプトの変数を展開するとき、Fraktory は、`$goal` をグラフの `goal` の値で文字列として置き換えなければならない。
+プロンプトの変数を展開するとき、Fraktory は、`$goal` を、1つのプロンプトにつき1度だけ、グラフの `goal` の値で文字列として置き換えなければならない。
 
 - 出典: §2.5（`goal`）、§4.5、§11.6、§11.12
 - EARS の型: 事象
-- 補足: 組み込みの変数は `$goal` だけで、テンプレートの仕組みは使わない。変換としての展開は §9.2 の要求に書く。
+- 補足: 組み込みの変数は `$goal` だけで、テンプレートの仕組みは使わない。置き換えで入った文の中の `$goal` は展開し直さない。変数の展開の変換で展開したプロンプトは、ここでもう一度展開しない。変換としての展開は §9.2 の要求に書く。
 
 Status: draft
 Needs: impl, utest
@@ -2450,7 +2450,7 @@ Needs: impl, utest
 
 `req~attractor-lint-rule-condition-syntax~1`
 
-辺の条件式が条件式の文法で読めないならば、Fraktory は、`condition_syntax` の `ERROR` の診断を出さなければならない。
+空でない辺の条件式が条件式の文法で読めないならば、Fraktory は、`condition_syntax` の `ERROR` の診断を出さなければならない。
 
 - 出典: §7.2、§10.2、§11.2
 - EARS の型: 望まない振る舞い
@@ -2462,7 +2462,7 @@ Needs: impl, utest
 
 `req~attractor-lint-rule-stylesheet-syntax~1`
 
-グラフの `model_stylesheet` が stylesheet の文法で読めないならば、Fraktory は、`stylesheet_syntax` の `ERROR` の診断を出さなければならない。
+空でないグラフの `model_stylesheet` が stylesheet の文法で読めないならば、Fraktory は、`stylesheet_syntax` の `ERROR` の診断を出さなければならない。
 
 - 出典: §7.2、§8.2
 - EARS の型: 望まない振る舞い
@@ -2615,7 +2615,7 @@ Needs: impl, utest
 
 `req~attractor-stylesheet-specificity~1`
 
-1つの node に複数の規則が合うとき、Fraktory は、識別子、class、形、`*` の順に強い規則を使い、強さが同じなら後に書いた規則を使わなければならない。
+1つの node の1つの属性を設定する規則が複数合うとき、Fraktory は、その属性について、識別子、class、形、`*` の順に強い規則を使い、強さが同じなら後に書いた規則を使わなければならない。
 
 - 出典: §8.3、§8.6、§11.10
 - EARS の型: 事象
@@ -2639,7 +2639,7 @@ Needs: impl, utest
 
 `req~attractor-stylesheet-resolution-order~1`
 
-node の LLM の属性を決めるとき、Fraktory は、node の属性、合う規則のうち最も強い規則、グラフの既定の属性、handler とシステムの既定の順で、最初に決まる値を使わなければならない。
+node の LLM の属性を決めるとき、Fraktory は、属性ごとに、node の属性、その属性を設定する合う規則のうち最も強い規則、グラフの既定の属性、handler とシステムの既定の順で、最初に決まる値を使わなければならない。
 
 - 出典: §8.5
 - EARS の型: 事象
@@ -2692,11 +2692,11 @@ Needs: impl, utest
 
 `req~attractor-transform-variable-expansion~1`
 
-変数の展開の変換を当てるとき、Fraktory は、node の `prompt` の `$goal` を、グラフの `goal` の値で置き換えなければならない。
+変数の展開の変換を当てるとき、Fraktory は、node の `prompt` の `$goal` を、1つのプロンプトにつき1度だけ、グラフの `goal` の値で置き換えなければならない。
 
 - 出典: §9.2、§11.11
 - EARS の型: 事象
-- 補足: codergen の handler も実行時に `$goal` を展開する（§4.5 の要求）。
+- 補足: 置き換えで入った文の中の `$goal` は展開し直さない。codergen の handler は、この変換で展開したプロンプトをもう一度展開しない（§4.5 の要求「$goal の展開」）。
 
 Status: draft
 Needs: impl, utest
@@ -2920,7 +2920,7 @@ Needs: impl, utest
 
 `req~attractor-status-file-auto-status~1`
 
-node の `auto_status` が真で handler が `status.json` を書かなかったとき、Fraktory は、`outcome` が `success`、`notes` が `auto-status: handler completed without writing status` の結果を作らなければならない。
+node の `auto_status` が真で、handler が誤りなく終わり、`status.json` を書かなかったとき、Fraktory は、`outcome` が `success`、`notes` が `auto-status: handler completed without writing status` の結果を作らなければならない。
 
 - 出典: §2.6（`auto_status`）、付録 C
 - EARS の型: 事象
