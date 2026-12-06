@@ -258,7 +258,7 @@ impl Merge {
   }
 
   fn reevaluate(&mut self) -> Result<Reevaluation, String> {
-    let poll = seconds_from_env("MERGE_PR_REEVAL_POLL_SECONDS", 5)?;
+    let poll = poll_interval_from_env("MERGE_PR_REEVAL_POLL_SECONDS", 5.0)?;
     self.timeout_seconds = seconds_from_env("MERGE_PR_REEVAL_TIMEOUT_SECONDS", 240)?;
     let dispatch = command::combined(
       "gh",
@@ -310,7 +310,7 @@ impl Merge {
       if started.elapsed().as_secs() >= self.timeout_seconds {
         return Ok(Reevaluation::TimedOut);
       }
-      thread::sleep(Duration::from_secs(poll));
+      thread::sleep(poll);
     }
     let conclusion = match self.run_conclusion.as_str() {
       | "success" => RunConclusion::Success,
@@ -541,6 +541,15 @@ fn is_utc_timestamp(text: &str) -> bool {
 /// Sums the numbers that `--paginate --jq length` prints, one per page. A line that is not a number counts as 0.
 fn sum_lines(text: &str) -> u64 {
   text.lines().map(|line| line.trim().parse::<u64>().unwrap_or(0)).fold(0, u64::saturating_add)
+}
+
+/// The interval between reads of the run. Like `sleep`, it takes fractional seconds (`0.5`).
+fn poll_interval_from_env(name: &str, default: f64) -> Result<Duration, String> {
+  let seconds = match env::var(name) {
+    | Ok(value) if !value.is_empty() => value.parse().map_err(|_| format!("{name} が秒数でない: {value}"))?,
+    | _ => default,
+  };
+  Duration::try_from_secs_f64(seconds).map_err(|_| format!("{name} が秒数でない: {seconds}"))
 }
 
 fn seconds_from_env(name: &str, default: u64) -> Result<u64, String> {

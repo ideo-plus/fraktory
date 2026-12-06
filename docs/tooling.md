@@ -65,7 +65,7 @@ loop {
 2. 判断の型と関数の形を決めます（入力の型、結果、理由）。`crates/fraktory-tool-decision/src/` にツールの名前のモジュールを足し、`scripts/verify-lean.sh` の `tool_decision_start_from` に判断の関数を足して、`mise run verify-lean generate` で Lean に変換できることを先に小さく確かめます。変換できない書き方は、[lean-verification.md](lean-verification.md) の「適用範囲の制約」に足します。
 3. 判断をライブラリに移します。例のテストと proptest を `crates/fraktory-tool-decision/tests/` に書きます。
 4. `xtask/src/` に命令を足し、`xtask/src/main.rs` の分岐に名前を足します。外側は判断が求めるものを読んで渡すだけにします。統合テストを `xtask/tests/` に書きます。
-5. 入口を `cargo xtask <命令>` の1行にします。mise のタスクは `run = "cargo xtask <命令>"` にします。`scripts/` の入口を残すときは、`scripts/takt/merge-pr.sh` のように、ワークスペースの `Cargo.toml` を指して xtask を動かします（`cargo xtask` の alias は作業ディレクトリの `.cargo/config.toml` から引かれるため、呼び出し元の作業ディレクトリが別のリポジトリだと見つからない）。
+5. 入口を `cargo xtask <命令>` の1行にします。mise のタスクは `run = "cargo xtask <命令>"` にします。`scripts/` の入口を残すときは、`scripts/takt/merge-pr.sh` のように、ワークスペースの中で xtask をビルドしてから、作業ディレクトリを変えずにビルドした xtask を動かします。`cargo xtask` の alias と `rust-toolchain.toml` は作業ディレクトリから引かれるので、呼び出し元の作業ディレクトリが別のリポジトリ（`test-merge-pr.sh` の一時リポジトリなど）だと、alias が見つからないか、別の版の Rust でビルドしてしまうためです。
 6. Lean の証明を `verification/lean/FraktoryVerification/Tooling/` に書き、`FraktoryVerification.lean` から import します。
 7. 判断をわざと崩し、proptest と Lean の証明の両方が落ちることを確かめます。
 

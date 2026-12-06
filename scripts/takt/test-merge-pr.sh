@@ -15,7 +15,8 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# merge-pr.sh は置き場所からワークスペースを探して cargo xtask を呼ぶ入口なので、写さずにその場所のまま動かす。
+# merge-pr.sh は置き場所からワークスペースを探して xtask を動かす入口なので、写さずにその場所のまま bash で動かす
+# （git show で取り出した移行前の merge-pr.sh のように、実行の権限がなくても動かせる）。
 merge_pr=${1:-$repo_root/scripts/takt/merge-pr.sh}
 merge_pr=$(cd "$(dirname "$merge_pr")" && pwd)/$(basename "$merge_pr")
 failures=0
@@ -230,7 +231,7 @@ add_review() {
 expect() {
   local want=$1 want_merge=$2 label=$3 output rc=0 merges
   shift 4
-  output=$(PATH="$work/bin:$PATH" GH_STUB_DIR=$stub "$merge_pr" "$@" 2>"$stub/stderr") || rc=$?
+  output=$(PATH="$work/bin:$PATH" GH_STUB_DIR=$stub bash "$merge_pr" "$@" 2>"$stub/stderr") || rc=$?
   merges=$(grep -E '^pr merge ' "$stub/calls" | paste -sd'|' - || true)
   if [[ $rc -eq 0 && $output == "$want" && ${merges:--} == "$want_merge" ]]; then
     printf 'ok  %-8s %s\n' "$want" "$label"
@@ -393,7 +394,7 @@ expect SUCCESS "$(merged 30 "$feature_head")" '2回目: 新しい再評価がそ
 
 setup bad-arg feature pass pass 0
 rc=0
-PATH="$work/bin:$PATH" GH_STUB_DIR=$stub "$merge_pr" 24x >"$stub/stdout" 2>/dev/null || rc=$?
+PATH="$work/bin:$PATH" GH_STUB_DIR=$stub bash "$merge_pr" 24x >"$stub/stdout" 2>/dev/null || rc=$?
 if [[ $rc -eq 2 && ! -s $stub/stdout && ! -s $stub/calls ]]; then
   printf 'ok  %-8s %s\n' usage '数字でない引数は、gh を呼ばずに使い方の誤りで止まる'
 else

@@ -27,7 +27,7 @@
 # dispatch には gh の認証に actions の書き込み権限が要る。
 #
 # 判断は crates/fraktory-tool-decision の merge_pr::decide に、GitHub を読んで動かす部分は xtask の merge-pr に
-# ある。このファイルは cargo xtask merge-pr を呼ぶだけの入口で、上の引数、出力、終了コードの約束を保つ。
+# ある。このファイルは xtask の merge-pr を動かすだけの入口で、上の引数、出力、終了コードの約束を保つ。
 # 組み方は docs/tooling.md にある。
 #
 # マージはマージキューと自動マージを前提にする。gh pr merge --auto を試し、自動マージが設定されたか、
@@ -42,7 +42,8 @@ if [[ -z "${HOME:-}" ]]; then
   export HOME
 fi
 
-# cargo xtask の alias は作業ディレクトリの .cargo/config.toml から引かれる。gh と git は呼び出し元の作業ディレクトリ
-# で動かすので、alias と同じ中身をワークスペースの Cargo.toml を指して呼ぶ。
+# xtask はワークスペースの中でビルドし（rust-toolchain.toml と .cargo/config.toml がワークスペースの版で効く）、
+# gh と git が呼び出し元のリポジトリを見るように、作業ディレクトリを変えずに動かす。
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
-exec cargo run --quiet --locked --manifest-path "$repo_root/Cargo.toml" --package xtask -- merge-pr "$@"
+(cd "$repo_root" && CARGO_TARGET_DIR="$repo_root/target" cargo build --quiet --locked --package xtask)
+exec "$repo_root/target/debug/xtask" merge-pr "$@"
