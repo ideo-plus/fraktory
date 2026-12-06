@@ -13,12 +13,13 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 
 # 写しを作り直す。ケースごとに前のケースの変更を残さない。verification/lean の .lake（約8GB）は写さない。
+# -L でシンボリックリンクを実体にして写し、ケースの書き込みが写しの外に届かないようにする。
 fresh_copy() {
   rm -rf "$work/repo"
   mkdir -p "$work/repo/docs" "$work/repo/verification/lean"
-  cp -R "$repo_root/docs/requirements" "$work/repo/docs/requirements"
-  cp -R "$repo_root/crates" "$repo_root/models" "$work/repo/"
-  cp -R "$repo_root/verification/lean/FraktoryVerification" "$work/repo/verification/lean/"
+  cp -RL "$repo_root/docs/requirements" "$work/repo/docs/requirements"
+  cp -RL "$repo_root/crates" "$repo_root/models" "$work/repo/"
+  cp -RL "$repo_root/verification/lean/FraktoryVerification" "$work/repo/verification/lean/"
 }
 
 # パターンを含む行をすべて消す。消した行が1つもなければ、ケースの前提が崩れているので止める。

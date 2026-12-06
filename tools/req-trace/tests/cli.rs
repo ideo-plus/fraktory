@@ -230,3 +230,13 @@ fn readme_and_hidden_directories_are_skipped() {
   .trace();
   assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_under_a_directory_is_an_error() {
+  let tree = Tree::covered("symlink", |_| {});
+  std::os::unix::fs::symlink(tree.root.join("models"), tree.root.join("crates/a/linked")).expect("create the link");
+  let output = tree.trace();
+  assert_eq!(output.status.code(), Some(2), "{}", stdout(&output));
+  assert!(String::from_utf8_lossy(&output.stderr).contains("はシンボリックリンクなので読まない"));
+}

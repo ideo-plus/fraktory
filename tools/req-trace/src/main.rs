@@ -6,7 +6,7 @@
 //!
 //! Usage: `req-trace --spec <file or dir>... --src <file or dir>...`. A directory given to `--spec` is read for every
 //! Markdown file except `README.md`, and a directory given to `--src` for every `.rs`, `.qnt`, and `.lean` file.
-//! Hidden directories (such as `.lake`) are skipped.
+//! Hidden files and directories (such as `.lake`) are skipped, and a symbolic link under a directory is an error.
 //!
 //! Exits with 0 when every requirement is covered by every artifact type it needs and every tag points to a
 //! requirement that needs its type, with 1 when there is a defect, and with 2 on a usage or I/O error.
@@ -297,8 +297,9 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
   path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| extensions.contains(&extension))
 }
 
-/// `root` itself when it is a file, or every file under it that `wanted` accepts, in a stable order. A missing root is
-/// an error, so that a typo in the command line cannot pass the trace by reading nothing.
+/// `root` itself when it is a file, or every file under it that `wanted` accepts, in a stable order. Hidden files and
+/// directories are skipped. A missing root and a symbolic link under it are errors, so that a typo in the command line
+/// cannot pass the trace by reading nothing, and a link cannot bring in files from outside the root.
 fn files_under(root: &Path, wanted: fn(&Path) -> bool) -> Result<Vec<PathBuf>, String> {
   if root.is_file() {
     return Ok(vec![root.to_owned()]);
@@ -308,12 +309,17 @@ fn files_under(root: &Path, wanted: fn(&Path) -> bool) -> Result<Vec<PathBuf>, S
   while let Some(directory) = pending.pop() {
     let entries = fs::read_dir(&directory).map_err(|error| format!("{} を読めない: {error}", directory.display()))?;
     for entry in entries {
-      let path = entry.map_err(|error| format!("{} を読めない: {error}", directory.display()))?.path();
-      let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-      if path.is_dir() {
-        if !name.starts_with('.') {
-          pending.push(path);
-        }
+      let entry = entry.map_err(|error| format!("{} を読めない: {error}", directory.display()))?;
+      let path = entry.path();
+      if entry.file_name().to_string_lossy().starts_with('.') {
+        continue;
+      }
+      let file_type = entry.file_type().map_err(|error| format!("{} を読めない: {error}", path.display()))?;
+      if file_type.is_symlink() {
+        return Err(format!("{} はシンボリックリンクなので読まない（走査する場所の外を読まないため）", path.display()));
+      }
+      if file_type.is_dir() {
+        pending.push(path);
       } else if wanted(&path) {
         files.push(path);
       }

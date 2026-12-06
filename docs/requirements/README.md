@@ -76,7 +76,7 @@ Needs: impl, utest, qnt, lean
 
 ## 検査
 
-`tools/req-trace` の検査が、`docs/requirements` の要求（`README.md` を除く）と、`crates`、`models`、`verification/lean` の `.rs`、`.qnt`、`.lean` のタグを突き合わせます。隠しディレクトリ（`.lake` など）は読みません。
+`tools/req-trace` の検査が、`docs/requirements` の要求（`README.md` を除く）と、`crates`、`models`、`verification/lean` の `.rs`、`.qnt`、`.lean` のタグを突き合わせます。隠しファイルと隠しディレクトリ（`.lake` など）は読みません。走査する場所の中にシンボリックリンクがあると、場所の外を読まないように、終了コード 2 で止まります。
 
 ```sh
 mise run trace-requirements
