@@ -498,6 +498,8 @@ fn a_utest_tag_on_a_running_test_passes() {
   for (path, text) in [
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n/// Doc.\n#[test]\n#[allow(clippy::x)]\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test] // regression\nfn total() {}\n"),
+    ("crates/a/tests/max_retries.rs", "//// [utest->req~total-attempts~1]\n#[test]\nfn total() {}\n"),
+    ("crates/a/tests/max_retries.rs", "mod enabled {\n  // [utest->req~total-attempts~1]\n  #[test]\n  fn total() {}\n}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\n#[doc = \"values[i]//suffix\"\n]\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\n#[doc = \"See:\nhttp://example.test/\"]\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\n#[doc = r#\"Example: \"//suffix\"#]\nfn total() {}\n"),
@@ -530,6 +532,7 @@ fn a_utest_tag_that_is_not_on_a_running_test_fails() {
     ("helper", "// [utest->req~total-attempts~1]\nfn helper() {}\n#[test]\nfn total() {}\n"),
     ("ignored", "// [utest->req~total-attempts~1]\n#[test]\n#[ignore = \"weekly\"]\nfn total() {}\n"),
     ("cfg", "// [utest->req~total-attempts~1]\n#[cfg(any())]\n#[test]\nfn total() {}\n"),
+    ("cfg-module", "#[cfg(any())]\nmod disabled {\n  // [utest->req~total-attempts~1]\n  #[test]\n  fn total() {}\n}\n"),
     ("cfg-attr", "// [utest->req~total-attempts~1]\n#[test]\n#[cfg_attr(not(feature = \"x\"), ignore)]\nfn total() {}\n"),
     ("in-body", "#[test]\nfn total() {\n  // [utest->req~total-attempts~1]\n  check();\n}\n"),
     (
@@ -608,6 +611,11 @@ fn a_tag_inside_a_literal_is_not_a_tag_comment() {
       "pub fn total_attempts() {}\nconst S: &str = \"// [impl->req~total-attempts~1]\";\n",
     ),
     ("doc-comment", "crates/a/src/max_retries.rs", "/// [impl->req~total-attempts~1]\npub fn total_attempts() {}\n"),
+    (
+      "block-comment",
+      "crates/a/tests/max_retries.rs",
+      "/*\n// [utest->req~total-attempts~1]\n*/\n#[test]\nfn total() {}\n",
+    ),
   ] {
     let output = Tree::covered(label, |files| {
       files.retain(|(name, _)| *name != path);

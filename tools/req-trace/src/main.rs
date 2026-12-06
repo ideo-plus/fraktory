@@ -553,7 +553,7 @@ fn read_tags(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<Coverage
             tokens = Some(test_site::SourceTokens::lex(text));
           }
           let lexed = tokens.as_ref().and_then(Option::as_ref);
-          let in_comment = !rust || lexed.is_some_and(|tokens| tokens.is_line_comment(index + 1, line));
+          let in_comment = !rust || test_site::is_line_comment(text, index + 1);
           let on_running_test =
             artifact_type == "utest" && lexed.is_some_and(|tokens| tokens.has_running_test_after(index + 1));
           tags.push(CoverageTag { artifact_type, target, location: location.clone(), on_running_test, in_comment });

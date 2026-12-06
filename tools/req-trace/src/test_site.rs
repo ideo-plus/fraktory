@@ -12,7 +12,7 @@ use std::{
   str::FromStr,
 };
 
-use proc_macro2::{Delimiter, LineColumn, Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 
 #[derive(Debug)]
 enum Kind {
@@ -36,34 +36,33 @@ struct Token {
   line: usize,
   /// Whether the token is inside the group of a `switch!` macro.
   in_switch: bool,
+  /// Whether the token is inside the braces of an item with `#[cfg]` or `#[cfg_attr]`, such as a module that may be
+  /// compiled out.
+  conditional: bool,
 }
 
-/// The tokens of a Rust source file, flattened out of their groups in source order, and where its literals are.
+/// Where a token sits among its enclosing groups.
+#[derive(Debug, Clone, Copy)]
+struct Context {
+  in_switch: bool,
+  conditional: bool,
+}
+
+/// The tokens of a Rust source file, flattened out of their groups in source order.
 pub struct SourceTokens {
   tokens: Vec<Token>,
-  /// The start and the end of every literal, those inside attributes and doc comments included.
-  literals: Vec<(LineColumn, LineColumn)>,
 }
+
+/// An identifier that stands in for a line, to find out whether the line is code or inside a literal or a comment.
+const PROBE: &str = "__req_trace_probe__";
 
 impl SourceTokens {
   /// The tokens of `text`, or `None` when the lexer rejects it.
   pub fn lex(text: &str) -> Option<Self> {
     let stream = TokenStream::from_str(text).ok()?;
-    let mut literals = Vec::new();
-    collect_literals(stream.clone(), &mut literals);
     let mut tokens = Vec::new();
-    flatten(stream, false, &mut tokens);
-    Some(Self { tokens, literals })
-  }
-
-  /// Whether the line `line` (from 1), whose text is `text`, is a line comment of its own: it starts with `//` (not a
-  /// doc comment) and is not inside a literal such as a raw string.
-  pub fn is_line_comment(&self, line: usize, text: &str) -> bool {
-    let text = text.trim_start();
-    text.starts_with("//")
-      && !text.starts_with("///")
-      && !text.starts_with("//!")
-      && !self.literals.iter().any(|(start, end)| start.line <= line && line <= end.line)
+    flatten(stream, Context { in_switch: false, conditional: false }, &mut tokens);
+    Some(Self { tokens })
   }
 
   /// Whether the code that starts after the line `tag_line` (from 1) is a test that runs: a function with `#[test]` or
@@ -73,6 +72,9 @@ impl SourceTokens {
     let Some(start) = tokens.iter().position(|token| token.line > tag_line) else {
       return false;
     };
+    if tokens[start].conditional {
+      return false;
+    }
     let (attributes, next) = outer_attributes(tokens, start);
     if is_function_at(tokens, next) {
       return runs(&attributes, &["test", "quint_run"]);
@@ -86,7 +88,7 @@ impl SourceTokens {
     let tokens = &self.tokens;
     let mut index = 0;
     while index < tokens.len() {
-      if !matches!(tokens[index].kind, Kind::Attribute { inner: false, .. }) {
+      if tokens[index].conditional || !matches!(tokens[index].kind, Kind::Attribute { inner: false, .. }) {
         index += 1;
         continue;
       }
@@ -107,29 +109,53 @@ fn runs(attributes: &[&str], tests: &[&str]) -> bool {
     && !attributes.iter().any(|path| matches!(*path, "ignore" | "cfg" | "cfg_attr"))
 }
 
-fn collect_literals(stream: TokenStream, literals: &mut Vec<(LineColumn, LineColumn)>) {
-  for tree in stream {
-    match tree {
-      | TokenTree::Literal(literal) => literals.push((literal.span().start(), literal.span().end())),
-      | TokenTree::Group(group) => collect_literals(group.stream(), literals),
-      | TokenTree::Ident(_) | TokenTree::Punct(_) => {},
-    }
+/// Whether the line `line` (from 1) of `text` is a line comment of its own: it starts with `//` and is not a doc
+/// comment (`///` but not `////`, or `//!`), and it is not inside a literal or a block comment. The lexer decides the
+/// last part: with the line replaced by an identifier, the identifier is a token only when the line was code level.
+pub fn is_line_comment(text: &str, line: usize) -> bool {
+  let Some(line_text) = text.lines().nth(line - 1).map(str::trim_start) else {
+    return false;
+  };
+  let doc = (line_text.starts_with("///") && !line_text.starts_with("////")) || line_text.starts_with("//!");
+  if !line_text.starts_with("//") || doc {
+    return false;
   }
+  let probed: String = text
+    .lines()
+    .enumerate()
+    .map(|(index, original)| if index + 1 == line { PROBE } else { original })
+    .collect::<Vec<_>>()
+    .join("\n");
+  TokenStream::from_str(&probed).is_ok_and(|stream| has_probe(stream, line))
 }
 
-fn flatten(stream: TokenStream, in_switch: bool, tokens: &mut Vec<Token>) {
+fn has_probe(stream: TokenStream, line: usize) -> bool {
+  stream.into_iter().any(|tree| match tree {
+    | TokenTree::Ident(ident) => ident == PROBE && ident.span().start().line == line,
+    | TokenTree::Group(group) => has_probe(group.stream(), line),
+    | TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+  })
+}
+
+/// Flattens `stream` into `tokens`. An item whose outer attributes include `#[cfg]` or `#[cfg_attr]` marks the tokens
+/// in its braces as conditional; a `;` ends an item without braces.
+fn flatten(stream: TokenStream, context: Context, tokens: &mut Vec<Token>) {
   let trees: Vec<TokenTree> = stream.into_iter().collect();
+  let mut conditional_item = false;
   let mut index = 0;
   while index < trees.len() {
     let line = trees[index].span().start().line;
-    let token = |kind| Token { kind, line, in_switch };
+    let Context { in_switch, conditional } = context;
+    let token = |kind| Token { kind, line, in_switch, conditional };
     match &trees[index] {
       | TokenTree::Punct(punct) if punct.as_char() == '#' => {
         let inner = matches!(trees.get(index + 1), Some(TokenTree::Punct(bang)) if bang.as_char() == '!');
         let group = index + 1 + usize::from(inner);
         match trees.get(group) {
           | Some(TokenTree::Group(attribute)) if attribute.delimiter() == Delimiter::Bracket => {
-            tokens.push(token(Kind::Attribute { inner, path: attribute_path(attribute.stream()) }));
+            let path = attribute_path(attribute.stream());
+            conditional_item |= !inner && matches!(path.as_str(), "cfg" | "cfg_attr");
+            tokens.push(token(Kind::Attribute { inner, path }));
             index = group;
           },
           | _ => tokens.push(token(Kind::Other)),
@@ -148,11 +174,24 @@ fn flatten(stream: TokenStream, in_switch: bool, tokens: &mut Vec<Token>) {
         let opens_switch = index >= 2
           && matches!(&trees[index - 1], TokenTree::Punct(bang) if bang.as_char() == '!')
           && matches!(&trees[index - 2], TokenTree::Ident(name) if name == "switch");
+        let inner = Context {
+          in_switch: in_switch || opens_switch,
+          conditional: conditional || (conditional_item && group.delimiter() == Delimiter::Brace),
+        };
+        if group.delimiter() == Delimiter::Brace {
+          conditional_item = false;
+        }
         tokens.push(token(Kind::Open(group.delimiter())));
-        flatten(group.stream(), in_switch || opens_switch, tokens);
-        tokens.push(Token { kind: Kind::Close, line: group.span_close().start().line, in_switch });
+        flatten(group.stream(), inner, tokens);
+        tokens.push(Token { kind: Kind::Close, line: group.span_close().start().line, in_switch, conditional });
       },
-      | TokenTree::Punct(_) | TokenTree::Literal(_) => tokens.push(token(Kind::Other)),
+      | TokenTree::Punct(punct) => {
+        if punct.as_char() == ';' {
+          conditional_item = false;
+        }
+        tokens.push(token(Kind::Other));
+      },
+      | TokenTree::Literal(_) => tokens.push(token(Kind::Other)),
     }
     index += 1;
   }
