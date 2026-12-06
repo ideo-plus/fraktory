@@ -33,18 +33,18 @@
 §3.7	Failure Routing	要求	
 §3.8	Concurrency Model	要求	
 §4	Node Handlers	対象外	見出しだけで、中身は下の節にある
-§4.1	Handler Interface	未着手	#44 の PR3 で書く
-§4.2	Handler Registry	未着手	#44 の PR3 で書く
-§4.3	Start Handler	未着手	#44 の PR3 で書く
-§4.4	Exit Handler	未着手	#44 の PR3 で書く
-§4.5	Codergen Handler (LLM Task)	未着手	#44 の PR3 で書く
-§4.6	Wait For Human Handler	未着手	#44 の PR3 で書く
-§4.7	Conditional Handler	未着手	#44 の PR3 で書く
-§4.8	Parallel Handler	未着手	#44 の PR3 で書く
-§4.9	Fan-In Handler	未着手	#44 の PR3 で書く
-§4.10	Tool Handler	未着手	#44 の PR3 で書く
-§4.11	Manager Loop Handler	未着手	#44 の PR3 で書く
-§4.12	Custom Handlers	未着手	#44 の PR3 で書く
+§4.1	Handler Interface	要求	
+§4.2	Handler Registry	要求	
+§4.3	Start Handler	要求	
+§4.4	Exit Handler	要求	
+§4.5	Codergen Handler (LLM Task)	要求	
+§4.6	Wait For Human Handler	要求	
+§4.7	Conditional Handler	要求	
+§4.8	Parallel Handler	要求	
+§4.9	Fan-In Handler	要求	
+§4.10	Tool Handler	要求	
+§4.11	Manager Loop Handler	要求	
+§4.12	Custom Handlers	要求	
 §5	State and Context	対象外	見出しだけで、中身は下の節にある
 §5.1	Context	要求	
 §5.2	Outcome	要求	
@@ -53,11 +53,11 @@
 §5.5	Artifact Store	要求	
 §5.6	Run Directory Structure	要求	
 §6	Human-in-the-Loop (Interviewer Pattern)	対象外	見出しだけで、中身は下の節にある
-§6.1	Interviewer Interface	未着手	#44 の PR3 で書く
-§6.2	Question Model	未着手	#44 の PR3 で書く
-§6.3	Answer Model	未着手	#44 の PR3 で書く
-§6.4	Built-In Interviewer Implementations	未着手	#44 の PR3 で書く
-§6.5	Timeout Handling	未着手	#44 の PR3 で書く
+§6.1	Interviewer Interface	要求	
+§6.2	Question Model	要求	
+§6.3	Answer Model	要求	
+§6.4	Built-In Interviewer Implementations	要求	
+§6.5	Timeout Handling	要求	
 §7	Validation and Linting	対象外	見出しだけで、中身は下の節にある
 §7.1	Diagnostic Model	未着手	#44 の PR4 で書く
 §7.2	Built-In Lint Rules	未着手	#44 の PR4 で書く
