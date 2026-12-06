@@ -499,6 +499,8 @@ fn a_utest_tag_on_a_running_test_passes() {
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n/// Doc.\n#[test]\n#[allow(clippy::x)]\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test] // regression\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\n#[doc = \"values[i]//suffix\"\n]\nfn total() {}\n"),
+    ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\n#[doc = \"See:\nhttp://example.test/\"]\nfn total() {}\n"),
+    ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\n#[doc = r#\"Example: \"//suffix\"#]\nfn total() {}\n"),
     (
       "crates/a/tests/max_retries.rs",
       "#![allow(dead_code)]\n#[quint_run(spec = \"m.qnt\")]\nfn run() -> impl Driver {}\n\nimpl Driver for D {\n  fn step(&mut self, step: &Step) -> Result {\n    switch!(step {\n      // [utest->req~total-attempts~1]\n      resolve(text: String) => {},\n    })\n  }\n}\n",

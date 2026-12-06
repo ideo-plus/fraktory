@@ -538,17 +538,19 @@ fn files_under(root: &Path, wanted: fn(&Path) -> bool) -> Result<Vec<PathBuf>, S
 /// fails the trace instead of being skipped.
 fn read_tags(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<CoverageTag> {
   let mut tags = Vec::new();
-  let lines: Vec<&str> = text.lines().collect();
-  for (index, line) in lines.iter().enumerate() {
+  let mut tokens: Option<Option<test_site::SourceTokens>> = None;
+  for (index, line) in text.lines().enumerate() {
     let location = Location { path: path.to_owned(), line: index + 1 };
     for (start, _) in line.match_indices(REQUIREMENT_MARKER) {
       match parse_tag(line, start) {
-        | Some((artifact_type, target)) => tags.push(CoverageTag {
-          on_running_test: artifact_type == "utest" && test_site::tag_is_on_running_test(&lines, index),
-          artifact_type,
-          target,
-          location: location.clone(),
-        }),
+        | Some((artifact_type, target)) => {
+          let on_running_test = artifact_type == "utest"
+            && tokens
+              .get_or_insert_with(|| test_site::SourceTokens::lex(text))
+              .as_ref()
+              .is_some_and(|tokens| tokens.has_running_test_after(index + 1));
+          tags.push(CoverageTag { artifact_type, target, location: location.clone(), on_running_test });
+        },
         | None => defects.push(Defect::MalformedTag { location: location.clone(), line: line.trim().to_owned() }),
       }
     }
