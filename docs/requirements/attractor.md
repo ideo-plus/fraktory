@@ -733,3 +733,855 @@ Needs: impl, utest
 
 Status: draft
 Needs: impl, utest
+
+## 実行エンジン（§3）
+
+グラフをたどって node を実行し、辺を選ぶ規則です。まだ実装していないので、すべて draft です。条件式の評価は §10 の要求に、handler の振る舞いは §4 の要求に書きます。
+
+### run の段階
+
+`req~attractor-engine-lifecycle-phases~1`
+
+Fraktory は、run を、DOT の読み取り、変換、検査、初期化、実行、終了の順に進めなければならない。
+
+- 出典: §3.1
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 検査で誤りのあるグラフ
+
+`req~attractor-engine-reject-invalid-graph~1`
+
+検査の段階でグラフに誤りが見つかったならば、Fraktory は、実行を始めずにそのグラフを拒否しなければならない。
+
+- 出典: §3.1
+- EARS の型: 望まない振る舞い
+- 補足: どの規則を誤りとし、どの規則を警告とするかは §7 の要求に書く。
+
+Status: draft
+Needs: impl, utest
+
+### run の初期化
+
+`req~attractor-engine-initialize-run~1`
+
+run を初期化するとき、Fraktory は、run のディレクトリ、最初の文脈、最初のチェックポイントを作らなければならない。
+
+- 出典: §3.1、§3.2
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### run の終了
+
+`req~attractor-engine-finalize-run~1`
+
+run を終えるとき、Fraktory は、最後のチェックポイントを書き、完了のイベントを出し、セッションとファイルを閉じなければならない。
+
+- 出典: §3.1
+- EARS の型: 事象
+- 補足: イベントの種類は §9.6 の要求に書く。
+
+Status: draft
+Needs: impl, utest
+
+### 開始の node
+
+`req~attractor-engine-start-node~1`
+
+run を始めるとき、Fraktory は、形が `Mdiamond` の node を、それがなければ識別子が `start` か `Start` の node を、最初に実行する node としなければならない。
+
+- 出典: §3.2（`find_start_node`）、§11.3
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 開始の node がない
+
+`req~attractor-engine-missing-start-node~1`
+
+開始の node が見つからないならば、Fraktory は、run を誤りとして止めなければならない。
+
+- 出典: §3.2（`find_start_node`）
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### 終端の node
+
+`req~attractor-engine-terminal-node~1`
+
+終端の node に着いたとき、Fraktory は、その node の handler を実行せずに goal gate を確かめなければならない。
+
+- 出典: §3.2、§3.4、§11.3
+- EARS の型: 事象
+- 補足: 終端の node は形が `Msquare` の node である。goal gate の確かめ方は「goal gate の確かめ」にある。
+
+Status: draft
+Needs: impl, utest
+
+### node の実行
+
+`req~attractor-engine-execute-with-retry~1`
+
+終端でない node に着いたとき、Fraktory は、その node の再試行の方針に従って handler を実行しなければならない。
+
+- 出典: §3.2、§3.5、§11.3
+- EARS の型: 事象
+- 補足: handler には node、文脈、グラフ、`logs_root` を渡し、handler は結果を返す。
+
+Status: draft
+Needs: impl, utest
+
+### node の結果の記録
+
+`req~attractor-engine-record-outcome~1`
+
+node の結果が決まったとき、Fraktory は、node を完了した node の並びに加え、その結果を node ごとに記録しなければならない。
+
+- 出典: §3.2
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 結果を文脈に反映する
+
+`req~attractor-engine-apply-outcome-to-context~1`
+
+node の結果を記録したとき、Fraktory は、結果の `context_updates` を文脈に書き、文脈の `outcome` に結果の状態を書き、結果の `preferred_label` が空でなければ文脈の `preferred_label` に書かなければならない。
+
+- 出典: §3.2、§5.1、§11.7
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### node の状態のファイル
+
+`req~attractor-engine-status-file~1`
+
+node の結果を記録したとき、Fraktory は、その結果を `{logs_root}/{node_id}/status.json` に書かなければならない。
+
+- 出典: §5.6、§11.3
+- EARS の型: 事象
+- 補足: ファイルの形は付録 C の要求に書く。
+
+Status: draft
+Needs: impl, utest
+
+### node ごとのチェックポイント
+
+`req~attractor-engine-checkpoint-after-node~1`
+
+node の結果を文脈に反映したとき、Fraktory は、チェックポイントを作って保存しなければならない。
+
+- 出典: §3.2、§5.3、§11.7
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 次の node へ進む
+
+`req~attractor-engine-advance~1`
+
+辺を選んだとき、Fraktory は、その辺の行き先の node へ進まなければならない。
+
+- 出典: §3.2、§11.3
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 次の辺がない
+
+`req~attractor-engine-no-next-edge~1`
+
+次の辺が選べないとき、Fraktory は、node の結果が失敗ならその結果で、そうでなければ成功で run を終えなければならない。
+
+- 出典: §3.2
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 辺の loop_restart
+
+`req~attractor-engine-loop-restart~1`
+
+選んだ辺の `loop_restart` が真のとき、Fraktory は、今の run を終え、新しいログのディレクトリで、辺の行き先の node から run をやり直さなければならない。
+
+- 出典: §2.7（`loop_restart`）、§3.2
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 条件の合う辺を先に選ぶ
+
+`req~attractor-engine-edge-condition-first~1`
+
+辺を選ぶとき、Fraktory は、条件式が真になる辺があれば、その中から重みと行き先の識別子の順で1本を選ばなければならない。
+
+- 出典: §3.3、§11.3
+- EARS の型: 事象
+- 補足: 条件式のない辺は、この段では選ばない。
+
+Status: draft
+Needs: impl, utest
+
+### preferred_label で辺を選ぶ
+
+`req~attractor-engine-edge-preferred-label~1`
+
+条件式が真になる辺がなく、結果に `preferred_label` があるとき、Fraktory は、正規化したラベルが一致する最初の条件式のない辺を選ばなければならない。
+
+- 出典: §3.3
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### ラベルの正規化
+
+`req~attractor-engine-edge-label-normalization~1`
+
+ラベルを比べるとき、Fraktory は、小文字にし、前後の空白を除き、`[Y] `、`Y) `、`Y - ` のような接頭辞を除いてから比べなければならない。
+
+- 出典: §3.3
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### suggested_next_ids で辺を選ぶ
+
+`req~attractor-engine-edge-suggested-next-ids~1`
+
+ラベルで辺が決まらず、結果に `suggested_next_ids` があるとき、Fraktory は、その並びの順に、行き先が一致する最初の条件式のない辺を選ばなければならない。
+
+- 出典: §3.3、付録 C（`suggested_next_ids`）
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 重みと識別子の順で辺を選ぶ
+
+`req~attractor-engine-edge-weight-then-lexical~1`
+
+ここまでで辺が決まらないとき、Fraktory は、条件式のない辺のうち重みが最も大きい辺を、重みが同じなら行き先の node の識別子が辞書順で最も前の辺を選ばなければならない。
+
+- 出典: §3.3、§11.3
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 選べる辺がない
+
+`req~attractor-engine-edge-none~1`
+
+node から出る辺がないか、条件式が偽の辺しかないとき、Fraktory は、次の辺なしとしなければならない。
+
+- 出典: §3.3
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### goal gate の確かめ
+
+`req~attractor-engine-goal-gate-check~1`
+
+終端の node に着いたとき、Fraktory は、それまでに実行した node のうち、`goal_gate` が真で、結果が成功でも部分的な成功でもない node を探さなければならない。
+
+- 出典: §3.4、§11.4
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### goal gate が満たされないときの行き先
+
+`req~attractor-engine-goal-gate-retry-target~1`
+
+満たされない goal gate があるとき、Fraktory は、その node の `retry_target`、その node の `fallback_retry_target`、グラフの `retry_target`、グラフの `fallback_retry_target` の順で、最初に設定された node へ進まなければならない。
+
+- 出典: §3.4、§11.4
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### goal gate が満たされず行き先もない
+
+`req~attractor-engine-goal-gate-fail~1`
+
+満たされない goal gate があり、どの段の行き先も設定されていないならば、Fraktory は、run を失敗で終えなければならない。
+
+- 出典: §3.4、§11.3、§11.4
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### goal gate がすべて満たされている
+
+`req~attractor-engine-goal-gate-success~1`
+
+終端の node で満たされない goal gate がないとき、Fraktory は、run を成功で終えなければならない。
+
+- 出典: §3.2、§3.4、§11.3
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### retry の結果で再実行する
+
+`req~attractor-engine-retry-on-retry-status~1`
+
+handler が `retry` を返し、試した回数が総実行回数に届いていないとき、Fraktory は、node の再試行の回数を1つ増やし、待ち時間だけ待ってから handler をもう一度実行しなければならない。
+
+- 出典: §3.5、§11.5
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### retry のまま回数が尽きる
+
+`req~attractor-engine-retry-exhausted~1`
+
+handler が `retry` を返し、試した回数が総実行回数に届いたとき、Fraktory は、node の `allow_partial` が真なら部分的な成功を、そうでなければ失敗を node の結果としなければならない。
+
+- 出典: §2.6（`allow_partial`）、§3.5、§11.5
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 成功で再試行の回数を戻す
+
+`req~attractor-engine-retry-success-resets~1`
+
+handler が成功か部分的な成功を返したとき、Fraktory は、node の再試行の回数を 0 に戻し、その結果を node の結果としなければならない。
+
+- 出典: §3.5、§5.2
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### handler の誤りで再実行する
+
+`req~attractor-engine-retry-on-error~1`
+
+handler の実行が誤りで終わったとき、Fraktory は、再試行の方針がその誤りを再試行の対象とし、試した回数が総実行回数に届いていなければ待ってから再実行し、そうでなければ誤りを理由とした失敗を node の結果としなければならない。
+
+- 出典: §3.5
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### fail の結果は再実行しない
+
+`req~attractor-engine-fail-status-not-retried~1`
+
+handler が `fail` を返したとき、Fraktory は、再実行せずにその結果を node の結果としなければならない。
+
+- 出典: §3.5
+- EARS の型: 事象
+- 補足: §11.5 は、`max_retries` が 0 より大きい node を `retry` でも `fail` でも再試行するとしている。
+
+Status: draft
+Needs: impl, utest
+
+### 再試行の待ち時間
+
+`req~attractor-engine-backoff-delay~1`
+
+再試行の前に待つとき、Fraktory は、最初の待ち時間に倍率を試行の番号より1少ない回数だけ掛け、上限を超えるなら上限にした時間を待たなければならない。
+
+- 出典: §3.6、§11.5
+- EARS の型: 事象
+- 補足: 試行の番号は、最初の再試行を 1 とする。
+
+Status: draft
+Needs: impl, utest
+
+### 待ち時間の揺らぎ
+
+`req~attractor-engine-backoff-jitter~1`
+
+揺らぎを有効にした設定の間、Fraktory は、待ち時間に 0.5 から 1.5 の一様な乱数を掛けなければならない。
+
+- 出典: §3.6、§11.5
+- EARS の型: 状態
+
+Status: draft
+Needs: impl, utest
+
+### 待ち時間の既定値
+
+`req~attractor-engine-backoff-defaults~1`
+
+Fraktory は、待ち時間の設定の既定値として、最初の待ち時間に 200 ミリ秒、倍率に 2.0、上限に 60000 ミリ秒を使い、揺らぎを有効にしなければならない。
+
+- 出典: §3.6
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 再試行の方針の名前
+
+`req~attractor-engine-retry-presets~1`
+
+Fraktory は、再試行の方針の名前 `none`、`standard`、`aggressive`、`linear`、`patient` を、§3.6 の表の総実行回数、最初の待ち時間、倍率に対応させなければならない。
+
+- 出典: §3.6
+- EARS の型: 常時
+- 補足: 方針を名前でどこから選ぶかは、仕様に書かれていない。
+
+Status: draft
+Needs: impl, utest
+
+### 既定の再試行の判定
+
+`req~attractor-engine-default-should-retry~1`
+
+既定の再試行の判定で誤りを調べるとき、Fraktory は、ネットワークの誤り、HTTP 429、HTTP 5xx、提供元が一時的と報告した失敗を再試行の対象とし、HTTP 400、401、403、検証の誤り、設定の誤りを対象外としなければならない。
+
+- 出典: §3.6
+- EARS の型: 事象
+- 補足: 誤りの分類は付録 D の要求に書く。
+
+Status: draft
+Needs: impl, utest
+
+### 失敗の行き先
+
+`req~attractor-engine-failure-routing~1`
+
+node の結果が失敗のとき、Fraktory は、`outcome=fail` の条件式の辺、node の `retry_target`、node の `fallback_retry_target` の順で、最初に見つかった行き先へ進まなければならない。
+
+- 出典: §3.7
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 失敗の行き先がない
+
+`req~attractor-engine-failure-terminates~1`
+
+node の結果が失敗で、失敗の行き先が見つからないならば、Fraktory は、その node の失敗の理由で run を失敗で終えなければならない。
+
+- 出典: §3.7
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### 一度に1つの node
+
+`req~attractor-engine-single-threaded-traversal~1`
+
+Fraktory は、最上位のグラフでは、一度に1つの node だけを実行しなければならない。
+
+- 出典: §3.8
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 並列の枝の文脈
+
+`req~attractor-engine-parallel-branch-isolation~1`
+
+並列の枝を実行するとき、Fraktory は、各枝に文脈の複製を渡し、枝での文脈の変更を親の文脈に戻さず、handler の結果とその `context_updates` だけを親に反映しなければならない。
+
+- 出典: §3.8、§5.1（`clone`）
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+## 状態と文脈（§5）
+
+run の文脈、結果、チェックポイント、文脈の忠実度、成果物、run のディレクトリの規則です。まだ実装していないので、すべて draft です。結果の状態の綴りは値オブジェクトの要求（段階の結果の名前）に、忠実度の名前は値オブジェクトの要求（文脈の忠実度の名前）にあります。
+
+### 文脈
+
+`req~attractor-state-context-store~1`
+
+Fraktory は、run の文脈を、すべての handler が読み書きできるキーと値の表として持たなければならない。
+
+- 出典: §5.1、§11.7
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 文脈の並行の読み書き
+
+`req~attractor-state-context-concurrent-access~1`
+
+並列の枝を実行する処理の間、Fraktory は、文脈の読み書きを排他して、書きかけの値を読ませないようにしなければならない。
+
+- 出典: §5.1
+- EARS の型: 状態
+
+Status: draft
+Needs: impl, utest
+
+### 文脈の値を文字列で読む
+
+`req~attractor-state-context-get-string~1`
+
+文脈の値を文字列として読むとき、Fraktory は、値がなければ渡された既定値を、あれば値を文字列にしたものを返さなければならない。
+
+- 出典: §5.1（`get_string`）
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### run のログ
+
+`req~attractor-state-context-log~1`
+
+Fraktory は、run のログを、追記だけができる並びとして文脈に持たなければならない。
+
+- 出典: §5.1（`append_log`）
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 文脈の写し
+
+`req~attractor-state-context-snapshot~1`
+
+文脈の写しを取るとき、Fraktory は、すべての値を深く複製した、直列化できる表を返さなければならない。
+
+- 出典: §5.1（`snapshot`）
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 文脈の複製
+
+`req~attractor-state-context-clone~1`
+
+文脈を複製するとき、Fraktory は、値を深く複製し、ログを複製した、元と独立した文脈を作らなければならない。
+
+- 出典: §5.1（`clone`）
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 文脈への更新の反映
+
+`req~attractor-state-context-apply-updates~1`
+
+更新の表を文脈に反映するとき、Fraktory は、表のキーごとに文脈の値をその値で置き換えなければならない。
+
+- 出典: §5.1（`apply_updates`）、§11.7
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### グラフの属性を文脈に写す
+
+`req~attractor-state-graph-attributes-mirror~1`
+
+run を初期化するとき、Fraktory は、グラフの属性を `graph.` で始まるキーで文脈に写し、グラフの `goal` を `graph.goal` に書かなければならない。
+
+- 出典: §2.5（`goal`）、§3.1、§5.1
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 文脈の current_node
+
+`req~attractor-state-current-node-key~1`
+
+node を実行するとき、Fraktory は、文脈の `current_node` にその node の識別子を書かなければならない。
+
+- 出典: §5.1
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 文脈の再試行の回数
+
+`req~attractor-state-retry-count-key~1`
+
+node の再試行の回数を変えたとき、Fraktory は、文脈の `internal.retry_count.<node_id>` にその回数を書かなければならない。
+
+- 出典: §5.1
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### engine の管理の値のキー
+
+`req~attractor-state-engine-key-namespace~1`
+
+Fraktory は、engine の管理のための値を、`internal.` で始まるキーで文脈に書かなければならない。
+
+- 出典: §5.1
+- EARS の型: 常時
+- 補足: ほかの接頭辞（`context.`、`parallel.`、`stack.`、`human.gate.`、`work.`）の使い方は、それを書く handler の要求に書く。
+
+Status: draft
+Needs: impl, utest
+
+### 結果の項目
+
+`req~attractor-state-outcome-fields~1`
+
+Fraktory は、handler の結果を、状態、`preferred_label`、`suggested_next_ids`、`context_updates`、`notes`、`failure_reason` を持つ値として扱わなければならない。
+
+- 出典: §5.2、付録 C
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 失敗の理由
+
+`req~attractor-state-failure-reason~1`
+
+結果を失敗か再試行として作るとき、Fraktory は、結果の `failure_reason` に理由を書かなければならない。
+
+- 出典: §3.5、§5.2
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 部分的な成功
+
+`req~attractor-state-partial-success-as-success~1`
+
+Fraktory は、部分的な成功を、辺の選び方と goal gate では成功と同じに扱わなければならない。
+
+- 出典: §3.4、§5.2
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### skipped の結果
+
+`req~attractor-state-skipped-outcome~1`
+
+handler が `skipped` を返したとき、Fraktory は、node の結果を記録せずに先へ進まなければならない。
+
+- 出典: §5.2
+- EARS の型: 事象
+- 補足: 記録しないときに、辺をどの結果で選ぶかは、仕様に書かれていない。
+
+Status: draft
+Needs: impl, utest
+
+### チェックポイントの保存
+
+`req~attractor-state-checkpoint-save~1`
+
+チェックポイントを保存するとき、Fraktory は、作った時刻、最後に完了した node、完了した node の並び、node ごとの再試行の回数、文脈の写し、ログを、JSON として `{logs_root}/checkpoint.json` に書かなければならない。
+
+- 出典: §5.3、§5.6、§11.7
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### チェックポイントからの再開
+
+`req~attractor-state-checkpoint-resume~1`
+
+チェックポイントから再開するとき、Fraktory は、文脈、完了した node の並び、再試行の回数を戻し、`current_node` の次の node から実行を続けなければならない。
+
+- 出典: §5.3、§11.7
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 再開した run の結果
+
+`req~attractor-state-resume-same-result~1`
+
+Fraktory は、チェックポイントから再開した run を、止めずに進めた run と同じ結果で終えなければならない。
+
+- 出典: §5.3、§11.12
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 再開した最初の node の忠実度
+
+`req~attractor-state-resume-fidelity-degrade~1`
+
+再開した最初の node の前の node が `full` の忠実度を使っていたとき、Fraktory は、その最初の node だけを `summary:high` の忠実度で実行しなければならない。
+
+- 出典: §5.3
+- EARS の型: 事象
+- 補足: メモリの中の LLM のセッションは直列化できないからである。2つ目の node からは `full` に戻してよい。
+
+Status: draft
+Needs: impl, utest
+
+### 忠実度の決め方
+
+`req~attractor-state-fidelity-resolution~1`
+
+node の忠実度を決めるとき、Fraktory は、入ってきた辺の `fidelity`、node の `fidelity`、グラフの `default_fidelity`、`compact` の順で、最初に設定されたものを使わなければならない。
+
+- 出典: §2.5（`default_fidelity`）、§2.7（`fidelity`）、§5.4
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 忠実度ごとのセッションと文脈
+
+`req~attractor-state-fidelity-modes~1`
+
+node の LLM のセッションを用意するとき、Fraktory は、忠実度が `full` ならセッションを再利用し、それ以外なら新しいセッションに §5.4 の表の量の文脈を持ち込まなければならない。
+
+- 出典: §5.4
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### スレッドのキーの決め方
+
+`req~attractor-state-thread-resolution~1`
+
+忠実度が `full` に決まったとき、Fraktory は、node の `thread_id`、辺の `thread_id`、グラフの既定のスレッド、囲む subgraph から導いた class、前の node の識別子の順で、最初に決まるものをスレッドのキーとしなければならない。
+
+- 出典: §2.6（`thread_id`）、§2.7（`thread_id`）、§5.4
+- EARS の型: 事象
+- 補足: グラフの既定のスレッドを決める属性は、§2.5 にない。
+
+Status: draft
+Needs: impl, utest
+
+### スレッドのキーとセッション
+
+`req~attractor-state-thread-session-reuse~1`
+
+Fraktory は、スレッドのキーが同じ node どうしでは同じ LLM のセッションを使い、キーが違う node では新しいセッションを始めなければならない。
+
+- 出典: §5.4
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 成果物の保存
+
+`req~attractor-state-artifact-store~1`
+
+成果物を保存するとき、Fraktory は、大きさが閾値を超え、基準のディレクトリがあれば `{base_dir}/artifacts/{artifact_id}.json` に書き、そうでなければメモリに持たなければならない。
+
+- 出典: §5.5、§5.6
+- EARS の型: 事象
+- 補足: 閾値の既定値は 100KB である。
+
+Status: draft
+Needs: impl, utest
+
+### 成果物の取り出し
+
+`req~attractor-state-artifact-retrieve~1`
+
+ファイルに置いた成果物を取り出すとき、Fraktory は、そのファイルを読んで中身を返さなければならない。
+
+- 出典: §5.5
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### ない成果物
+
+`req~attractor-state-artifact-not-found~1`
+
+保存していない成果物を取り出そうとしたならば、Fraktory は、誤りを返さなければならない。
+
+- 出典: §5.5
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### 成果物の一覧と削除
+
+`req~attractor-state-artifact-operations~1`
+
+Fraktory は、成果物の有無の確認、一覧、1つの削除、すべての削除を行えなければならない。
+
+- 出典: §5.5
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 成果物の情報
+
+`req~attractor-state-artifact-info~1`
+
+Fraktory は、成果物ごとに、識別子、名前、バイトの大きさ、保存した時刻、ファイルに置いたかどうかを持たなければならない。
+
+- 出典: §5.5
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### run のディレクトリ
+
+`req~attractor-state-run-directory~1`
+
+Fraktory は、run ごとに、`{logs_root}` の下に、`checkpoint.json`、`manifest.json`、node ごとのディレクトリ、`artifacts` のディレクトリを作らなければならない。
+
+- 出典: §5.6
+- EARS の型: 常時
+- 補足: node ごとのディレクトリの `prompt.md` と `response.md` は、§4.5 の要求に書く。
+
+Status: draft
+Needs: impl, utest
+
+### run の情報のファイル
+
+`req~attractor-state-manifest~1`
+
+run を始めるとき、Fraktory は、`manifest.json` に、パイプラインの名前、goal、開始の時刻を書かなければならない。
+
+- 出典: §5.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
