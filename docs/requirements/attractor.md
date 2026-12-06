@@ -2920,11 +2920,11 @@ Needs: impl, utest
 
 `req~attractor-status-file-auto-status~1`
 
-node の `auto_status` が真で、handler が成功を返し、`status.json` を書かなかったとき、Fraktory は、`outcome` が `success`、`notes` が `auto-status: handler completed without writing status` の `status.json` を書かなければならない。
+node の `auto_status` が真で、handler が成功を返し、`status.json` を書かなかったとき、Fraktory は、返された結果の `notes` が空なら `auto-status: handler completed without writing status` を入れ、ほかの項目は返された結果のままで、`status.json` に書かなければならない。
 
 - 出典: §2.6（`auto_status`）、付録 C
 - EARS の型: 事象
-- 補足: 付録 C は、handler が状態を書かなければ成功を作るとしている。handler は必ず結果を返す（§4.1 の要求「handler の呼び方」）ので、返した失敗や `skipped` を成功に変えないよう、成功を返したときに限った。
+- 補足: 付録 C は、handler が状態を書かなければ成功を作るとしている。handler は必ず結果を返す（§4.1 の要求「handler の呼び方」）ので、返した失敗や `skipped` を成功に変えないよう、成功を返したときに限った。`preferred_label` などの辺を選ぶ項目は返された結果のまま残る。この書き込みは、実行エンジンの「node の状態のファイル」と同じ1回の書き込みである。
 
 Status: draft
 Needs: impl, utest
