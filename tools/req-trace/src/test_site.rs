@@ -12,7 +12,7 @@ use std::{
   str::FromStr,
 };
 
-use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, LineColumn, Spacing, TokenStream, TokenTree};
 
 #[derive(Debug)]
 enum Kind {
@@ -38,22 +38,38 @@ struct Token {
   in_switch: bool,
 }
 
-/// The tokens of a Rust source file, flattened out of their groups in source order.
-pub struct SourceTokens(Vec<Token>);
+/// The tokens of a Rust source file, flattened out of their groups in source order, and where its literals are.
+pub struct SourceTokens {
+  tokens: Vec<Token>,
+  /// The start and the end of every literal, those inside attributes and doc comments included.
+  literals: Vec<(LineColumn, LineColumn)>,
+}
 
 impl SourceTokens {
   /// The tokens of `text`, or `None` when the lexer rejects it.
   pub fn lex(text: &str) -> Option<Self> {
     let stream = TokenStream::from_str(text).ok()?;
+    let mut literals = Vec::new();
+    collect_literals(stream.clone(), &mut literals);
     let mut tokens = Vec::new();
     flatten(stream, false, &mut tokens);
-    Some(Self(tokens))
+    Some(Self { tokens, literals })
+  }
+
+  /// Whether the line `line` (from 1), whose text is `text`, is a line comment of its own: it starts with `//` (not a
+  /// doc comment) and is not inside a literal such as a raw string.
+  pub fn is_line_comment(&self, line: usize, text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with("//")
+      && !text.starts_with("///")
+      && !text.starts_with("//!")
+      && !self.literals.iter().any(|(start, end)| start.line <= line && line <= end.line)
   }
 
   /// Whether the code that starts after the line `tag_line` (from 1) is a test that runs: a function with `#[test]` or
   /// `#[quint_run]` and without `#[ignore]`, or an action branch of `switch!` in a file whose `#[quint_run]` test runs.
   pub fn has_running_test_after(&self, tag_line: usize) -> bool {
-    let tokens = &self.0;
+    let tokens = &self.tokens;
     let Some(start) = tokens.iter().position(|token| token.line > tag_line) else {
       return false;
     };
@@ -67,7 +83,7 @@ impl SourceTokens {
   /// Whether a function with `#[quint_run]` and without `#[ignore]` is in the file, so that its driver runs. Each run
   /// of outer attributes is read whole, so that a later attribute of a run is not read as a run of its own.
   fn runs_quint_test(&self) -> bool {
-    let tokens = &self.0;
+    let tokens = &self.tokens;
     let mut index = 0;
     while index < tokens.len() {
       if !matches!(tokens[index].kind, Kind::Attribute { inner: false, .. }) {
@@ -84,8 +100,21 @@ impl SourceTokens {
   }
 }
 
+/// Whether the attributes make a test that runs: one of `tests` is there, and nothing can skip or compile out the
+/// function (`#[ignore]`, `#[cfg]`, `#[cfg_attr]`).
 fn runs(attributes: &[&str], tests: &[&str]) -> bool {
-  attributes.iter().any(|path| tests.contains(path)) && !attributes.contains(&"ignore")
+  attributes.iter().any(|path| tests.contains(path))
+    && !attributes.iter().any(|path| matches!(*path, "ignore" | "cfg" | "cfg_attr"))
+}
+
+fn collect_literals(stream: TokenStream, literals: &mut Vec<(LineColumn, LineColumn)>) {
+  for tree in stream {
+    match tree {
+      | TokenTree::Literal(literal) => literals.push((literal.span().start(), literal.span().end())),
+      | TokenTree::Group(group) => collect_literals(group.stream(), literals),
+      | TokenTree::Ident(_) | TokenTree::Punct(_) => {},
+    }
+  }
 }
 
 fn flatten(stream: TokenStream, in_switch: bool, tokens: &mut Vec<Token>) {

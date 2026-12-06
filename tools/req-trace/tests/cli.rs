@@ -529,6 +529,8 @@ fn a_utest_tag_that_is_not_on_a_running_test_fails() {
   for (label, text) in [
     ("helper", "// [utest->req~total-attempts~1]\nfn helper() {}\n#[test]\nfn total() {}\n"),
     ("ignored", "// [utest->req~total-attempts~1]\n#[test]\n#[ignore = \"weekly\"]\nfn total() {}\n"),
+    ("cfg", "// [utest->req~total-attempts~1]\n#[cfg(any())]\n#[test]\nfn total() {}\n"),
+    ("cfg-attr", "// [utest->req~total-attempts~1]\n#[test]\n#[cfg_attr(not(feature = \"x\"), ignore)]\nfn total() {}\n"),
     ("in-body", "#[test]\nfn total() {\n  // [utest->req~total-attempts~1]\n  check();\n}\n"),
     (
       "ignored-driver",
@@ -590,4 +592,30 @@ fn a_test_module_is_found_when_src_names_only_the_module_file() {
   let output =
     tree.trace_with(&["--spec", "docs", "--src", "crates/a/src", "crates/a/tests/names/total.rs", "models", "lean"]);
   assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+}
+
+#[test]
+fn a_tag_inside_a_literal_is_not_a_tag_comment() {
+  for (label, path, text) in [
+    (
+      "raw-doc",
+      "crates/a/tests/max_retries.rs",
+      "#[doc = r#\"\n// [utest->req~total-attempts~1]\n\"#]\n#[test]\nfn unrelated() {}\n",
+    ),
+    (
+      "string",
+      "crates/a/src/max_retries.rs",
+      "pub fn total_attempts() {}\nconst S: &str = \"// [impl->req~total-attempts~1]\";\n",
+    ),
+    ("doc-comment", "crates/a/src/max_retries.rs", "/// [impl->req~total-attempts~1]\npub fn total_attempts() {}\n"),
+  ] {
+    let output = Tree::covered(label, |files| {
+      files.retain(|(name, _)| *name != path);
+      files.push((path, String::from(text)));
+    })
+    .trace();
+    let report = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{label}: {report}");
+    assert!(report.contains("が行コメントの中にない"), "{label}: {report}");
+  }
 }

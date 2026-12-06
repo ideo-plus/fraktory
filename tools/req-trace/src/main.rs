@@ -162,6 +162,8 @@ struct CoverageTag {
   location: Location,
   /// Whether the tag sits right before a test that runs. Only a `utest` tag needs it.
   on_running_test: bool,
+  /// Whether the tag is in a comment. A tag in a `.rs` file must be a line comment of its own, not text in a literal.
+  in_comment: bool,
 }
 
 impl fmt::Display for CoverageTag {
@@ -186,6 +188,7 @@ enum Defect {
   DraftTarget { tag: CoverageTag },
   UnknownType { tag: CoverageTag },
   Misplaced { tag: CoverageTag, placement: &'static Placement },
+  NotInComment { tag: CoverageTag },
   NotOnRunningTest { tag: CoverageTag },
   NotCompiledByTestTarget { tag: CoverageTag },
   MissingStatement { id: RequirementId, location: Location },
@@ -241,6 +244,7 @@ impl fmt::Display for Defect {
       | Self::Misplaced { tag, placement } => {
         write!(f, "{}: {tag} は {placement}にしか置けない", tag.location)
       },
+      | Self::NotInComment { tag } => write!(f, "{}: {tag} が行コメントの中にない", tag.location),
       | Self::NotOnRunningTest { tag } => {
         write!(f, "{}: {tag} が走るテストの関数か MBT の driver の分岐の直前にない", tag.location)
       },
@@ -544,12 +548,15 @@ fn read_tags(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<Coverage
     for (start, _) in line.match_indices(REQUIREMENT_MARKER) {
       match parse_tag(line, start) {
         | Some((artifact_type, target)) => {
-          let on_running_test = artifact_type == "utest"
-            && tokens
-              .get_or_insert_with(|| test_site::SourceTokens::lex(text))
-              .as_ref()
-              .is_some_and(|tokens| tokens.has_running_test_after(index + 1));
-          tags.push(CoverageTag { artifact_type, target, location: location.clone(), on_running_test });
+          let rust = has_extension(path, &["rs"]);
+          if rust && tokens.is_none() {
+            tokens = Some(test_site::SourceTokens::lex(text));
+          }
+          let lexed = tokens.as_ref().and_then(Option::as_ref);
+          let in_comment = !rust || lexed.is_some_and(|tokens| tokens.is_line_comment(index + 1, line));
+          let on_running_test =
+            artifact_type == "utest" && lexed.is_some_and(|tokens| tokens.has_running_test_after(index + 1));
+          tags.push(CoverageTag { artifact_type, target, location: location.clone(), on_running_test, in_comment });
         },
         | None => defects.push(Defect::MalformedTag { location: location.clone(), line: line.trim().to_owned() }),
       }
@@ -604,6 +611,10 @@ fn check(
       },
       | Some(placement) if !placement.admits(&tag.location.path) => {
         defects.push(Defect::Misplaced { tag, placement });
+        continue;
+      },
+      | Some(_) if !tag.in_comment => {
+        defects.push(Defect::NotInComment { tag });
         continue;
       },
       | Some(placement) if placement.artifact_type == "utest" && !tag.on_running_test => {
