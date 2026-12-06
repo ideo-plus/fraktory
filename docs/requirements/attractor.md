@@ -35,10 +35,11 @@ Needs: impl, utest
 
 `req~attractor-shape-handler-type~1`
 
-Shape は、§2.8 の表のとおりに、9つの形を9つの組み込みの handler へ1対1に対応させなければならない（`Mdiamond` は `start`、`Msquare` は `exit`、`box` は `codergen`、`hexagon` は `wait.human`、`diamond` は `conditional`、`component` は `parallel`、`tripleoctagon` は `parallel.fan_in`、`parallelogram` は `tool`、`house` は `stack.manager_loop`）。
+Shape は、§2.8 の表のとおりに、9つの形を9つの組み込みの handler へ1対1に対応させなければならない。
 
 - 出典: §2.8、付録 B
 - EARS の型: 常時
+- 補足: 対応は、`Mdiamond` は `start`、`Msquare` は `exit`、`box` は `codergen`、`hexagon` は `wait.human`、`diamond` は `conditional`、`component` は `parallel`、`tripleoctagon` は `parallel.fan_in`、`parallelogram` は `tool`、`house` は `stack.manager_loop` である。
 
 Needs: impl, utest, qnt
 
@@ -64,6 +65,7 @@ CustomHandlerType は、空でなく組み込みの handler の名前のどれ�
 - 出典: §4.12
 - EARS の型: 常時
 - 補足: 組み込みの名前を渡されたときは、重なった組み込みの handler を示して拒否する。
+- 仕様との違い: 仕様は独自の handler を名前で登録するだけで、組み込みの名前と重ならないことは求めていない。§4.2 では、登録済みの名前で登録すると前の handler を置き換える。重なりを許さないことは [attractor-vo-design](../../.takt/facets/knowledge/attractor-vo-design.md) で決めた。
 
 Needs: impl, utest
 
@@ -128,7 +130,7 @@ EdgeWeight は、先頭に `+` か `-` を高々1つ置いた1桁以上の10進�
 
 - 出典: §2.4（`Integer`）、§2.7（`weight`）
 - EARS の型: 常時
-- 仕様との違い: 仕様の `Integer` は `-` だけを書くが、`+` も受理する（[attractor-vo-numbers.md](../design/attractor-vo-numbers.md)）。
+- 仕様との違い: 仕様の `Integer` は `-` だけを書くが、`+` も受理する（[attractor-vo-numbers.md](../design/attractor-vo-numbers.md)）。仕様は範囲を決めていない。i64 で持つことは [attractor-vo-design](../../.takt/facets/knowledge/attractor-vo-design.md) で決めた。
 
 Needs: impl, utest
 
@@ -153,7 +155,7 @@ MaxRetries は、数字だけからなる1桁以上の10進数で、u32 の範�
 
 - 出典: §2.4（`Integer`）、§2.6（`max_retries`）
 - EARS の型: 常時
-- 仕様との違い: 仕様の `Integer` は `-` を書けるが、符号は受理しない（[attractor-vo-numbers.md](../design/attractor-vo-numbers.md)）。
+- 仕様との違い: 仕様の `Integer` は `-` を書けるが、符号は受理しない（[attractor-vo-numbers.md](../design/attractor-vo-numbers.md)）。仕様は範囲を決めていない。u32 で持つことは [attractor-vo-design](../../.takt/facets/knowledge/attractor-vo-design.md) で決めた。
 
 Needs: impl, utest
 
@@ -186,10 +188,11 @@ Needs: impl, utest
 
 `req~attractor-timeout-millis~1`
 
-Timeout は、量に単位のミリ秒（`ms` は 1、`s` は 1000、`m` は 60000、`h` は 3600000、`d` は 86400000）を掛けた値を、ミリ秒の値として持たなければならない。
+Timeout は、量に単位のミリ秒を掛けた値を、ミリ秒の値として持たなければならない。
 
 - 出典: §2.4（`Duration`）
 - EARS の型: 常時
+- 補足: 単位のミリ秒は、`ms` は 1、`s` は 1000、`m` は 60000、`h` は 3600000、`d` は 86400000 である。
 
 Needs: impl, utest, qnt, lean
 
