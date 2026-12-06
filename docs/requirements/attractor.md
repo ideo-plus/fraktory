@@ -457,11 +457,11 @@ Needs: impl, utest
 
 `req~attractor-dot-llm-attributes~1`
 
-Fraktory は、node の属性 `llm_model`、`llm_provider`、`reasoning_effort` を文字列として読み、`reasoning_effort` が書かれていなければ `high` を使わなければならない。
+Fraktory は、node の属性 `llm_model`、`llm_provider`、`reasoning_effort` を文字列として読み、`reasoning_effort` がどこからも決まらなければ `high` を使わなければならない。
 
 - 出典: §2.6、付録 A（Node Attributes）
 - EARS の型: 常時
-- 補足: `reasoning_effort` の綴りは値オブジェクトの要求（推論の度合いの名前）が決める。`llm_model` と `llm_provider` の既定は §8 の要求で決まる。
+- 補足: `reasoning_effort` の綴りは値オブジェクトの要求（推論の度合いの名前）が決める。3つの属性は、node の属性、stylesheet、グラフの既定の属性、handler とシステムの既定の順で決まる（§8 の要求「LLM の属性の決め方」）。`high` は、handler の既定も含めて、そのどれもが決めないときに使う。
 
 Status: draft
 Needs: impl, utest
@@ -1699,11 +1699,11 @@ Needs: impl, utest
 
 `req~attractor-handler-codergen-goal-expansion~1`
 
-プロンプトの変数を展開するとき、Fraktory は、`$goal` をグラフの `goal` の値で文字列として置き換えなければならない。
+プロンプトの変数を展開するとき、Fraktory は、受け取ったプロンプトにあるすべての `$goal` を、1回の走査でグラフの `goal` の値に文字列として置き換えなければならない。
 
 - 出典: §2.5（`goal`）、§4.5、§11.6、§11.12
 - EARS の型: 事象
-- 補足: 組み込みの変数は `$goal` だけで、テンプレートの仕組みは使わない。変換としての展開は §9.2 の要求に書く。
+- 補足: 組み込みの変数は `$goal` だけで、テンプレートの仕組みは使わない。同じ走査で置き換えて入った文の中の `$goal` は展開し直さない。独自の変換が足した `$goal` も、ここで展開する。変数の展開の変換（§9.2 の要求）が先に展開しているので、`goal` の値に `$goal` が含まれると、変換で入ったその `$goal` がここでもう一度展開される。この場合の扱いは仕様に書かれていない。
 
 Status: draft
 Needs: impl, utest
@@ -2325,6 +2325,659 @@ Needs: impl, utest
 - 出典: §6.5
 - EARS の型: 事象
 - 補足: 時間切れをどう扱うかは、問いを出した handler が決める。wait.human の扱いは「wait.human の時間切れ」にある。
+
+Status: draft
+Needs: impl, utest
+
+## 検査と lint（§7）
+
+グラフを実行の前に検査する規則です。まだ実装していないので、すべて draft です。
+
+### 診断
+
+`req~attractor-lint-diagnostic~1`
+
+Fraktory は、検査の結果を、規則の名前、重さ、文、関係する node の識別子、関係する辺、直し方の案を持つ診断の並びとして返さなければならない。
+
+- 出典: §7.1、§11.2
+- EARS の型: 常時
+- 補足: 関係する node、辺、直し方の案は、ないこともある。辺は行き元と行き先の node の識別子の組で表す。
+
+Status: draft
+Needs: impl, utest
+
+### 診断の重さ
+
+`req~attractor-lint-severity~1`
+
+Fraktory は、診断の重さとして、実行を止める `ERROR`、実行はするが振る舞いに注意が要る `WARNING`、知らせるだけの `INFO` を扱わなければならない。
+
+- 出典: §7.1
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### ERROR の診断のあるパイプライン
+
+`req~attractor-lint-refuse-errors~1`
+
+`ERROR` の診断があるならば、Fraktory は、そのパイプラインの実行を拒否しなければならない。
+
+- 出典: §7.1
+- EARS の型: 望まない振る舞い
+- 補足: 実行エンジンの「検査で誤りのあるグラフ」と同じことを、診断の側から決める。
+
+Status: draft
+Needs: impl, utest
+
+### start_node の規則
+
+`req~attractor-lint-rule-start-node~1`
+
+開始の node がちょうど1つでないならば、Fraktory は、`start_node` の `ERROR` の診断を出さなければならない。
+
+- 出典: §4.3、§7.2、§11.2、§11.12
+- EARS の型: 望まない振る舞い
+- 補足: 開始の node は、形が `Mdiamond` か、識別子が `start` か `Start` の node である。
+
+Status: draft
+Needs: impl, utest
+
+### terminal_node の規則
+
+`req~attractor-lint-rule-terminal-node~1`
+
+終端の node がちょうど1つでないならば、Fraktory は、`terminal_node` の `ERROR` の診断を出さなければならない。
+
+- 出典: §2.8、§4.4、§7.2、§11.2、§11.12
+- EARS の型: 望まない振る舞い
+- 補足: 終端の node は、形が `Msquare` か、識別子が `exit` か `end` の node である。
+
+Status: draft
+Needs: impl, utest
+
+### reachability の規則
+
+`req~attractor-lint-rule-reachability~1`
+
+開始の node から辺をたどって着けない node があるならば、Fraktory は、`reachability` の `ERROR` の診断を出さなければならない。
+
+- 出典: §7.2、§11.2
+- EARS の型: 望まない振る舞い
+- 補足: §11.12 は、たどれない node を警告としている。
+
+Status: draft
+Needs: impl, utest
+
+### edge_target_exists の規則
+
+`req~attractor-lint-rule-edge-target-exists~1`
+
+辺の行き先がグラフにない node の識別子を指すならば、Fraktory は、`edge_target_exists` の `ERROR` の診断を出さなければならない。
+
+- 出典: §7.2、§11.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### start_no_incoming の規則
+
+`req~attractor-lint-rule-start-no-incoming~1`
+
+開始の node に入る辺があるならば、Fraktory は、`start_no_incoming` の `ERROR` の診断を出さなければならない。
+
+- 出典: §7.2、§11.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### exit_no_outgoing の規則
+
+`req~attractor-lint-rule-exit-no-outgoing~1`
+
+終端の node から出る辺があるならば、Fraktory は、`exit_no_outgoing` の `ERROR` の診断を出さなければならない。
+
+- 出典: §7.2、§11.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### condition_syntax の規則
+
+`req~attractor-lint-rule-condition-syntax~1`
+
+空でない辺の条件式が条件式の文法で読めないならば、Fraktory は、`condition_syntax` の `ERROR` の診断を出さなければならない。
+
+- 出典: §7.2、§10.2、§11.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### stylesheet_syntax の規則
+
+`req~attractor-lint-rule-stylesheet-syntax~1`
+
+空でないグラフの `model_stylesheet` が stylesheet の文法で読めないならば、Fraktory は、`stylesheet_syntax` の `ERROR` の診断を出さなければならない。
+
+- 出典: §7.2、§8.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### type_known の規則
+
+`req~attractor-lint-rule-type-known~1`
+
+node の `type` が handler の登録にない名前であるならば、Fraktory は、`type_known` の `WARNING` の診断を出さなければならない。
+
+- 出典: §7.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### fidelity_valid の規則
+
+`req~attractor-lint-rule-fidelity-valid~1`
+
+node や辺の `fidelity` が6つの忠実度の名前のどれでもないならば、Fraktory は、`fidelity_valid` の `WARNING` の診断を出さなければならない。
+
+- 出典: §7.2
+- EARS の型: 望まない振る舞い
+- 補足: 名前は値オブジェクトの要求「文脈の忠実度の名前」にある。
+
+Status: draft
+Needs: impl, utest
+
+### retry_target_exists の規則
+
+`req~attractor-lint-rule-retry-target-exists~1`
+
+`retry_target` か `fallback_retry_target` がグラフにない node を指すならば、Fraktory は、`retry_target_exists` の `WARNING` の診断を出さなければならない。
+
+- 出典: §7.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### goal_gate_has_retry の規則
+
+`req~attractor-lint-rule-goal-gate-has-retry~1`
+
+`goal_gate` が真の node に `retry_target` も `fallback_retry_target` もないならば、Fraktory は、`goal_gate_has_retry` の `WARNING` の診断を出さなければならない。
+
+- 出典: §7.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### prompt_on_llm_nodes の規則
+
+`req~attractor-lint-rule-prompt-on-llm-nodes~1`
+
+codergen の handler に決まる node に `prompt` も `label` もないならば、Fraktory は、`prompt_on_llm_nodes` の `WARNING` の診断を出さなければならない。
+
+- 出典: §7.2、§11.2
+- EARS の型: 望まない振る舞い
+- 補足: §11.2 は `prompt` が空なら警告としているが、§7.2 は `label` があればよいとしている。
+
+Status: draft
+Needs: impl, utest
+
+### 検査の手順
+
+`req~attractor-lint-validate~1`
+
+グラフを検査するとき、Fraktory は、組み込みの規則と追加の規則をすべて当てて、出た診断をまとめて返さなければならない。
+
+- 出典: §7.3
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 誤りで止める検査
+
+`req~attractor-lint-validate-or-raise~1`
+
+誤りで止める検査で `ERROR` の診断が出たならば、Fraktory は、その診断の文を持つ検査の誤りを返さなければならない。
+
+- 出典: §7.3、§11.2
+- EARS の型: 望まない振る舞い
+
+Status: draft
+Needs: impl, utest
+
+### 独自の検査の規則
+
+`req~attractor-lint-custom-rules~1`
+
+Fraktory は、名前を持ちグラフから診断を返す独自の規則を登録でき、組み込みの規則の後に当てなければならない。
+
+- 出典: §7.4
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+## モデルの stylesheet（§8）
+
+グラフの `model_stylesheet` で node の LLM の属性を決める規則です。まだ実装していないので、すべて draft です。
+
+### stylesheet の読み取り
+
+`req~attractor-stylesheet-parse~1`
+
+Fraktory は、グラフの `model_stylesheet` を、選択子と宣言の並びからなる規則の並びとして読まなければならない。
+
+- 出典: §8.1、§8.2、§11.10
+- EARS の型: 常時
+- 補足: 宣言は `;` で区切り、最後の `;` は省いてもよい。値は文字列か引用符のない値である。
+
+Status: draft
+Needs: impl, utest
+
+### stylesheet の属性
+
+`req~attractor-stylesheet-properties~1`
+
+Fraktory は、stylesheet の宣言の属性として、`llm_model`、`llm_provider`、`reasoning_effort` だけを受け付けなければならない。
+
+- 出典: §8.2、§8.4
+- EARS の型: 常時
+- 補足: `reasoning_effort` の値は値オブジェクトの要求「推論の度合いの名前」に従う。
+
+Status: draft
+Needs: impl, utest
+
+### 選択子
+
+`req~attractor-stylesheet-selectors~1`
+
+規則を node に当てるとき、Fraktory は、`*` をすべての node に、形の名前をその形の node に、`.` に続く名前をその class を持つ node に、`#` に続く識別子をその node に合わせなければならない。
+
+- 出典: §8.2、§8.3、§11.10
+- EARS の型: 事象
+- 補足: node の class は、`class` の属性と、囲む subgraph のラベルから導いた class の両方である。
+
+Status: draft
+Needs: impl, utest
+
+### 規則の強さ
+
+`req~attractor-stylesheet-specificity~1`
+
+1つの node の1つの属性を設定する規則が複数合うとき、Fraktory は、その属性について、識別子、class、形、`*` の順に強い規則を使い、強さが同じなら後に書いた規則を使わなければならない。
+
+- 出典: §8.3、§8.6、§11.10
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### node に明示した属性
+
+`req~attractor-stylesheet-explicit-wins~1`
+
+stylesheet を当てるとき、Fraktory は、node に明示されていない属性だけを設定しなければならない。
+
+- 出典: §8.3、§8.5、§11.10
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### LLM の属性の決め方
+
+`req~attractor-stylesheet-resolution-order~1`
+
+node の LLM の属性を決めるとき、Fraktory は、属性ごとに、node の属性、その属性を設定する合う規則のうち最も強い規則、グラフの既定の属性、handler とシステムの既定の順で、最初に決まる値を使わなければならない。
+
+- 出典: §8.5
+- EARS の型: 事象
+- 補足: グラフの既定の LLM の属性を決める属性は、§2.5 にない。
+
+Status: draft
+Needs: impl, utest
+
+### stylesheet を当てる時期
+
+`req~attractor-stylesheet-transform-timing~1`
+
+Fraktory は、stylesheet を、DOT を読んだ後、検査の前に、変換として当てなければならない。
+
+- 出典: §8.5、§9.2
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+## 変換と拡張（§9）
+
+グラフの変換、HTTP のサーバー、イベント、ツールの呼び出しのフックの規則です。まだ実装していないので、すべて draft です。
+
+### 変換の形
+
+`req~attractor-transform-interface~1`
+
+Fraktory は、変換を、グラフを受け取ってグラフを返し、受け取ったグラフを変えない関数として扱わなければならない。
+
+- 出典: §9.1、§11.11
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 変換を当てる順
+
+`req~attractor-transform-order~1`
+
+パイプラインを用意するとき、Fraktory は、DOT を読んだ後に変換を決めた順にすべて当て、その後で検査しなければならない。
+
+- 出典: §3.1、§9.1、§11.11
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 変数の展開の変換
+
+`req~attractor-transform-variable-expansion~1`
+
+変数の展開の変換を当てるとき、Fraktory は、node の `prompt` にあるすべての `$goal` を、1回の走査でグラフの `goal` の値に置き換えなければならない。
+
+- 出典: §9.2、§11.11
+- EARS の型: 事象
+- 補足: 同じ走査で置き換えて入った文の中の `$goal` は展開し直さない。この変換は独自の変換より先に当てるので、独自の変換が足した `$goal` は codergen の handler が展開する（§4.5 の要求「$goal の展開」）。
+
+Status: draft
+Needs: impl, utest
+
+### 前置きの変換
+
+`req~attractor-transform-preamble~1`
+
+`full` 以外の忠実度で node を実行するとき、Fraktory は、実行時の状態から、それまでの文脈を受け継ぐ前置きの文を作らなければならない。
+
+- 出典: §9.2
+- EARS の型: 事象
+- 補足: この変換は DOT を読むときではなく実行時に当てる。
+
+Status: draft
+Needs: impl, utest
+
+### 独自の変換
+
+`req~attractor-transform-custom~1`
+
+Fraktory は、独自の変換を登録でき、組み込みの変換の後に、登録した順で当てなければならない。
+
+- 出典: §9.3、§11.11
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### sub-pipeline の node
+
+`req~attractor-transform-sub-pipeline~1`
+
+Fraktory は、別のグラフ全体を node の handler の中で実行できなければならない。
+
+- 出典: §9.4
+- EARS の型: 常時
+- 補足: manager_loop の handler（§4.11）がこの形である。
+
+Status: draft
+Needs: impl, utest
+
+### グラフの結合
+
+`req~attractor-transform-graph-merge~1`
+
+Fraktory は、ほかのグラフの node と辺を取り込む独自の変換で、グラフを結合できなければならない。
+
+- 出典: §9.4
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### HTTP のサーバーのエンドポイント
+
+`req~attractor-server-endpoints~1`
+
+HTTP のサーバーの動作を持つ場合、Fraktory は、§9.5 の表のエンドポイントで、パイプラインの開始、状態、イベント、取り消し、グラフの図、人への問いと答え、チェックポイント、文脈を提供しなければならない。
+
+- 出典: §9.5、§11.11
+- EARS の型: 任意の機能
+- 補足: §11.11 は `POST /run`、`GET /status`、`POST /answer` を挙げていて、§9.5 の表と食い違う。
+
+Status: draft
+Needs: impl, utest
+
+### サーバーのイベントの流れ
+
+`req~attractor-server-event-stream~1`
+
+HTTP のサーバーの動作を持つ場合、Fraktory は、パイプラインのイベントを SSE で流さなければならない。
+
+- 出典: §9.5
+- EARS の型: 任意の機能
+
+Status: draft
+Needs: impl, utest
+
+### web からの人の介在
+
+`req~attractor-server-human-gate-web~1`
+
+HTTP のサーバーの動作を持つ場合、Fraktory は、wait.human の問いに、端末だけでなく web からも答えられるようにしなければならない。
+
+- 出典: §9.5
+- EARS の型: 任意の機能
+
+Status: draft
+Needs: impl, utest
+
+### パイプラインのイベント
+
+`req~attractor-event-pipeline~1`
+
+パイプラインが始まったとき、成功したとき、失敗したとき、Fraktory は、それぞれ `PipelineStarted`、`PipelineCompleted`、`PipelineFailed` のイベントを出さなければならない。
+
+- 出典: §9.6
+- EARS の型: 事象
+- 補足: 各イベントが持つ値は §9.6 にある。
+
+Status: draft
+Needs: impl, utest
+
+### 段のイベント
+
+`req~attractor-event-stage~1`
+
+段が始まったとき、成功したとき、失敗したとき、再試行するとき、Fraktory は、それぞれ `StageStarted`、`StageCompleted`、`StageFailed`、`StageRetrying` のイベントを出さなければならない。
+
+- 出典: §9.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 並列の実行のイベント
+
+`req~attractor-event-parallel~1`
+
+並列の実行と各枝が始まったときと終わったとき、Fraktory は、`ParallelStarted`、`ParallelBranchStarted`、`ParallelBranchCompleted`、`ParallelCompleted` のイベントを出さなければならない。
+
+- 出典: §9.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 人のやりとりのイベント
+
+`req~attractor-event-interview~1`
+
+人に問いを出したとき、答えを受けたとき、時間切れになったとき、Fraktory は、それぞれ `InterviewStarted`、`InterviewCompleted`、`InterviewTimeout` のイベントを出さなければならない。
+
+- 出典: §9.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### チェックポイントのイベント
+
+`req~attractor-event-checkpoint~1`
+
+チェックポイントを書いたとき、Fraktory は、node の識別子を持つ `CheckpointSaved` のイベントを出さなければならない。
+
+- 出典: §9.6
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### イベントの受け取り方
+
+`req~attractor-event-consumption~1`
+
+Fraktory は、イベントを、登録した関数を呼ぶ形と、非同期の流れとして読む形のどちらでも受け取れるようにしなければならない。
+
+- 出典: §9.6
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### ツールの呼び出しの前のフック
+
+`req~attractor-hook-pre~1`
+
+LLM がツールを呼ぶ前に、Fraktory は、`tool_hooks.pre` のシェルのコマンドを、ツールの情報を環境変数と標準入力の JSON で渡して実行し、終了コードが 0 でなければその呼び出しを飛ばして段のログに記録しなければならない。
+
+- 出典: §9.7
+- EARS の型: 常時
+- 補足: フックの属性は、§9.7 ではグラフと node のどちらにも書けるが、付録 A ではグラフの属性にだけある。
+
+Status: draft
+Needs: impl, utest
+
+### ツールの呼び出しの後のフック
+
+`req~attractor-hook-post~1`
+
+LLM がツールを呼んだ後に、Fraktory は、`tool_hooks.post` のシェルのコマンドを、ツールの情報と結果を渡して実行し、失敗しても呼び出しを止めずに段のログに記録しなければならない。
+
+- 出典: §9.7
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+## 状態のファイル（付録 C）
+
+node が書く `status.json` の約束です。まだ実装していないので、すべて draft です。ファイルを書く場所は §3 と §5 の要求にあります。
+
+### status.json の項目
+
+`req~attractor-status-file-fields~1`
+
+Fraktory は、node の `status.json` を、必須の `outcome` と、省ける `preferred_label`、`suggested_next_ids`、`context_updates`、`notes` を持つ JSON として読み書きしなければならない。
+
+- 出典: 付録 C
+- EARS の型: 常時
+- 補足: `outcome` の綴りは値オブジェクトの要求「段階の結果の名前」に従う。付録 C は `skipped` を挙げていない。
+
+Status: draft
+Needs: impl, utest
+
+### status.json で辺を選ぶ
+
+`req~attractor-status-file-drives-routing~1`
+
+終端でない node の `status.json` を読んだとき、Fraktory は、その `outcome`、`preferred_label`、`suggested_next_ids` で辺を選び、`context_updates` を文脈に反映しなければならない。
+
+- 出典: §4.5、付録 C
+- EARS の型: 事象
+- 補足: 外のツールやエージェントも `status.json` を書いて結果を伝えられる。どの時点で読むかは仕様に書かれていない。
+
+Status: draft
+Needs: impl, utest
+
+### auto_status
+
+`req~attractor-status-file-auto-status~1`
+
+node の `auto_status` が真で、handler が成功を返し、`status.json` を書かなかったとき、Fraktory は、返された結果の `notes` が空なら `auto-status: handler completed without writing status` を入れてから、その結果を node の結果としなければならない。
+
+- 出典: §2.6（`auto_status`）、付録 C
+- EARS の型: 事象
+- 補足: 付録 C は、handler が状態を書かなければ成功を作るとしている。handler は必ず結果を返す（§4.1 の要求「handler の呼び方」）ので、返した失敗や `skipped` を成功に変えないよう、成功を返したときに限った。`preferred_label` などの辺を選ぶ項目は返された結果のまま残る。`notes` を入れた結果が、実行エンジンの「node の結果の記録」と「node の状態のファイル」で記録され、`status.json` に書かれる。
+
+Status: draft
+Needs: impl, utest
+
+## 誤りの分類（付録 D）
+
+実行中の誤りの分け方と、分けた誤りの扱いです。まだ実装していないので、すべて draft です。
+
+### 誤りの分類
+
+`req~attractor-error-categories~1`
+
+Fraktory は、実行中のすべての誤りを、再試行できる誤り、終わりの誤り、パイプラインの誤りの3つのどれかに分けなければならない。
+
+- 出典: 付録 D
+- EARS の型: 常時
+
+Status: draft
+Needs: impl, utest
+
+### 再試行できる誤り
+
+`req~attractor-error-retryable~1`
+
+LLM の流量の制限、ネットワークの時間切れ、サービスの一時的な停止のような再試行できる誤りが起きたとき、Fraktory は、node の再試行の方針に従って自動で再試行しなければならない。
+
+- 出典: §3.6、付録 D
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### 終わりの誤り
+
+`req~attractor-error-terminal~1`
+
+不正なプロンプト、必要な文脈の欠け、認証の失敗のような終わりの誤りが起きたとき、Fraktory は、再試行せずに失敗の行き先へ進まなければならない。
+
+- 出典: §3.7、付録 D
+- EARS の型: 事象
+
+Status: draft
+Needs: impl, utest
+
+### パイプラインの誤り
+
+`req~attractor-error-pipeline~1`
+
+開始の node がない、たどれない node がある、条件式が不正のようなパイプラインの誤りが実行中に見つかったならば、Fraktory は、直ちに run を止めなければならない。
+
+- 出典: 付録 D
+- EARS の型: 望まない振る舞い
+- 補足: パイプラインの誤りは、できるだけ実行の前の検査で見つける（§7 の要求）。
 
 Status: draft
 Needs: impl, utest

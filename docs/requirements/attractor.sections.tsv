@@ -1,6 +1,6 @@
 # Attractor 仕様の節の一覧と、各節を要求でどう扱うか。規則は README.md の「出典の節の一覧」にある。
 # 仕様は third_party/attractor/attractor-spec.md に取り込んだ版。1列目と2列目はそのファイルから作る（scripts/attractor-spec-sections.sh --print）。
-# 3列目は 要求、対象外、未着手 のどれかで、対象外と未着手は4列目に理由を書く。
+# 3列目は 要求、対象外、未着手 のどれかで、対象外と未着手は4列目に理由を書く。未着手が残ると検査で落ちる。
 # source: https://github.com/strongdm/attractor/blob/fb57a55ed97372a27ac90102f436947e29f48426/attractor-spec.md
 # commit: fb57a55ed97372a27ac90102f436947e29f48426
 # sha256: 235354496e2bc35cba9822cded2ebd71ff35a8fb7fce4e51f52b2788586e92ec
@@ -59,25 +59,25 @@
 §6.4	Built-In Interviewer Implementations	要求	
 §6.5	Timeout Handling	要求	
 §7	Validation and Linting	対象外	見出しだけで、中身は下の節にある
-§7.1	Diagnostic Model	未着手	#44 の PR4 で書く
-§7.2	Built-In Lint Rules	未着手	#44 の PR4 で書く
-§7.3	Validation API	未着手	#44 の PR4 で書く
-§7.4	Custom Lint Rules	未着手	#44 の PR4 で書く
+§7.1	Diagnostic Model	要求	
+§7.2	Built-In Lint Rules	要求	
+§7.3	Validation API	要求	
+§7.4	Custom Lint Rules	要求	
 §8	Model Stylesheet	対象外	見出しだけで、中身は下の節にある
-§8.1	Overview	未着手	#44 の PR4 で書く
-§8.2	Stylesheet Grammar	未着手	#44 の PR4 で書く
-§8.3	Selectors and Specificity	未着手	#44 の PR4 で書く
-§8.4	Recognized Properties	未着手	#44 の PR4 で書く
-§8.5	Application Order	未着手	#44 の PR4 で書く
+§8.1	Overview	要求	
+§8.2	Stylesheet Grammar	要求	
+§8.3	Selectors and Specificity	要求	
+§8.4	Recognized Properties	要求	
+§8.5	Application Order	要求	
 §8.6	Example	対象外	例で、規範ではない
 §9	Transforms and Extensibility	対象外	見出しだけで、中身は下の節にある
-§9.1	AST Transforms	未着手	#44 の PR4 で書く
-§9.2	Built-In Transforms	未着手	#44 の PR4 で書く
-§9.3	Custom Transforms	未着手	#44 の PR4 で書く
-§9.4	Pipeline Composition	未着手	#44 の PR4 で書く
-§9.5	HTTP Server Mode	未着手	#44 の PR4 で書く
-§9.6	Observability and Events	未着手	#44 の PR4 で書く
-§9.7	Tool Call Hooks	未着手	#44 の PR4 で書く
+§9.1	AST Transforms	要求	
+§9.2	Built-In Transforms	要求	
+§9.3	Custom Transforms	要求	
+§9.4	Pipeline Composition	要求	
+§9.5	HTTP Server Mode	要求	
+§9.6	Observability and Events	要求	
+§9.7	Tool Call Hooks	要求	
 §10	Condition Expression Language	対象外	見出しだけで、中身は下の節にある
 §10.1	Overview	要求	
 §10.2	Grammar	要求	
@@ -102,5 +102,5 @@
 §11.13	Integration Smoke Test	対象外	完了の定義で、要求の漏れの突き合わせに使う
 付録 A	Complete Attribute Reference	要求	
 付録 B	Shape-to-Handler-Type Mapping	要求	
-付録 C	Status File Contract	未着手	#44 の PR4 で書く
-付録 D	Error Categories	未着手	#44 の PR4 で書く
+付録 C	Status File Contract	要求	
+付録 D	Error Categories	要求	

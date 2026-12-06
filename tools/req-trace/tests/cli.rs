@@ -26,7 +26,7 @@ const SECTIONS: &str = "\
 §2\tDOT DSL Schema\t対象外\t見出しだけ
 §2.6\tNode Attributes\t要求\t
 §2.13\tMinimal Examples\t対象外\t例
-§3.5\tRetry Logic\t未着手\t後で書く
+§3.5\tRetry Logic\t対象外\t別の文書で扱う
 ";
 
 const COVERING_FILES: [(&str, &str); 4] = [
@@ -461,7 +461,7 @@ fn the_section_list_is_reported_by_its_handling() {
   let output = Tree::covered("sections", |_| {}).trace();
   let report = stdout(&output);
   assert_eq!(output.status.code(), Some(0), "{report}");
-  assert!(report.contains("仕様の節 4 個のうち、要求で扱う節 1 個、対象外 2 個、未着手 1 個"), "{report}");
+  assert!(report.contains("仕様の節 4 個のうち、要求で扱う節 1 個、対象外 3 個、未着手 0 個"), "{report}");
 }
 
 #[test]
@@ -472,7 +472,11 @@ fn a_broken_section_list_fails() {
       SECTIONS.replace("\t対象外\t例", "\t対象外\t"),
       "docs/attractor.sections.tsv:4: 節の一覧の行を読めない（対象外と未着手には理由が要る）",
     ),
-    ("bad-kind", SECTIONS.replace("\t未着手\t", "\tあとで\t"), "docs/attractor.sections.tsv:5: 節の一覧の行を読めない"),
+    (
+      "bad-kind",
+      SECTIONS.replace("\t対象外\t別の", "\tあとで\t別の"),
+      "docs/attractor.sections.tsv:5: 節の一覧の行を読めない",
+    ),
     ("bad-section", SECTIONS.replace("§2.13\t", "2.13\t"), "docs/attractor.sections.tsv:4: 節の一覧の行を読めない"),
     (
       "twice",
@@ -630,4 +634,19 @@ fn a_tag_inside_a_literal_is_not_a_tag_comment() {
     assert_eq!(output.status.code(), Some(1), "{label}: {report}");
     assert!(report.contains("が行コメントの中にない"), "{label}: {report}");
   }
+}
+
+#[test]
+fn a_section_left_pending_fails() {
+  let output = Tree::covered("pending", |files| {
+    files[1].1 = SECTIONS.replace("§3.5\tRetry Logic\t対象外\t別の文書で扱う", "§3.5\tRetry Logic\t未着手\t後で書く");
+  })
+  .trace();
+  let report = stdout(&output);
+  assert_eq!(output.status.code(), Some(1), "{report}");
+  assert!(
+    report.contains("docs/attractor.sections.tsv:5: §3.5 が未着手のまま（要求を書くか、理由を付けて対象外にする）"),
+    "{report}"
+  );
+  assert!(report.contains("未着手 1 個"), "{report}");
 }

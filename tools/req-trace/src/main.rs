@@ -202,6 +202,7 @@ enum Defect {
   MissingSectionList { list: PathBuf, requirements: PathBuf },
   MalformedSectionRow(MalformedRow),
   UncitedSection { location: Location, section: SectionId },
+  PendingSection { location: Location, section: SectionId },
 }
 
 impl fmt::Display for Defect {
@@ -270,6 +271,9 @@ impl fmt::Display for Defect {
       },
       | Self::UncitedSection { location, section } => {
         write!(f, "{location}: {section} を出典にした要求がない（扱いは 要求）")
+      },
+      | Self::PendingSection { location, section } => {
+        write!(f, "{location}: {section} が未着手のまま（要求を書くか、理由を付けて対象外にする）")
       },
     }
   }
@@ -441,8 +445,8 @@ fn read_requirements(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<
   requirements
 }
 
-/// Checks the statement, the EARS template, and the source of every requirement, and that every section the list marks
-/// as required is the source of a requirement in the same file.
+/// Checks the statement, the EARS template, and the source of every requirement, that every section the list marks as
+/// required is the source of a requirement in the same file, and that no section is left pending.
 fn check_form(requirements: &[Requirement], section_lists: &BTreeMap<PathBuf, SectionList>, defects: &mut Vec<Defect>) {
   let mut cited: BTreeSet<(&Path, &SectionId)> = BTreeSet::new();
   for requirement in requirements {
@@ -479,9 +483,15 @@ fn check_form(requirements: &[Requirement], section_lists: &BTreeMap<PathBuf, Se
     }
   }
   for (file, list) in section_lists {
-    for row in list.rows.iter().filter(|row| row.handling == Handling::Required) {
-      if !cited.contains(&(file.as_path(), &row.id)) {
-        defects.push(Defect::UncitedSection { location: row.location.clone(), section: row.id.clone() });
+    for row in &list.rows {
+      match row.handling {
+        | Handling::Required if !cited.contains(&(file.as_path(), &row.id)) => {
+          defects.push(Defect::UncitedSection { location: row.location.clone(), section: row.id.clone() })
+        },
+        | Handling::Pending => {
+          defects.push(Defect::PendingSection { location: row.location.clone(), section: row.id.clone() })
+        },
+        | Handling::Required | Handling::Excluded => {},
       }
     }
   }
