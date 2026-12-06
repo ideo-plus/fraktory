@@ -44,12 +44,20 @@ fn attributes_after(lines: &[&str], start: usize) -> (Vec<String>, Option<usize>
   (attributes, None)
 }
 
-/// The line without a `//` comment after the closing `]` of an attribute.
+/// The line without a `//` comment. A `//` inside a string literal is not a comment.
 fn without_trailing_comment(text: &str) -> &str {
-  match text.rfind("//") {
-    | Some(start) if text[..start].trim_end().ends_with(']') => text[..start].trim_end(),
-    | _ => text,
+  let mut in_string = false;
+  let mut escaped = false;
+  for (index, c) in text.char_indices() {
+    match c {
+      | _ if escaped => escaped = false,
+      | '\\' if in_string => escaped = true,
+      | '"' => in_string = !in_string,
+      | '/' if !in_string && text[index + 1..].starts_with('/') => return text[..index].trim_end(),
+      | _ => {},
+    }
   }
+  text
 }
 
 fn is_function(code: &str) -> bool {
@@ -83,19 +91,25 @@ fn is_driver_branch(code: &str) -> bool {
     && action.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Whether the file has a `#[quint_run]` function that is not ignored, so that its driver runs. The attributes of a
-/// function are read from the first one, so that comments between them do not split the group.
+/// Whether the file has a `#[quint_run]` function that is not ignored, so that its driver runs. Each group of outer
+/// attributes is read whole, comments included, so that a later attribute of a group is not read as a group of its own.
 fn runs_quint_test(lines: &[&str]) -> bool {
-  (0..lines.len()).any(|line| {
+  let mut line = 0;
+  while line < lines.len() {
+    if !lines[line].trim().starts_with("#[") {
+      line += 1;
+      continue;
+    }
     let (attributes, next) = attributes_after(lines, line);
-    let previous = lines[..line].iter().rev().map(|text| text.trim()).find(|text| !text.starts_with("//"));
-    let starts_attributes = lines[line].trim().starts_with("#[")
-      && !previous.is_some_and(|text| text.starts_with("#[") || text.ends_with(']'));
-    starts_attributes
-      && next.is_some_and(|next| is_function(lines[next].trim()))
+    let runs = next.is_some_and(|next| is_function(lines[next].trim()))
       && attributes.iter().any(|attribute| attribute.starts_with("#[quint_run("))
-      && !is_ignored(&attributes)
-  })
+      && !is_ignored(&attributes);
+    if runs {
+      return true;
+    }
+    line = next.unwrap_or(lines.len());
+  }
+  false
 }
 
 /// Whether a test target compiles the file: a file right under a `tests` directory, the `main.rs` of a directory
