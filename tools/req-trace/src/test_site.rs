@@ -5,6 +5,7 @@
 
 use std::{
   collections::BTreeMap,
+  fs,
   path::{Component, Path, PathBuf},
 };
 
@@ -29,10 +30,10 @@ fn attributes_after(lines: &[&str], start: usize) -> (Vec<String>, Option<usize>
     if text.starts_with("//") {
       line += 1;
     } else if text.starts_with("#[") {
-      let mut attribute = String::from(text);
+      let mut attribute = String::from(without_trailing_comment(text));
       while !attribute.ends_with(']') && line + 1 < lines.len() {
         line += 1;
-        attribute.push_str(lines[line].trim());
+        attribute.push_str(without_trailing_comment(lines[line].trim()));
       }
       attributes.push(attribute);
       line += 1;
@@ -41,6 +42,14 @@ fn attributes_after(lines: &[&str], start: usize) -> (Vec<String>, Option<usize>
     }
   }
   (attributes, None)
+}
+
+/// The line without a `//` comment after the closing `]` of an attribute.
+fn without_trailing_comment(text: &str) -> &str {
+  match text.rfind("//") {
+    | Some(start) if text[..start].trim_end().ends_with(']') => text[..start].trim_end(),
+    | _ => text,
+  }
 }
 
 fn is_function(code: &str) -> bool {
@@ -74,12 +83,14 @@ fn is_driver_branch(code: &str) -> bool {
     && action.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Whether the file has a `#[quint_run]` function that is not ignored, so that its driver runs.
+/// Whether the file has a `#[quint_run]` function that is not ignored, so that its driver runs. The attributes of a
+/// function are read from the first one, so that comments between them do not split the group.
 fn runs_quint_test(lines: &[&str]) -> bool {
   (0..lines.len()).any(|line| {
     let (attributes, next) = attributes_after(lines, line);
-    let starts_attributes =
-      lines[line].trim().starts_with("#[") && (line == 0 || !lines[line - 1].trim().starts_with("#["));
+    let previous = lines[..line].iter().rev().map(|text| text.trim()).find(|text| !text.starts_with("//"));
+    let starts_attributes = lines[line].trim().starts_with("#[")
+      && !previous.is_some_and(|text| text.starts_with("#[") || text.ends_with(']'));
     starts_attributes
       && next.is_some_and(|next| is_function(lines[next].trim()))
       && attributes.iter().any(|attribute| attribute.starts_with("#[quint_run("))
@@ -88,7 +99,8 @@ fn runs_quint_test(lines: &[&str]) -> bool {
 }
 
 /// Whether a test target compiles the file: a file right under a `tests` directory, the `main.rs` of a directory
-/// under it, or a file that such a `main.rs` declares with `mod`. `sources` holds every source file that was read.
+/// under it, or a file that such a `main.rs` declares with `mod`. The `main.rs` is taken from `sources`, the source
+/// files that were read, or from the disk when `--src` did not select it.
 pub fn is_compiled_by_test_target(path: &Path, sources: &BTreeMap<PathBuf, String>) -> bool {
   let components: Vec<Component<'_>> = path.components().collect();
   let Some(tests) = components.iter().rposition(|component| component.as_os_str() == "tests") else {
@@ -102,7 +114,8 @@ pub fn is_compiled_by_test_target(path: &Path, sources: &BTreeMap<PathBuf, Strin
       let Some(module) = Path::new(file.as_os_str()).file_stem().and_then(|stem| stem.to_str()) else {
         return false;
       };
-      sources.get(&main).is_some_and(|text| text.lines().any(|line| declares_module(line.trim(), module)))
+      let text = sources.get(&main).cloned().or_else(|| fs::read_to_string(&main).ok());
+      text.is_some_and(|text| text.lines().any(|line| declares_module(line.trim(), module)))
     },
     | _ => false,
   }

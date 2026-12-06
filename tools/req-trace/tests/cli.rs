@@ -497,6 +497,7 @@ const NOT_ON_A_TEST: &str = "が走るテストの関数か MBT の driver の�
 fn a_utest_tag_on_a_running_test_passes() {
   for (path, text) in [
     ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n/// Doc.\n#[test]\n#[allow(clippy::x)]\nfn total() {}\n"),
+    ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test] // regression\nfn total() {}\n"),
     ("crates/a/tests/max_retries.rs", "proptest! {\n  // [utest->req~total-attempts~1]\n  /// Doc.\n  #[test]\n  fn total(x in 0_u32..) {}\n}\n"),
     (
       "crates/a/tests/max_retries.rs",
@@ -525,6 +526,10 @@ fn a_utest_tag_that_is_not_on_a_running_test_fails() {
     (
       "ignored-driver",
       "impl Driver for D {\n  fn step(&mut self, step: &Step) -> Result {\n    switch!(step {\n      // [utest->req~total-attempts~1]\n      resolve(text: String) => {},\n    })\n  }\n}\n\n#[quint_run(spec = \"m.qnt\")]\n#[ignore = \"weekly\"]\nfn run() -> impl Driver {}\n",
+    ),
+    (
+      "ignored-driver-with-comment",
+      "impl Driver for D {\n  fn step(&mut self, step: &Step) -> Result {\n    switch!(step {\n      // [utest->req~total-attempts~1]\n      resolve(text: String) => {},\n    })\n  }\n}\n\n#[ignore = \"weekly\"]\n// Runs only in the weekly job.\n#[quint_run(spec = \"m.qnt\")]\nfn run() -> impl Driver {}\n",
     ),
   ] {
     let output = Tree::covered(label, |files| {
@@ -563,4 +568,19 @@ fn a_utest_tag_in_a_file_no_test_target_reads_fails() {
       "{label}: {report}"
     );
   }
+}
+
+#[test]
+fn a_test_module_is_found_when_src_names_only_the_module_file() {
+  let tree = Tree::covered("module-file", |files| {
+    files.retain(|(name, _)| *name != "crates/a/tests/max_retries.rs");
+    files.push(("crates/a/tests/names/main.rs", String::from("mod total;\n")));
+    files.push((
+      "crates/a/tests/names/total.rs",
+      String::from("// [utest->req~total-attempts~1]\n#[test]\nfn total() {}\n"),
+    ));
+  });
+  let output =
+    tree.trace_with(&["--spec", "docs", "--src", "crates/a/src", "crates/a/tests/names/total.rs", "models", "lean"]);
+  assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
 }
