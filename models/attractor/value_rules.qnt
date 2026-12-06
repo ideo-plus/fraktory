@@ -224,6 +224,7 @@ module value_rules {
     BUILT_IN_HANDLER_TYPES.map(builtInHandlerName).size() == 9,
   }
 
+  // [qnt->req~attractor-shape-handler-type~1]
   val terminalHandlersComeFromTerminalShapes = and {
     (handler_text == "start") iff (shape_text == "Mdiamond"),
     (handler_text == "exit") iff (shape_text == "Msquare"),
@@ -232,6 +233,7 @@ module value_rules {
   // [qnt->req~attractor-max-retries-total-attempts~1]
   val totalAttemptsIncludeFirstRun = total_attempts == -1 or total_attempts >= 1
 
+  // [qnt->req~attractor-max-retries-total-attempts~1]
   // u32 の値から作る総実行回数は u32::MAX + 1 = 2^32 以下で、u64 に収まる。
   val totalAttemptsAtMostTwoPow32 = total_attempts <= WORD
 
@@ -269,6 +271,7 @@ module value_rules {
   }))
 
   // 向きを逆にした比較も全順序なので、向き（大きいほど Greater）はここで別に守る。
+  // [qnt->req~attractor-edge-weight-order~1]
   val edgeOrderIsAscending = and {
     compareWeights(I64_MIN, I64_MAX) == Less,
     compareWeights(-1, 0) == Less,

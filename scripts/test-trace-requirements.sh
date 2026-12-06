@@ -2,7 +2,7 @@
 # 要求の追跡の検査（scripts/trace-requirements.sh）が、落とすべきものを落とすことを確かめる。
 # 要求とタグのあるファイルを一時ディレクトリに写し、ケースごとにタグを外すか足して検査を流す。
 # 手を加えない写しが通ること、要求のある種類のタグをすべて外すと落ちること、要求に無いタグ、
-# 版の違うタグ、Needs: にない種類のタグを足すと落ちることを見る。
+# 版の違うタグ、Needs: にない種類のタグ、置き場所の違うタグ、形の崩れたタグを足すと落ちることを見る。
 # 落ちた理由も確かめるため、終了コードに加えて、NG の行の集合が期待と完全に一致することを見る。
 set -euo pipefail
 
@@ -105,6 +105,12 @@ file=verification/lean/FraktoryVerification/Attractor/EdgeWeight.lean
 line=$(append_line "$file" '-- [lean->req~attractor-edge-weight-syntax~1]')
 expect 1 'Needs: にない種類のタグを足すと落ちる' \
   "$file:$line: [lean->req~attractor-edge-weight-syntax~1] の種類 lean を要求の Needs: が挙げていない"
+
+fresh_copy
+file=crates/fraktory-domain/src/attractor/custom_handler_type.rs
+line=$(append_line "$file" '// [utest->req~attractor-custom-handler-type~1]')
+expect 1 '置き場所の違うタグを足すと落ちる' \
+  "$file:$line: [utest->req~attractor-custom-handler-type~1] は tests/ の下の .rs のファイルにしか置けない"
 
 fresh_copy
 file=crates/fraktory-domain/tests/node_id.rs

@@ -59,11 +59,11 @@ Needs: impl, utest
 
 `req~attractor-custom-handler-type~1`
 
-組み込みの handler の名前を独自の handler として渡されたならば、CustomHandlerType は、重なった組み込みの handler を示して拒否しなければならない。
+CustomHandlerType は、空でなく組み込みの handler の名前のどれとも一致しない文字列だけを、空白だけの文字列も含めて受理し、受理した文字列をそのまま書き戻さなければならない。
 
 - 出典: §4.12
-- EARS の型: 望まない振る舞い
-- 補足: 空でなく組み込みの名前と重ならない文字列は、空白だけの文字列も含めてそのまま受理し、そのまま書き戻す。
+- EARS の型: 常時
+- 補足: 組み込みの名前を渡されたときは、重なった組み込みの handler を示して拒否する。
 
 Needs: impl, utest
 

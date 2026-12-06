@@ -19,10 +19,10 @@ Needs: impl, utest, qnt, lean
 ";
 
 const COVERING_FILES: [(&str, &str); 4] = [
-  ("src/max_retries.rs", "pub fn total_attempts() {}\n// [impl->req~total-attempts~1]\n"),
-  ("src/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\nfn total() {}\n"),
-  ("src/value_rules.qnt", "module m {\n  // [qnt->req~total-attempts~1]\n  val x = 1\n}\n"),
-  ("src/MaxRetries.lean", "-- [lean->req~total-attempts~1]\ntheorem t : True := trivial\n"),
+  ("crates/a/src/max_retries.rs", "pub fn total_attempts() {}\n// [impl->req~total-attempts~1]\n"),
+  ("crates/a/tests/max_retries.rs", "// [utest->req~total-attempts~1]\n#[test]\nfn total() {}\n"),
+  ("models/value_rules.qnt", "module m {\n  // [qnt->req~total-attempts~1]\n  val x = 1\n}\n"),
+  ("lean/MaxRetries.lean", "-- [lean->req~total-attempts~1]\ntheorem t : True := trivial\n"),
 ];
 
 /// A tree under the temporary directory, removed when dropped.
@@ -52,7 +52,7 @@ impl Tree {
   }
 
   fn trace(&self) -> Output {
-    self.trace_with(&["--spec", "docs", "--src", "src"])
+    self.trace_with(&["--spec", "docs", "--src", "crates", "models", "lean"])
   }
 
   fn trace_with(&self, arguments: &[&str]) -> Output {
@@ -102,7 +102,7 @@ fn reads_tags_in_rust_quint_and_lean_files() {
 #[test]
 fn a_removed_tag_leaves_its_type_uncovered() {
   for (path, artifact_type) in
-    [("src/max_retries.rs", "impl"), ("src/value_rules.qnt", "qnt"), ("src/MaxRetries.lean", "lean")]
+    [("crates/a/src/max_retries.rs", "impl"), ("models/value_rules.qnt", "qnt"), ("lean/MaxRetries.lean", "lean")]
   {
     let output = Tree::covered(artifact_type, |files| remove_line(files, path, "req~")).trace();
     let report = stdout(&output);
@@ -114,18 +114,24 @@ fn a_removed_tag_leaves_its_type_uncovered() {
 
 #[test]
 fn a_tag_without_a_requirement_is_orphaned() {
-  let output =
-    Tree::covered("orphaned", |files| append(files, "src/max_retries.rs", "// [impl->req~no-such-requirement~1]\n"))
-      .trace();
+  let output = Tree::covered("orphaned", |files| {
+    append(files, "crates/a/src/max_retries.rs", "// [impl->req~no-such-requirement~1]\n")
+  })
+  .trace();
   let report = stdout(&output);
   assert_eq!(output.status.code(), Some(1), "{report}");
-  assert!(report.contains("src/max_retries.rs:3: [impl->req~no-such-requirement~1] の指す要求がない"), "{report}");
+  assert!(
+    report.contains("crates/a/src/max_retries.rs:3: [impl->req~no-such-requirement~1] の指す要求がない"),
+    "{report}"
+  );
 }
 
 #[test]
 fn a_tag_with_another_revision_is_orphaned() {
-  let output =
-    Tree::covered("revision", |files| append(files, "src/max_retries.rs", "// [impl->req~total-attempts~2]\n")).trace();
+  let output = Tree::covered("revision", |files| {
+    append(files, "crates/a/src/max_retries.rs", "// [impl->req~total-attempts~2]\n")
+  })
+  .trace();
   let report = stdout(&output);
   assert_eq!(output.status.code(), Some(1), "{report}");
   assert!(report.contains("[impl->req~total-attempts~2] の版が要求と違う（要求の版は 1）"), "{report}");
@@ -133,22 +139,55 @@ fn a_tag_with_another_revision_is_orphaned() {
 
 #[test]
 fn a_tag_of_a_type_the_requirement_does_not_need_is_unwanted() {
-  let output =
-    Tree::covered("unwanted", |files| append(files, "src/max_retries.rs", "// [itest->req~total-attempts~1]\n"))
-      .trace();
+  let output = Tree::covered("unwanted", |files| {
+    files[0].1 = REQUIREMENTS.replace("Needs: impl, utest, qnt, lean", "Needs: impl, utest, qnt");
+  })
+  .trace();
   let report = stdout(&output);
   assert_eq!(output.status.code(), Some(1), "{report}");
-  assert!(report.contains("[itest->req~total-attempts~1] の種類 itest を要求の Needs: が挙げていない"), "{report}");
+  assert!(
+    report.contains("lean/MaxRetries.lean:1: [lean->req~total-attempts~1] の種類 lean を要求の Needs: が挙げていない"),
+    "{report}"
+  );
+}
+
+#[test]
+fn a_tag_of_an_unknown_type_fails() {
+  let output = Tree::covered("unknown", |files| {
+    append(files, "crates/a/src/max_retries.rs", "// [itest->req~total-attempts~1]\n");
+  })
+  .trace();
+  let report = stdout(&output);
+  assert_eq!(output.status.code(), Some(1), "{report}");
+  assert!(report.contains("[itest->req~total-attempts~1] の種類 itest を知らない"), "{report}");
+}
+
+#[test]
+fn a_tag_in_a_file_its_type_does_not_belong_to_fails() {
+  for (tag, placement) in [
+    ("[utest->req~total-attempts~1]", "tests/ の下の .rs のファイル"),
+    ("[qnt->req~total-attempts~1]", ".qnt のファイル"),
+  ] {
+    let output =
+      Tree::covered("misplaced", |files| append(files, "crates/a/src/max_retries.rs", &format!("// {tag}\n"))).trace();
+    let report = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(
+      report.contains(&format!("crates/a/src/max_retries.rs:3: {tag} は {placement} にしか置けない")),
+      "{report}"
+    );
+  }
 }
 
 #[test]
 fn text_that_looks_like_a_tag_but_is_not_one_fails() {
   for broken in ["[impl->req~total-attempts]", "[impl-req~total-attempts~1]", "[Impl->req~total-attempts~1]", "req~"] {
     let output =
-      Tree::covered("malformed", |files| append(files, "src/max_retries.rs", &format!("// {broken}\n"))).trace();
+      Tree::covered("malformed", |files| append(files, "crates/a/src/max_retries.rs", &format!("// {broken}\n")))
+        .trace();
     let report = stdout(&output);
     assert_eq!(output.status.code(), Some(1), "{broken}: {report}");
-    assert!(report.contains("src/max_retries.rs:3: タグを読めない"), "{broken}: {report}");
+    assert!(report.contains("crates/a/src/max_retries.rs:3: タグを読めない"), "{broken}: {report}");
   }
 }
 
@@ -181,16 +220,15 @@ fn no_requirement_at_all_fails() {
 
 #[test]
 fn a_missing_directory_is_an_error() {
-  let output = Tree::covered("missing", |_| {}).trace_with(&["--spec", "docs", "--src", "src", "no-such-directory"]);
+  let output = Tree::covered("missing", |_| {}).trace_with(&["--spec", "docs", "--src", "crates", "no-such-directory"]);
   assert_eq!(output.status.code(), Some(2), "{}", stdout(&output));
 }
 
 #[test]
-fn readme_hidden_directories_and_target_are_skipped() {
+fn readme_and_hidden_directories_are_skipped() {
   let output = Tree::covered("skipped", |files| {
     files.push(("docs/README.md", String::from("`req~<名前>~<版>`\n")));
-    files.push(("src/target/debug/build.rs", String::from("// [impl->req~no-such-requirement~1]\n")));
-    files.push(("src/.lake/packages/Mathlib.lean", String::from("-- [lean->req~no-such-requirement~1]\n")));
+    files.push(("lean/.lake/packages/Mathlib.lean", String::from("-- [lean->req~no-such-requirement~1]\n")));
   })
   .trace();
   assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));

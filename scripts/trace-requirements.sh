@@ -5,6 +5,8 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
+# rust-toolchain.toml が効くように、ビルドはリポジトリの中で行い、検査は対象の場所で動かす（報告のパスを相対にするため）。
+bin=$(cd "$repo_root" && cargo build --quiet --locked -p req-trace --message-format=json |
+  jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable')
 cd "${1:-$repo_root}"
-cargo run --quiet --locked --manifest-path "$repo_root/Cargo.toml" -p req-trace -- \
-  --spec docs/requirements --src crates models verification/lean
+"$bin" --spec docs/requirements --src crates models verification/lean

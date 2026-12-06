@@ -6,7 +6,7 @@
 //!
 //! Usage: `req-trace --spec <file or dir>... --src <file or dir>...`. A directory given to `--spec` is read for every
 //! Markdown file except `README.md`, and a directory given to `--src` for every `.rs`, `.qnt`, and `.lean` file.
-//! Hidden directories, `target`, and `node_modules` are skipped.
+//! Hidden directories (such as `.lake`) are skipped.
 //!
 //! Exits with 0 when every requirement is covered by every artifact type it needs and every tag points to a
 //! requirement that needs its type, with 1 when there is a defect, and with 2 on a usage or I/O error.
@@ -21,8 +21,42 @@ use std::{
 /// The file extensions whose comments may hold coverage tags.
 const SOURCE_EXTENSIONS: [&str; 3] = ["rs", "qnt", "lean"];
 
-/// Directory names that never hold sources of this repository.
-const SKIPPED_DIRECTORIES: [&str; 2] = ["target", "node_modules"];
+/// Where a tag of each artifact type may sit. A tag in another kind of file would claim coverage that the file cannot
+/// give, such as a test tag in the production code.
+#[derive(Debug)]
+struct Placement {
+  artifact_type: &'static str,
+  extension: &'static str,
+  /// A directory that must appear somewhere in the path.
+  directory: Option<&'static str>,
+}
+
+static PLACEMENTS: [Placement; 4] = [
+  Placement { artifact_type: "impl", extension: "rs", directory: Some("src") },
+  Placement { artifact_type: "utest", extension: "rs", directory: Some("tests") },
+  Placement { artifact_type: "qnt", extension: "qnt", directory: None },
+  Placement { artifact_type: "lean", extension: "lean", directory: None },
+];
+
+impl Placement {
+  fn of(artifact_type: &str) -> Option<&'static Self> {
+    PLACEMENTS.iter().find(|placement| placement.artifact_type == artifact_type)
+  }
+
+  fn admits(&self, path: &Path) -> bool {
+    has_extension(path, &[self.extension])
+      && self.directory.is_none_or(|directory| path.components().any(|component| component.as_os_str() == directory))
+  }
+}
+
+impl fmt::Display for Placement {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self.directory {
+      | Some(directory) => write!(f, "{directory}/ の下の .{} のファイル", self.extension),
+      | None => write!(f, ".{} のファイル", self.extension),
+    }
+  }
+}
 
 /// The marker that starts the requirement part of an id, both in a requirement and in a tag.
 const REQUIREMENT_MARKER: &str = "req~";
@@ -52,8 +86,8 @@ impl RequirementId {
   fn parse(text: &str) -> Option<Self> {
     let rest = text.strip_prefix(REQUIREMENT_MARKER)?;
     let (name, revision) = rest.split_once('~')?;
-    let valid_name = name.starts_with(|c: char| c.is_ascii_alphabetic())
-      && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    let valid_name = name.starts_with(|c: char| c.is_ascii_lowercase())
+      && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     let valid_revision = !revision.is_empty() && revision.bytes().all(|b| b.is_ascii_digit());
     if !valid_name || !valid_revision {
       return None;
@@ -102,6 +136,8 @@ enum Defect {
   Uncovered { id: RequirementId, artifact_type: String, location: Location },
   Orphaned { tag: CoverageTag, known_revision: Option<u32> },
   Unwanted { tag: CoverageTag },
+  UnknownType { tag: CoverageTag },
+  Misplaced { tag: CoverageTag, placement: &'static Placement },
 }
 
 impl fmt::Display for Defect {
@@ -126,6 +162,19 @@ impl fmt::Display for Defect {
       },
       | Self::Unwanted { tag } => {
         write!(f, "{}: {tag} の種類 {} を要求の Needs: が挙げていない", tag.location, tag.artifact_type)
+      },
+      | Self::UnknownType { tag } => {
+        let known: Vec<&str> = PLACEMENTS.iter().map(|placement| placement.artifact_type).collect();
+        write!(
+          f,
+          "{}: {tag} の種類 {} を知らない（使える種類は {}）",
+          tag.location,
+          tag.artifact_type,
+          known.join("、")
+        )
+      },
+      | Self::Misplaced { tag, placement } => {
+        write!(f, "{}: {tag} は {placement} にしか置けない", tag.location)
       },
     }
   }
@@ -196,11 +245,7 @@ fn run(arguments: &Arguments) -> Result<bool, String> {
       tags.extend(read_tags(&file, &text, &mut defects));
     }
   }
-  let mut tag_counts: BTreeMap<String, usize> = BTreeMap::new();
-  for tag in &tags {
-    *tag_counts.entry(tag.artifact_type.clone()).or_default() += 1;
-  }
-  check(&requirements, tags, &mut defects);
+  let tag_counts = check(&requirements, tags, &mut defects);
   print_summary(&requirements, &tag_counts, &defects);
   Ok(defects.is_empty())
 }
@@ -218,7 +263,7 @@ fn read_requirements(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<
     let trimmed = line.trim();
     if let Some(list) = trimmed.strip_prefix("Needs:") {
       let needs: BTreeSet<String> = list.split(',').map(|item| item.trim().to_owned()).collect();
-      let readable = needs.iter().all(|item| is_artifact_type(item));
+      let readable = needs.iter().all(|item| Placement::of(item).is_some());
       match requirements.last_mut() {
         | Some(requirement) if readable && requirement.needs.is_empty() => requirement.needs = needs,
         | _ => defects.push(Defect::MalformedNeeds { location, line: line.to_owned() }),
@@ -266,7 +311,7 @@ fn files_under(root: &Path, wanted: fn(&Path) -> bool) -> Result<Vec<PathBuf>, S
       let path = entry.map_err(|error| format!("{} を読めない: {error}", directory.display()))?.path();
       let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
       if path.is_dir() {
-        if !name.starts_with('.') && !SKIPPED_DIRECTORIES.contains(&name) {
+        if !name.starts_with('.') {
           pending.push(path);
         }
       } else if wanted(&path) {
@@ -304,8 +349,8 @@ fn parse_tag(line: &str, marker: usize) -> Option<(String, RequirementId)> {
   is_artifact_type(artifact_type).then(|| (artifact_type.to_owned(), target))
 }
 
-/// Matches the tags to the requirements.
-fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec<Defect>) {
+/// Matches the tags to the requirements, and returns the number of tags that cover a requirement, by artifact type.
+fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec<Defect>) -> BTreeMap<String, usize> {
   if requirements.is_empty() {
     defects.push(Defect::NoRequirements);
   }
@@ -326,7 +371,19 @@ fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec
     }
   }
   let mut covered: BTreeSet<(&RequirementId, String)> = BTreeSet::new();
+  let mut tag_counts: BTreeMap<String, usize> = BTreeMap::new();
   for tag in tags {
+    match Placement::of(&tag.artifact_type) {
+      | None => {
+        defects.push(Defect::UnknownType { tag });
+        continue;
+      },
+      | Some(placement) if !placement.admits(&tag.location.path) => {
+        defects.push(Defect::Misplaced { tag, placement });
+        continue;
+      },
+      | Some(_) => {},
+    }
     match by_name.get(tag.target.name.as_str()) {
       | None => defects.push(Defect::Orphaned { tag, known_revision: None }),
       | Some(requirement) if requirement.id.revision != tag.target.revision => {
@@ -334,6 +391,7 @@ fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec
       },
       | Some(requirement) if !requirement.needs.contains(&tag.artifact_type) => defects.push(Defect::Unwanted { tag }),
       | Some(requirement) => {
+        *tag_counts.entry(tag.artifact_type.clone()).or_default() += 1;
         covered.insert((&requirement.id, tag.artifact_type));
       },
     }
@@ -349,10 +407,11 @@ fn check(requirements: &[Requirement], tags: Vec<CoverageTag>, defects: &mut Vec
       }
     }
   }
+  tag_counts
 }
 
 /// Prints the defects, then the number of requirements, how many are covered, and the breakdown by artifact type.
-/// A tag type that no requirement needs is already a defect, so the breakdown lists only the needed types.
+/// The tag counts leave out the tags that are defects.
 fn print_summary(requirements: &[Requirement], tag_counts: &BTreeMap<String, usize>, defects: &[Defect]) {
   for defect in defects {
     println!("NG {defect}");
@@ -376,7 +435,10 @@ fn print_summary(requirements: &[Requirement], tag_counts: &BTreeMap<String, usi
       *missing.entry(artifact_type).or_default() += 1;
     }
   }
-  let covered_count = requirements.iter().filter(|requirement| !uncovered.contains(&requirement.id)).count();
+  let covered_count = requirements
+    .iter()
+    .filter(|requirement| !requirement.needs.is_empty() && !uncovered.contains(&requirement.id))
+    .count();
   println!("要求 {} 件、すべての種類で覆われた要求 {covered_count} 件", requirements.len());
   for (artifact_type, count) in &needed {
     let missing_count = missing.get(artifact_type).copied().unwrap_or_default();

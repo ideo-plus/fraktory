@@ -31,8 +31,8 @@ Needs: impl, utest, qnt, lean
 
 識別子は `req~<名前>~<版>` の形です。
 
-- 名前は英小文字、数字、`-` で書き、先頭に仕様の名前を付けます（`attractor-` など）。後で別の仕様の要求を足しても重ならないようにするためです。
-- 名前は、要求の文が何を決めているかで付けます（`attractor-timeout-overflow` など）。型の名前だけの名前（`attractor-timeout`）は、同じ型に要求を足したときに意味が曖昧になるので避けます。
+- 名前は英小文字で始め、英小文字、数字、`-` で書きます。先頭に仕様の名前を付けます（`attractor-` など）。後で別の仕様の要求を足しても重ならないようにするためです。
+- 名前は、要求の文が何を決めているかで付けます（`attractor-timeout-overflow` など）。型に規則が1つしかないときは、型の名前だけでもかまいません（`attractor-node-id`）。
 - 同じ名前の要求を2つ置いてはいけません。版が違っても同じです。
 
 ### 版を上げる条件
@@ -59,12 +59,14 @@ Needs: impl, utest, qnt, lean
 
 タグは、要求を覆う箇所のコメントに `[<種類>->req~<名前>~<版>]` の形で置きます。1行に1つずつ書きます。
 
-| 種類 | 置く場所 | コメントの例 |
-| --- | --- | --- |
-| `impl` | 要求を実装する Rust のファイル（`crates/*/src`） | `// [impl->req~attractor-node-id~1]` |
-| `utest` | 要求を確かめるテスト（例のテスト、proptest、MBT の driver） | `// [utest->req~attractor-node-id~1]` |
-| `qnt` | 要求の規則を表す Quint のモデル（`models/`） | `// [qnt->req~attractor-timeout-millis~1]` |
-| `lean` | 要求の性質を示す Lean の証明（`verification/lean/`） | `-- [lean->req~attractor-node-id~1]` |
+| 種類 | 置く場所 | 検査が許すファイル | コメントの例 |
+| --- | --- | --- | --- |
+| `impl` | 要求を実装する Rust のコード | パスに `src` を含む `.rs` | `// [impl->req~attractor-node-id~1]` |
+| `utest` | 要求を確かめるテスト（例のテスト、proptest、MBT の driver） | パスに `tests` を含む `.rs` | `// [utest->req~attractor-node-id~1]` |
+| `qnt` | 要求の規則を表す Quint のモデル | `.qnt` | `// [qnt->req~attractor-timeout-millis~1]` |
+| `lean` | 要求の性質を示す Lean の証明 | `.lean` | `-- [lean->req~attractor-node-id~1]` |
+
+種類はこの4つだけです。ほかの種類のタグや、許すファイルの外に置いたタグ（本番のコードの `utest` のタグなど）は、検査で落ちます。
 
 - `impl` のタグは、ファイルの末尾にまとめます。`crates/fraktory-domain/src` には Aeneas で Lean に変換するファイルがあり、生成した Lean のファイルは元のコードの行番号を持ちます。項目の上に行を足すと行番号がずれ、Lean の検査（`mise run verify-lean check-generated`）が落ちます。
 - `utest` のタグは、要求を確かめるテストの関数の直前（doc コメントと属性の上）に置きます。MBT の driver では、規則を照合する action の分岐の直前に置きます。
@@ -74,7 +76,7 @@ Needs: impl, utest, qnt, lean
 
 ## 検査
 
-`tools/req-trace` の検査が、`docs/requirements` の要求（`README.md` を除く）と、`crates`、`models`、`verification/lean` の `.rs`、`.qnt`、`.lean` のタグを突き合わせます。隠しディレクトリ（`.lake` など）と `target` は読みません。
+`tools/req-trace` の検査が、`docs/requirements` の要求（`README.md` を除く）と、`crates`、`models`、`verification/lean` の `.rs`、`.qnt`、`.lean` のタグを突き合わせます。隠しディレクトリ（`.lake` など）は読みません。
 
 ```sh
 mise run trace-requirements
@@ -85,12 +87,13 @@ mise run trace-requirements
 - `Needs:` に挙げた種類のタグが1つもない要求がある
 - タグの指す要求がない、または要求と版が違う
 - タグの種類を、指す要求の `Needs:` が挙げていない
+- タグの種類が4つのどれでもない、または種類ごとに許すファイルの外にタグがある
 - タグや要求の識別子の形が崩れている（タグの外に `req~` を書いた行も含む）
 - 同じ名前の要求が2つある、`Needs:` のない要求がある、要求が1件もない
 
-最後に、要求の数、すべての種類で覆われた要求の数、種類ごとの内訳（その種類を必要とする要求、覆われた要求、タグの数）を出します。CI では `Rust and Quint` のジョブで動き、必須の `Fraktory CI Gate` に含まれます。
+最後に、要求の数、すべての種類で覆われた要求の数、種類ごとの内訳（その種類を必要とする要求、覆われた要求、要求を覆ったタグの数）を出します。CI では `Rust and Quint` のジョブで動き、必須の `Fraktory CI Gate` に含まれます。
 
-検査そのものが落とすべきものを落とせるかは、次で確かめます。リポジトリの写しで、タグを1つ外したとき、要求に無いタグを1つ足したとき、`Needs:` にない種類のタグを足したときに、検査が落ちることを確かめます。CI でも毎回動きます。
+検査そのものが落とすべきものを落とせるかは、次で確かめます。リポジトリの写しで、タグを外したとき、要求に無いタグ、版の違うタグ、`Needs:` にない種類のタグ、置き場所の違うタグ、形の崩れたタグを足したときに、検査が落ちることを確かめます。CI でも毎回動きます。
 
 ```sh
 mise run test-trace-requirements
