@@ -88,14 +88,15 @@ write_diff() {
   done < <(git ls-files --others --exclude-standard)
 }
 
-lean_crate_dir() {
-  local dir
-  dir=$(sed -n 's|^crate_dir="\$repo_root/\(.*\)"$|\1|p' scripts/verify-lean.sh)
-  if [[ -z "$dir" ]]; then
-    printf 'scripts/verify-lean.sh から crate_dir を読めない\n' >&2
+# Lean に変換する crate のディレクトリを、verify-lean.sh の translate の行から | でつないで返す。
+lean_crate_dirs() {
+  local dirs
+  dirs=$(sed -n 's|^  translate \([^ ]*\) .*|\1|p' scripts/verify-lean.sh | paste -sd'|' -)
+  if [[ -z "$dirs" ]]; then
+    printf 'scripts/verify-lean.sh から変換する crate を読めない\n' >&2
     exit 1
   fi
-  printf '%s' "$dir"
+  printf '%s' "$dirs"
 }
 
 failure_files() {
@@ -173,9 +174,9 @@ case "$gate" in
     finish SUCCESS ".qnt の変異をすべて拒否した"
     ;;
   lean)
-    lean_crate=$(lean_crate_dir)
-    if [[ -z "$(changed_matching "^($lean_crate|verification/lean)/")" ]]; then
-      finish SKIPPED "Lean の検証対象（$lean_crate と verification/lean）の変更がない"
+    lean_crates=$(lean_crate_dirs)
+    if [[ -z "$(changed_matching "^($lean_crates|verification/lean)/")" ]]; then
+      finish SKIPPED "Lean の検証対象（${lean_crates//|/、} と verification/lean）の変更がない"
     fi
     run_logged mise run verify-lean || finish FAIL "Lean の変換か証明の検査が失敗した"
     finish SUCCESS "Lean の証明が通った"

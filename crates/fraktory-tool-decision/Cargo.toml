@@ -1,0 +1,9 @@
+[package]
+name = "fraktory-tool-decision"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license.workspace = true
+
+[dev-dependencies]
+proptest = "1.5"

@@ -4,23 +4,32 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 
 ## 検証対象
 
-検証対象は `crates/fraktory-domain` のライブラリの本体です。Charon の `--start-from` で、証明の対象の関数と、そこから辿れるものだけを変換します（`scripts/verify-lean.sh` の `start_from`）。
+検証対象は `crates/fraktory-domain` と `crates/fraktory-tool-decision` のライブラリの本体です。Charon の `--start-from` で、証明の対象の関数と、そこから辿れるものだけを変換します（`scripts/verify-lean.sh` の `domain_start_from` と `tool_decision_start_from`）。
+
+`crates/fraktory-domain` で変換するのは次の関数です。
 
 - `attractor::max_retries::MaxRetries::total_attempts`
 - `attractor::timeout::TimeUnit::millis` と `TimeUnit::millis_of`
 - `attractor::edge_weight::EdgeWeight` の `Ord` の実装（上位の trait の `PartialOrd` と `PartialEq` も辿られる）
 - `attractor::node_id::check_identifier`（識別子の規則の検査）と `NodeId::parse`
 
-crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
+`crates/fraktory-tool-decision` は、開発のツールの判断のライブラリです（[tooling.md](tooling.md)）。変換するのは次の関数です。
+
+- `merge_pr::decide`（マージの判断。中で呼ぶ `CommitId::same` も辿られる）
+- `merge_pr::CheckState::of`（必須のチェックの実行ごとの bucket の要約）
+- `merge_pr::Reason::outcome`（理由ごとの結果の語）
+
+`crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
 検証対象をテストのコードに置く案は採りませんでした。固定している Charon 0.1.332 にはテストのコードだけを変換するオプション（`--test`）がありません。`charon cargo -- --lib --tests` で試したところ、結合テストが使う `quint_connect` や `serde` まで変換対象に入り、LLBC が約33万行になりました。
 
 ## 構成
 
-- `crates/fraktory-domain/src/` は、変換する Rust のコードです。
+- `crates/fraktory-domain/src/` と `crates/fraktory-tool-decision/src/` は、変換する Rust のコードです。
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
-- `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
+- `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
+- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に置きます。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
 ## 準備と実行
@@ -51,7 +60,7 @@ mise run verify-lean
 スクリプトは次の順に進み、どこかで失敗すれば0以外で終わります。
 
 1. 実行環境の Lean、`verification/lean/lean-toolchain`、Aeneas が想定する Lean の版が一致することと、`mise.toml` の Aeneas と `lakefile.toml` の Aeneas が同じコミットであることを確かめます。
-2. Charon で crate の証明の対象（`start_from`）を LLBC に変換します。生成物は `target/charon` に置き、普段の `target` とは分けます。
+2. Charon で crate ごとに証明の対象（`domain_start_from`、`tool_decision_start_from`）を LLBC に変換します。生成物は `target/charon` に置き、普段の `target` とは分けます。
 3. Aeneas で LLBC を Lean に変換します。`-abort-on-error` を付けているので、変換できない箇所があれば止まります。
 4. `lake build --try-cache --wfail` で証明を検査します。証明が通らない場合や、`sorry` が残っている場合は失敗します。
 
@@ -75,10 +84,19 @@ mise run verify-lean
 | `EdgeWeight` の `Ord::cmp` と `PartialOrd::partial_cmp` | `lt`、`eq`、`gt` は中の i64 の `<`、`=`、`>` と一致する。反射、反対称、推移、全順序。`partial_cmp` は `some (cmp a b)` | `EdgeWeight.lean` の `cmp_spec`、`cmp_refl`、`cmp_antisymm`、`cmp_trans`、`cmp_total`、`partial_cmp_spec` |
 | `node_id::check_identifier` | `Ok` を返すことと、バイト列が `[A-Za-z_][A-Za-z0-9_]*`（ASCII）に合うことは同値（`Ok` なら必ず規則を満たし、規則を満たす入力は必ず `Ok`） | `NodeId.lean` の `check_identifier_spec`（補題 `is_identifier_start_spec`、`is_identifier_continue_spec`、`check_identifier_loop_spec`） |
 | `NodeId::parse` | `as_bytes` が `b` を返し、`String` の `from` が panic しないなら、`Ok` のとき `b` は規則を満たし、`Err` のとき `b` は規則を満たさない。`check_identifier` のエラーはそのまま返す | `NodeId.lean` の `NodeId.parse_spec`、`NodeId.parse_err` |
+| `merge_pr::Reason::outcome` | 理由ごとの結果の語は、証明の側に書いた表（`OutcomeOf`）と一致する | `MergePr.lean` の `Reason.outcome_spec` |
+| `merge_pr::CommitId::same` | `true` を返すことと、2つの id の 20 バイトがすべて等しいことは同値 | `MergePr.lean` の `CommitId.same_spec`（補題 `CommitId.same_loop_spec`） |
+| `merge_pr::CheckState::of` | bucket が無いか pending があれば終わっていない。そうでなければ、すべて pass なら成功、pass でないものがあれば失敗 | `MergePr.lean` の `CheckState.of_spec`（補題 `CheckState.of_loop_spec`） |
+| `merge_pr::decide` | どの入力でも panic しない | `MergePr.lean` の `decide_no_panic` |
+| `merge_pr::decide` | SUCCESS か PARTIAL_SUCCESS を返すのは、マージの前の条件（PR が OPEN、番号なしなら手元の HEAD と一致、必須のチェックが両方成功、スレッドが 100 件以下で未解決が 0、再評価が success で作成時刻を読めた、その後のコメントやレビューが 0 件）がすべて通ったときだけ。SUCCESS は、さらに `--dry-run` か、マージを確かめたときだけ | `MergePr.lean` の `decide_success_spec` |
+| `merge_pr::decide` | マージ（`--auto` か通常のマージ）を求めるのは、マージの前の条件がすべて通り、`--dry-run` でないときだけ。固定する HEAD は読んだ PR の HEAD と等しい | `MergePr.lean` の `decide_merge_spec`、`decide_merge_head_spec` |
+| `merge_pr::decide` | 未解決のスレッドが1件でもあれば、マージを求めず、SUCCESS も PARTIAL_SUCCESS も返さない | `MergePr.lean` の `decide_unresolved_spec` |
+| `merge_pr::decide` | PR が OPEN で HEAD の確認を通り、必須のチェックのどれかが終わっておらず、失敗したチェックが無ければ RETRY。Fraktory CI Gate が終わっていなければ、Check unresolved comments に関係なく RETRY | `MergePr.lean` の `decide_not_finished_spec`、`decide_ci_gate_not_finished_spec` |
+| `merge_pr::decide` | 求めるのは、まだ観測していないものだけ（呼び出し側のループが止まる） | `MergePr.lean` の `decide_observe_spec` |
 
-単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。Rust の側を壊すと証明が落ちるようにするためです。
+単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。Rust の側を壊すと証明が落ちるようにするためです。
 
-証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、それ以外は PR2 で確認）。
+証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、それ以外は PR2 で確認）。
 
 | 壊し方 | 落ちた証明 |
 | --- | --- |
@@ -90,6 +108,7 @@ mise run verify-lean
 | `is_identifier_continue` に `b'-'` を足す | `NodeId.lean` の `is_identifier_continue_spec` |
 | `check_identifier` のループの開始を `index = 2` にする（2文字目を見ない） | `NodeId.lean` の `check_identifier_spec` |
 | `check_identifier` の先頭の検査に `is_identifier_continue` を使う | `NodeId.lean` の `is_identifier_start_spec`（`is_identifier_start` が使われなくなり生成されない）と `check_identifier_spec` |
+| `merge_pr::decide` から未解決のスレッドの判定（`if threads.unresolved > 0`）を外す（#46） | `MergePr.lean` の `decide_success_spec` と `decide_merge_spec`（`↑threads.unresolved = 0` を示せない） |
 
 ## 導入方式の比較
 
@@ -111,7 +130,7 @@ Actions の利用時間（非公開組織の Free プランでは月2000分）�
 
 `main` への変更提案、マージキュー、`main` への push で毎回動き、`Fraktory CI Gate` の必須の検査に含まれます。ジョブの最初に、比較元（変更提案の base など）からの差分に次のファイルが含まれるかを調べます。含まれなければ、何もせずに成功します。
 
-- `crates/fraktory-domain/src/` と `crates/fraktory-domain/Cargo.toml`（検証対象の crate。`tests/` は変換に関わらない）
+- `crates/fraktory-domain/src/`、`crates/fraktory-domain/Cargo.toml`、`crates/fraktory-tool-decision/src/`、`crates/fraktory-tool-decision/Cargo.toml`（検証対象の crate。`tests/` は変換に関わらない）
 - `verification/lean/`（証明、`lean-toolchain`、`lakefile.toml`、`lake-manifest.json`）
 - `mise.toml`（Charon、Aeneas、Lean の版）
 - `scripts/verify-lean.sh`、`.github/workflows/ci.yml`、`.github/workflows/main-pr-ci.yml`
@@ -153,6 +172,8 @@ schedule の実行が失敗したときは、issue を立てます。この job 
 - `--start-from` の trait の impl は、パスの先頭に置く必要があり、trait の型引数（`PartialOrd<EdgeWeight>`）は指定できません。`Ord` の impl を起点にすると、上位の trait の `PartialOrd` も辿られます。
 - `NonZeroU64::new` と `NonZeroU64::get`、`str::as_bytes`、`u8::is_ascii_digit`、`i64::checked_sub_unsigned`、`String` の `From<&str>` は axiom になります。axiom を含む生成物には、Aeneas が `noncomputable section` を付けます。
 - `&str` を `chars()` で1文字ずつ見る書き方は変換できますが、`str::chars`、`char::is_ascii_alphabetic`、`char::is_ascii_alphanumeric` が axiom になり、規則について証明できません（#18 の PR3 の設計の工程で試行）。`NodeId` の検査は、バイト列を添字の `while` で見て、範囲のパターンの `matches!`（`b'A'..=b'Z' | ...`）で判定します。範囲のパターンは `if` の連鎖と `match` に変換され、axiom になりません。
+- 配列の `==`（`[u8; 20]` の比較）は標準ライブラリの trait の実装を呼ぶので使わず、添字の `while` で1バイトずつ比べます（`CommitId::same`）。固定長の配列の添字は `Array.index_usize` になり、axiom になりません。
+- `if !cond { match … }` の後に続く処理は、Aeneas が `if` の両方の枝に複製します（`decide` の、番号を渡したときと渡さないときの枝）。生成物は長くなりますが、証明は場合分けの数が増えるだけです。
 - `match` の分岐ごとに別の借用（スライスの切れ端）を返して合流させる書き方は、`Could not match the contexts` で変換が止まります。分岐では長さなどの値だけを決め、切り分けは1か所で行います。
 - derive した `Ord`（i64 の newtype）の `cmp` は、Aeneas のライブラリの `core.cmp.impls.OrdI64.cmp`（`compare x.val y.val`）を呼ぶ定義になり、そのまま証明できます。`u64::from(u32)` は `FromU64U32.from` になり、値の補題 `from_val_eq` があります。
 

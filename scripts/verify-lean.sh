@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rust の crate を Charon と Aeneas で Lean に変換し、verification/lean の証明を検査する。
+# Rust の crate（fraktory-domain と fraktory-tool-decision）を Charon と Aeneas で Lean に変換し、verification/lean の証明を検査する。
 # mise の verify-lean タスクと lean-build タスクから呼ぶ。道具の版は mise.toml で固定している。
 #
 #   verify-lean.sh                     生成し直してから証明を検査する（手元で使う）
@@ -9,20 +9,24 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
-crate_dir="$repo_root/crates/fraktory-domain"
 lean_dir="$repo_root/verification/lean"
 generated_dir="$lean_dir/FraktoryVerification/Generated"
 charon_target_dir="$repo_root/target/charon"
-llbc="$charon_target_dir/fraktory_domain.llbc"
 # 証明の対象の関数と、そこから辿れるものだけを変換する。crate 全体の生成物は Lean でビルドできない
 # （Iterator::find と NonZeroU64 が Aeneas のライブラリで解決できない）。理由と経緯は docs/lean-verification.md。
-start_from=(
+domain_start_from=(
   "fraktory_domain::attractor::max_retries::MaxRetries::total_attempts"
   "fraktory_domain::attractor::timeout::TimeUnit::millis"
   "fraktory_domain::attractor::timeout::TimeUnit::millis_of"
   "{impl core::cmp::Ord for fraktory_domain::attractor::edge_weight::EdgeWeight}"
   "fraktory_domain::attractor::node_id::check_identifier"
   "fraktory_domain::attractor::node_id::NodeId::parse"
+)
+# ツールの判断のライブラリ。入出力を持たないので、判断の関数をそのまま変換する。組み方は docs/tooling.md。
+tool_decision_start_from=(
+  "fraktory_tool_decision::merge_pr::decide::decide"
+  "fraktory_tool_decision::merge_pr::check_state::CheckState::of"
+  "fraktory_tool_decision::merge_pr::reason::Reason::outcome"
 )
 
 check_lean_version() {
@@ -60,16 +64,22 @@ generate() {
   rustup toolchain install "$rust_toolchain" --profile minimal \
     --component rustc-dev --component llvm-tools --component rust-src --component miri
 
-  mkdir -p "$charon_target_dir"
-  local start_from_args=()
-  local item
-  for item in "${start_from[@]}"; do
+  rm -rf "$generated_dir"
+  mkdir -p "$charon_target_dir" "$generated_dir"
+  translate crates/fraktory-domain fraktory_domain "${domain_start_from[@]}"
+  translate crates/fraktory-tool-decision fraktory_tool_decision "${tool_decision_start_from[@]}"
+}
+
+# translate <crate のディレクトリ> <LLBC の名前> <変換の起点...>
+# crate を Charon で LLBC にし、Aeneas で Lean にする。生成するファイルの名前は crate の名前から決まる。
+translate() {
+  local crate_dir=$repo_root/$1 llbc=$charon_target_dir/$2.llbc
+  shift 2
+  local start_from_args=() item
+  for item in "$@"; do
     start_from_args+=(--start-from "$item")
   done
   (cd "$crate_dir" && CARGO_TARGET_DIR="$charon_target_dir" charon cargo --preset=aeneas "${start_from_args[@]}" --dest-file "$llbc")
-
-  rm -rf "$generated_dir"
-  mkdir -p "$generated_dir"
   aeneas -backend lean -abort-on-error -dest "$generated_dir" "$llbc"
 }
 

@@ -129,7 +129,7 @@ TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits
 
 `merge-pr.sh` の使い方は `scripts/takt/merge-pr.sh [--dry-run] [<PR 番号>]` である。`fraktory-merge` の `merge` 工程は引数なしで呼ぶ。手でマージするときは PR 番号を渡す。
 
-`merge-pr.sh` は次の順に進む。
+`merge-pr.sh` は xtask の `merge-pr` を動かすだけの入口である。判断は `crates/fraktory-tool-decision` の `merge_pr::decide` が行い、xtask は判断が求めるものを GitHub と git から読んで渡し、マージを動かす。判断の性質は Lean で証明している。組み方は [tooling.md](../tooling.md) にある。判断は次の順に進む。
 
 1. PR を読み、OPEN であることを確かめる。PR 番号を渡さなければ、今のブランチの PR を探し、PR の HEAD が手元の HEAD と一致することも確かめる。PR 番号を渡せば、ブランチ名や手元の HEAD は見ず、読んだ PR の HEAD を 5 と 6 の `--match-head-commit` に使う。PR を読めなければ FAIL。
 2. 必須のチェック `Fraktory CI Gate` と `Check unresolved comments` を、この順に確かめる。終わっていないか、まだ無ければ RETRY（`wait_ci` へ戻る）、通っていなければ FAIL。ほかのチェック（取り消された古い実行など）では止めない。`Check unresolved comments` は `review-thread-resolution.yml` が載せる commit status で、未返信のレビューコメントがあると failure になる。この workflow は PR を開いたとき、push したとき、再び開いたとき、base を main に付け替えたときにも走るので、新しい HEAD にも status が付く。トップレベルのコメントでは走らないので、「対応済み：」の返信は `gh pr review <番号> --comment --body '対応済み：<返すコメントの URL（#issuecomment-…）> <直したこと>'` のようにレビューで書く。どのコメントへの返信かを、URL か、そのコメントの本文だけにある 20 文字以上の引用で示さないと、確認済みと数えない。確認済みと数えるのは PR の作者の返信だけである。インラインの指摘は、トップレベルの返信とは別にスレッドを解決する（未解決のスレッドは返信の有無に関係なく failure にする）。この手順は 4 の再評価の前に止まる。status が無ければ RETRY を返し続け、failure なら FAIL を返す。スレッドの解決では workflow が走らない。そのため、スレッドを解決したとき、トップレベルのコメントで返したとき、実行が取り消されるなどして status が付かないままのときは、`gh workflow run review-thread-resolution.yml --ref main -f pr_number=<番号>` で status を付け直してから流し直す。手で付け直さなければ、毎日 18:17 UTC の schedule で付け直る。fork の PR と Dependabot が作った PR には、共有の workflow が status を書かないので、この手では付かない（fraktory では Dependabot も Renovate も動かしていない）。fraktory（Free の非公開）にはブランチ保護が無いので、マージの前に止めるのはこのスクリプトだけである。
@@ -144,7 +144,9 @@ TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits
 
 `--dry-run` を付けると、4 の再評価までを行い、5 の前で止まって確認の結果だけを返す。引数の誤りは Outcome を書かずに終了コード 2 で止まる。
 
-`gh` をスタブに差し替えて Outcome とマージの引数を確かめるテストが `mise run test-takt-merge-pr`（`scripts/takt/test-merge-pr.sh`）にある。CI でも動く。
+`gh` をスタブに差し替えて Outcome とマージの引数を確かめるテストが `mise run test-takt-merge-pr`（`scripts/takt/test-merge-pr.sh`）にある。CI でも動く。このテストは入口から xtask までを通して動かすので、初回は xtask をビルドする。
+
+xtask は TAKT の複製の中で初回にビルドされる。ビルドの分だけ `merge` 工程の期限（300 秒）を使う。測った所要時間は [tooling.md](../tooling.md) にある。
 
 ## 実行
 
