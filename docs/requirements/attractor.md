@@ -1984,7 +1984,7 @@ Needs: impl, utest
 
 `req~attractor-handler-fan-in-llm~1`
 
-`prompt` が空でない fan-in の node で候補を選ぶとき、Fraktory は、そのプロンプトで LLM に候補を順位付けさせ、最良の候補を選ばなければならない。
+`prompt` が空でない fan-in の node で候補を選ぶとき、Fraktory は、そのプロンプトで LLM に失敗でない候補を順位付けさせ、最良の候補を選ばなければならない。
 
 - 出典: §4.9
 - EARS の型: 事象
@@ -2033,7 +2033,7 @@ Needs: impl, utest
 
 `req~attractor-handler-tool-run~1`
 
-tool の handler を実行するとき、Fraktory は、`tool_command` を、node の `timeout` を上限としてシェルで実行しなければならない。
+`tool_command` が空でない tool の node を実行するとき、Fraktory は、`tool_command` を、node の `timeout` を上限としてシェルで実行しなければならない。
 
 - 出典: §4.10、§11.6
 - EARS の型: 事象
