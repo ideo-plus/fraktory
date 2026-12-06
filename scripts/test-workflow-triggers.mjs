@@ -5,10 +5,12 @@
  *
  * issue_comment は既定のブランチで走るので、購読すると main に run ができる。
  * pull_request_review_comment は、スレッドへの返信1件で pull_request_review と2本目の run を作る。
- * ready_for_review と edited は HEAD を変えないので、status を付け直す run は要らない。
+ * ready_for_review は HEAD を変えないので、status を付け直す run は要らない。
+ * base を main に付け替えると HEAD は変わらず edited だけが届くので、edited は購読して評価する。
+ * 本文やタイトルだけの edited は base が変わらないので、refresh の if でジョブを作らない。
  * ボットの本文の無いレビューも評価する。スレッドへの返信か、本文を省いて新しい指摘を付けた
  * レビューかは、イベントの中身では区別できない（ペイロードが同じ）。
- * 直す前の定義と、本文の無いボットのレビューを飛ばす if を、負の対照として再生する。
+ * 直す前の定義、edited を購読しない定義、本文の無いボットのレビューを飛ばす条件を、負の対照として再生する。
  *
  * j5ik2o/dotfiles の tests/workflow_triggers_test.py を写した。このリポジトリのスクリプトに合わせて
  * Node で書き（Python を足すと aislop の検査に ruff が要る）、pull_request の types と branches も読む。
@@ -74,11 +76,11 @@ jobs:
       ci_ref: v2
 `;
 
-// ボットの本文の無いレビューを飛ばす if（ideo-plus/fraktor-rs#1381 の形）。マージキューの
-// 無いリポジトリでは、本文を省いた新しい指摘のレビューを取りこぼす。
-const SKIP_BOT_NO_BODY_IF =
-  "${{ !(github.event.sender.type == 'Bot' && github.event_name == 'pull_request_review'" +
-  " && github.event.action == 'submitted' && !github.event.review.body) }}";
+// ボットの本文の無いレビューを飛ばす条件（ideo-plus/fraktor-rs#1381 の形）。今の if に足して再生する。
+// マージキューの無いリポジトリでは、本文を省いた新しい指摘のレビューを取りこぼす。
+const SKIP_BOT_NO_BODY =
+  "!(github.event.sender.type == 'Bot' && github.event_name == 'pull_request_review'" +
+  " && github.event.action == 'submitted' && !github.event.review.body)";
 
 const TOKEN = /\s*(?:(?<str>'(?:[^']|'')*')|(?<op>&&|\|\||==|!=|[!().])|(?<name>[A-Za-z_][A-Za-z0-9_-]*))/y;
 
@@ -93,12 +95,13 @@ function looseEqual(left, right) {
   return left === right;
 }
 
+function unwrap(expression) {
+  const text = expression.trim();
+  return text.startsWith('${{') && text.endsWith('}}') ? text.slice(3, -2).trim() : text;
+}
+
 function tokenize(source) {
-  let text = source.trim();
-  if (text.startsWith('${{') && text.endsWith('}}')) {
-    text = text.slice(3, -2);
-  }
-  text = text.trim();
+  const text = unwrap(source);
   const tokens = [];
   TOKEN.lastIndex = 0;
   while (TOKEN.lastIndex < text.length) {
@@ -223,8 +226,8 @@ function sender(login) {
   return { login, type: login.endsWith('[bot]') ? 'Bot' : 'User' };
 }
 
-function prEvent(action, login, base = 'main') {
-  return ['pull_request', { action, sender: sender(login), pull_request: { number: 42, base: { ref: base } } }];
+function prEvent(action, login, { base = 'main', changes } = {}) {
+  return ['pull_request', { action, sender: sender(login), changes, pull_request: { number: 42, base: { ref: base } } }];
 }
 
 function review(action, login, body) {
@@ -262,8 +265,14 @@ const EVENTS = [
   ['PR を開く', prEvent('opened', 'j5ik2o'), 'evaluated'],
   ['PR を再び開く', prEvent('reopened', 'j5ik2o'), 'evaluated'],
   ['draft を ready にする', prEvent('ready_for_review', 'j5ik2o'), 'no run'],
-  ['PR の本文の編集', prEvent('edited', 'j5ik2o'), 'no run'],
-  ['main 以外へ向けた PR への push', prEvent('synchronize', 'j5ik2o', 'feature'), 'no run'],
+  ['PR の本文の編集', prEvent('edited', 'j5ik2o', { changes: { body: { from: '前の本文' } } }), 'skipped'],
+  ['PR のタイトルの編集', prEvent('edited', 'j5ik2o', { changes: { title: { from: '前のタイトル' } } }), 'skipped'],
+  [
+    'base を main に付け替える',
+    prEvent('edited', 'j5ik2o', { changes: { base: { ref: { from: 'feature' }, sha: { from: 'abc' } } } }),
+    'evaluated',
+  ],
+  ['main 以外へ向けた PR への push', prEvent('synchronize', 'j5ik2o', { base: 'feature' }), 'no run'],
   ['ボットの本文のあるレビュー', review('submitted', 'coderabbitai[bot]', 'Actionable comments posted: 2'), 'evaluated'],
   ['ボットのスレッドへの返信', review('submitted', 'coderabbitai[bot]', null), 'evaluated'],
   ['ボットの本文を省いた新しい指摘のレビュー', review('submitted', 'coderabbitai[bot]', null), 'evaluated'],
@@ -308,15 +317,19 @@ function violations({ triggers, jobIf }) {
   });
 }
 
-const current = () => readDefinition(readFileSync(WORKFLOW, 'utf8'));
+const currentText = () => readFileSync(WORKFLOW, 'utf8');
+const current = () => readDefinition(currentText());
 
 test('PR のイベントだけで run を作り、レビューはすべて評価する', () => {
   assert.deepEqual(violations(current()), []);
 });
 
-test('直す前の定義では、コメントと ready_for_review で run ができていた', () => {
+test('直す前の定義では、コメントと ready_for_review で run ができ、base の付け替えで run ができなかった', () => {
   assert.deepEqual(violations(readDefinition(BEFORE)), [
     'draft を ready にする: evaluated（期待は no run）',
+    'PR の本文の編集: no run（期待は skipped）',
+    'PR のタイトルの編集: no run（期待は skipped）',
+    'base を main に付け替える: no run（期待は evaluated）',
     'ボットのスレッドへの返信のコメント: evaluated（期待は no run）',
     '人のスレッドへの返信のコメント: evaluated（期待は no run）',
     '人のトップレベルの対応済み: evaluated（期待は no run）',
@@ -325,8 +338,20 @@ test('直す前の定義では、コメントと ready_for_review で run がで
   ]);
 });
 
+test('edited を購読しないと、base を main に付け替えた PR に status が付かない', () => {
+  const text = currentText();
+  const withoutEdited = text.replace('types: [opened, synchronize, reopened, edited]', 'types: [opened, synchronize, reopened]');
+  assert.notEqual(withoutEdited, text);
+  assert.deepEqual(violations(readDefinition(withoutEdited)), [
+    'PR の本文の編集: no run（期待は skipped）',
+    'PR のタイトルの編集: no run（期待は skipped）',
+    'base を main に付け替える: no run（期待は evaluated）',
+  ]);
+});
+
 test('ボットの本文の無いレビューを飛ばすと、新しいスレッドを取りこぼす', () => {
-  assert.deepEqual(violations({ triggers: current().triggers, jobIf: SKIP_BOT_NO_BODY_IF }), [
+  const { triggers, jobIf } = current();
+  assert.deepEqual(violations({ triggers, jobIf: `(${unwrap(jobIf)}) && ${SKIP_BOT_NO_BODY}` }), [
     'ボットのスレッドへの返信: skipped（期待は evaluated）',
     'ボットの本文を省いた新しい指摘のレビュー: skipped（期待は evaluated）',
     'ボットの本文が空のレビュー: skipped（期待は evaluated）',
