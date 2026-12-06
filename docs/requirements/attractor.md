@@ -1699,11 +1699,11 @@ Needs: impl, utest
 
 `req~attractor-handler-codergen-goal-expansion~1`
 
-プロンプトの変数を展開するとき、Fraktory は、`$goal` を、1つのプロンプトにつき1度だけ、グラフの `goal` の値で文字列として置き換えなければならない。
+プロンプトの変数を展開するとき、Fraktory は、受け取ったプロンプトにあるすべての `$goal` を、1回の走査でグラフの `goal` の値に文字列として置き換えなければならない。
 
 - 出典: §2.5（`goal`）、§4.5、§11.6、§11.12
 - EARS の型: 事象
-- 補足: 組み込みの変数は `$goal` だけで、テンプレートの仕組みは使わない。置き換えで入った文の中の `$goal` は展開し直さない。変数の展開の変換で展開したプロンプトは、ここでもう一度展開しない。変換としての展開は §9.2 の要求に書く。
+- 補足: 組み込みの変数は `$goal` だけで、テンプレートの仕組みは使わない。同じ走査で置き換えて入った文の中の `$goal` は展開し直さない。独自の変換が足した `$goal` も、ここで展開する。変数の展開の変換（§9.2 の要求）が先に展開しているので、`goal` の値に `$goal` が含まれると、変換で入ったその `$goal` がここでもう一度展開される。この場合の扱いは仕様に書かれていない。
 
 Status: draft
 Needs: impl, utest
@@ -2692,11 +2692,11 @@ Needs: impl, utest
 
 `req~attractor-transform-variable-expansion~1`
 
-変数の展開の変換を当てるとき、Fraktory は、node の `prompt` の `$goal` を、1つのプロンプトにつき1度だけ、グラフの `goal` の値で置き換えなければならない。
+変数の展開の変換を当てるとき、Fraktory は、node の `prompt` にあるすべての `$goal` を、1回の走査でグラフの `goal` の値に置き換えなければならない。
 
 - 出典: §9.2、§11.11
 - EARS の型: 事象
-- 補足: 置き換えで入った文の中の `$goal` は展開し直さない。codergen の handler は、この変換で展開したプロンプトをもう一度展開しない（§4.5 の要求「$goal の展開」）。
+- 補足: 同じ走査で置き換えて入った文の中の `$goal` は展開し直さない。この変換は独自の変換より先に当てるので、独自の変換が足した `$goal` は codergen の handler が展開する（§4.5 の要求「$goal の展開」）。
 
 Status: draft
 Needs: impl, utest
@@ -2920,7 +2920,7 @@ Needs: impl, utest
 
 `req~attractor-status-file-auto-status~1`
 
-node の `auto_status` が真で、handler が誤りなく終わり、`status.json` を書かなかったとき、Fraktory は、`outcome` が `success`、`notes` が `auto-status: handler completed without writing status` の結果を作らなければならない。
+node の `auto_status` が真で、handler が結果を返さず、誤りもなく終わり、`status.json` を書かなかったとき、Fraktory は、`outcome` が `success`、`notes` が `auto-status: handler completed without writing status` の結果を作らなければならない。
 
 - 出典: §2.6（`auto_status`）、付録 C
 - EARS の型: 事象
