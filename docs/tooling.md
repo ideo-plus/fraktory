@@ -73,12 +73,23 @@ loop {
 
 ### 判断をわざと崩したときの結果
 
-`decide` から未解決のスレッドの判定（`if threads.unresolved > 0 { … }`）を外すと、次のものが落ちました。
+`decide` から未解決のスレッドの判定（`if threads.unresolved > 0 { … }`）を外すと、次のものが落ちました（#50）。
 
-<!-- 崩したときの出力は PR #<番号> に貼る -->
+- proptest と例のテスト: `an_unresolved_thread_never_merges`、`success_needs_every_check_and_a_confirmed_merge`、`merges_only_after_every_check`、`threads_over_one_page_fail_before_unresolved_threads` の4つ。
+- Lean: `decide_success_spec` と `decide_merge_spec` が、`↑threads.unresolved = 0` を示せずに落ちました。`decide_unresolved_spec` はこの2つから導いているので、ファイルの検査ごと落ちます。
 
 ### TAKT の複製での所要時間
 
 TAKT は `merge` 工程を、ビルドのキャッシュが無い新しい複製で動かします。工程の期限は 300 秒で、そのうち再評価を待つのは最大 240 秒です。
 
-<!-- 測定の結果を書く -->
+手元の macOS（Apple Silicon）で、`target` の無い新しい複製から、TAKT と同じく `HOME` を渡さず（`env -i PATH=… GH_REPO=…`）、`origin` を外して `scripts/takt/merge-pr.sh --dry-run 50` を流しました（#50）。
+
+| 回 | 所要時間 | 最大のメモリ |
+| --- | --- | --- |
+| 1回目（xtask のビルドを含む） | 3.24 秒 | 48 MB |
+| 2回目（ビルド済み） | 1.82 秒 | 48 MB |
+| 新しい複製での `cargo build -p xtask` だけ | 0.89 秒 | 測っていない |
+
+判断のライブラリと xtask は外部の crate に依存しないので、ビルドは1〜2秒で終わります。期限の 300 秒に対して、再評価を待つ最大の 240 秒を足しても余裕があります。このときの PR は CI の途中だったので、結果はどちらも RETRY で、再評価の待ちは含みません。
+
+入口のビルドは heavy-queue で包みません。heavy-queue の待ちは1時間を超えることがあり、工程の期限を確実に超えるためです。ビルドは1〜2秒で、メモリも小さいので、包まないことにしました。
