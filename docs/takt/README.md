@@ -132,7 +132,7 @@ TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits
 `merge-pr.sh` は次の順に進む。
 
 1. PR を読み、OPEN であることを確かめる。PR 番号を渡さなければ、今のブランチの PR を探し、PR の HEAD が手元の HEAD と一致することも確かめる。PR 番号を渡せば、ブランチ名や手元の HEAD は見ず、読んだ PR の HEAD を 5 と 6 の `--match-head-commit` に使う。PR を読めなければ FAIL。
-2. 必須のチェック `Fraktory CI Gate` と `Check unresolved comments` を、この順に確かめる。終わっていないか、まだ無ければ RETRY（`wait_ci` へ戻る）、通っていなければ FAIL。ほかのチェック（取り消された古い実行など）では止めない。`Check unresolved comments` は `review-thread-resolution.yml` が載せる commit status で、未返信のレビューコメントがあると failure になる。この workflow は PR を開いたとき、push したとき、再び開いたとき、ready for review にしたときにも走るので、新しい HEAD にも status が付く。fraktory（Free の非公開）にはブランチ保護が無いので、マージの前に止めるのはこのスクリプトだけである。
+2. 必須のチェック `Fraktory CI Gate` と `Check unresolved comments` を、この順に確かめる。終わっていないか、まだ無ければ RETRY（`wait_ci` へ戻る）、通っていなければ FAIL。ほかのチェック（取り消された古い実行など）では止めない。`Check unresolved comments` は `review-thread-resolution.yml` が載せる commit status で、未返信のレビューコメントがあると failure になる。この workflow は PR を開いたとき、push したとき、再び開いたときにも走るので、新しい HEAD にも status が付く。トップレベルのコメントでは走らないので、「対応済み：」の返信は `gh pr review <番号> --comment` で書く。fraktory（Free の非公開）にはブランチ保護が無いので、マージの前に止めるのはこのスクリプトだけである。
 3. 未解決のレビュースレッドが1件でもあれば FAIL。
 4. マージの直前に再評価する。status は次に workflow が走るまで前の結果のまま残り、success の後に付いたコメントを見ていないことがあるためである。`gh workflow run review-thread-resolution.yml --ref main -f pr_number=<番号> -f wait_for_other_checks=false` で実行を起こし、終わるまで待つ（既定で 240 秒まで）。
    - 起こせない、または実行を特定できなければ FAIL。期限までに終わらないか、取り消されたら RETRY。

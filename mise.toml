@@ -20,6 +20,10 @@ run = "scripts/test-pre-push.sh"
 description = "CI で .qnt の変異検査を走らせるかの判定が、変更したファイルとイベントごとに正しいことを確かめる"
 run = "scripts/test-mutate-model-changes.sh"
 
+[tasks.test-workflow-triggers]
+description = "PR のイベントを流し、Review Thread Resolution が PR のイベントだけで run を作り、レビューごとに評価することを、直す前の定義を負の対照にして確かめる"
+run = "node scripts/test-workflow-triggers.mjs"
+
 [tasks.syn-check]
 description = "syn-check の全 11 規則（再エクスポートの規則、英語の rustdoc、1ファイル1型など）で crates を検査する。規則の一覧は scripts/syn-check.sh にある"
 run = "scripts/syn-check.sh"

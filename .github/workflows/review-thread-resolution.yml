@@ -2,18 +2,17 @@ name: Review Thread Resolution
 
 # Check unresolved comments は HEAD のコミットに付く commit status なので、PR を開いたときと push したときにも
 # 走らせ、新しい HEAD に必ず載せる（載らないと scripts/takt/merge-pr.sh が RETRY を返し続ける）。
-# 閉じている間の push には synchronize が届かないので reopened も、draft の扱いは共有の workflow 次第なので
-# ready_for_review も足す。
+# 閉じている間の push には synchronize が届かないので reopened も足す。
+# issue_comment は main 上に run を作り、ボットの要約やトップレベルのコメントのたびに走るので購読しない。
+# スレッドへの返信は pull_request_review の submitted として届くので、pull_request_review_comment も購読しない。
+# マージキューが無いので、ボットの本文の無いレビューと edited も評価する。refresh に if を付けない
+# （付けると schedule と workflow_dispatch も止まる）。購読の形は scripts/test-workflow-triggers.mjs で確かめる。
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
   pull_request_review:
     types: [submitted, edited, dismissed]
-  pull_request_review_comment:
-    types: [created, edited, deleted]
-  issue_comment:
-    types: [created, edited, deleted]
   schedule:
     - cron: "17 18 * * *"
   workflow_dispatch:
