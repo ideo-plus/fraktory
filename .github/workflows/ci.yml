@@ -109,6 +109,8 @@ jobs:
         run: mise run test-takt-merge-pr
       - name: Quint model mutation change detection
         run: mise run test-mutate-model-changes
+      - name: Review Thread Resolution triggers
+        run: mise run test-workflow-triggers
       - name: Rust formatting
         run: cargo fmt --all --check
       - name: Clippy
