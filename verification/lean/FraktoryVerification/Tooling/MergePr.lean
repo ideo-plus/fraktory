@@ -1,0 +1,299 @@
+import FraktoryVerification.Generated.FraktoryToolDecision
+open Aeneas Aeneas.Std Result
+
+/-!
+マージの判断（`scripts/takt/merge-pr.sh` が呼ぶ `cargo xtask merge-pr` の `merge_pr::decide`）が、
+どの入力でも panic せず、マージに進むのは必須の検査がすべて通ったときだけで、マージは読んだ PR の HEAD に
+固定することを示す。結果の語の表と、マージの前に通るべき条件は、Rust の関数を参照せずにここに直接書く。
+Rust の側を壊すと証明が落ちるようにするためである。
+-/
+
+namespace fraktory_tool_decision
+
+deriving instance DecidableEq for merge_pr.bucket.Bucket
+
+open merge_pr.commit_id merge_pr.check_state merge_pr.bucket merge_pr.reason merge_pr.outcome
+open merge_pr.step merge_pr.need merge_pr.observations merge_pr.request merge_pr.pull_request
+open merge_pr.required_checks merge_pr.required_check merge_pr.review_threads merge_pr.reevaluation
+open merge_pr.run_conclusion merge_pr.activity merge_pr.auto_merge merge_pr.plain_merge
+
+/-- 理由ごとの結果の語。`merge-pr.sh` の冒頭の約束（SUCCESS、PARTIAL_SUCCESS、RETRY、FAIL）の表。 -/
+def OutcomeOf : Reason → Outcome
+  | .DryRunPassed | .MergedByAutoMerge | .Merged => .Success
+  | .AddedToMergeQueue | .AutoMergeEnabled => .PartialSuccess
+  | .CheckNotFinished _ | .ReevaluationTimedOut | .ReevaluationNotSuccessful | .ActivityAfterReevaluation => .Retry
+  | _ => .Fail
+
+/-- マージの前に通るべき条件。PR が OPEN で、その HEAD が `head`。番号を渡さなければ手元の HEAD も `head`。
+必須のチェックがどちらも成功し、スレッドが 100 件以下で未解決が 0。再評価が success で作成時刻を読めて、
+その後のコメントやレビューが 0 件。 -/
+def PassesBeforeMerge (r : Request) (o : Observations) (head : CommitId) : Prop :=
+  o.pull_request = some (.Open head) ∧
+  (r.number_given = false → o.local_head = some head) ∧
+  (∃ c : RequiredChecks, o.required_checks = some c ∧ c.ci_gate = .Passed ∧ c.unresolved_comments = .Passed) ∧
+  (∃ t : ReviewThreads, o.review_threads = some t ∧ t.total.val ≤ 100 ∧ t.unresolved.val = 0) ∧
+  o.reevaluation = some (.Completed .Success true) ∧
+  (∃ n : Std.U64, o.activity = some (.Count n) ∧ n.val = 0)
+
+/-- マージを確かめた。`--auto` でマージされたか、`--auto` を拒まれた後の通常のマージでマージされた。 -/
+def MergeConfirmed (o : Observations) : Prop :=
+  (∃ q e, o.auto_merge = some (.Accepted true q e)) ∨
+  (o.auto_merge = some .Rejected ∧ o.plain_merge = some .Merged)
+
+/-- 求めたものが、まだ観測していないものである。 -/
+def NotObserved (o : Observations) : Need → Prop
+  | .PullRequest => o.pull_request = none
+  | .LocalHead => o.local_head = none
+  | .RequiredChecks => o.required_checks = none
+  | .ReviewThreads => o.review_threads = none
+  | .Reevaluation => o.reevaluation = none
+  | .ActivityAfterReevaluation => o.activity = none
+  | .AutoMerge _ => o.auto_merge = none
+  | .PlainMerge _ => o.plain_merge = none
+
+/-- 1つのチェックの実行の bucket の要約。実行が無いか pending があれば終わっていない。そうでなければ、
+pass でないものがあれば失敗、すべて pass なら成功。 -/
+def Summary (l : List Bucket) : CheckState :=
+  if l = [] ∨ Bucket.Pending ∈ l then .NotFinished
+  else if ∀ b ∈ l, b = Bucket.Pass then .Passed
+  else .Failed
+
+-- [lean->req~tool-merge-pr-total~1]
+/-- 理由ごとの結果の語は、上の表と一致する。 -/
+theorem Reason.outcome_spec (r : Reason) : Reason.outcome r ⦃ x => x = OutcomeOf r ⦄ := by
+  unfold Reason.outcome
+  cases r <;> simp [OutcomeOf]
+
+theorem take_succ_of_lt {α : Type} (l : List α) (n : Nat) (h : n < l.length) :
+    l.take (n + 1) = l.take n ++ [l[n]] := by
+  rw [List.take_add_one, List.getElem?_eq_getElem h]
+  rfl
+
+theorem to_slice_length (a : Array Std.U8 20#usize) : (Array.to_slice a).length = 20 := by
+  simp [Array.to_slice, Slice.length]
+
+/-- `same` の 20 バイトを比べるループは panic しない。`index` より前が等しいなら、`true` を返すことと、
+2つの id が等しいことは同値。 -/
+theorem CommitId.same_loop_spec (a b : Array Std.U8 20#usize) (index : Std.Usize) (h : index.val ≤ 20)
+    (hpre : a.val.take index.val = b.val.take index.val) :
+    CommitId.same_loop a b index ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold CommitId.same_loop
+  apply loop.spec_decr_nat (fun (p : CommitId × CommitId × Std.Usize) => 20 - p.2.2.val)
+    (fun p => p.1 = a ∧ p.2.1 = b ∧ p.2.2.val ≤ 20 ∧ a.val.take p.2.2.val = b.val.take p.2.2.val)
+  · rintro ⟨a', b', i⟩ ⟨ha, hb, hi, hipre⟩
+    simp only at ha hb hi hipre
+    subst ha hb
+    have ha20 : a'.val.length = 20 := by simp
+    have hb20 : b'.val.length = 20 := by simp
+    have hlen := to_slice_length a'
+    unfold CommitId.same_loop.body
+    simp only [lift, bind_ok]
+    split
+    · rename_i hlt
+      have hlt' : i.val < 20 := by scalar_tac
+      step as ⟨ x, hx ⟩
+      step as ⟨ y, hy ⟩
+      split
+      · rename_i hxy
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro hab
+        subst hab
+        simp_all
+      · rename_i hxy
+        have hxy' : x = y := UScalar.eq_of_val_eq (by simpa using hxy)
+        step as ⟨ i', hi' ⟩
+        have hti : a'.val.take i'.val = b'.val.take i'.val := by
+          rw [hi', take_succ_of_lt _ _ (by scalar_tac), take_succ_of_lt _ _ (by scalar_tac), hipre, ← hx, ← hy,
+            hxy']
+        have hi'20 : i'.val ≤ 20 := by scalar_tac
+        have hdec : 20 - i'.val < 20 - i.val := by scalar_tac
+        simp_all
+    · rename_i hge
+      have hi20 : i.val = 20 := by scalar_tac
+      simp only [WP.spec_ok, true_iff]
+      apply Aeneas.Std.Array.ext
+      have e := hipre
+      rw [hi20, List.take_of_length_le (le_of_eq ha20), List.take_of_length_le (le_of_eq hb20)] at e
+      exact e
+  · exact ⟨rfl, rfl, h, hpre⟩
+
+/-- `same` は panic せず、2つの id が等しいときだけ `true` を返す。 -/
+@[step]
+theorem CommitId.same_spec (a b : CommitId) : CommitId.same a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold CommitId.same
+  exact CommitId.same_loop_spec a b 0#usize (by simp) (by simp)
+
+/-- bucket を要約するループは panic しない。`index` より前に pending が無く、`failed` がそこまでに pass でない
+ものがあったことを表すなら、結果は要約と一致する。 -/
+theorem CheckState.of_loop_spec (bs : Slice Bucket) (failed : Bool) (index : Std.Usize)
+    (hne : bs.val ≠ []) (h : index.val ≤ bs.length)
+    (hpre : Bucket.Pending ∉ bs.val.take index.val)
+    (hfailed : failed = true ↔ ∃ b ∈ bs.val.take index.val, b ≠ Bucket.Pass) :
+    CheckState.of_loop bs failed index ⦃ c => c = Summary bs.val ⦄ := by
+  unfold CheckState.of_loop
+  apply loop.spec_decr_nat (fun (p : Bool × Std.Usize) => bs.length - p.2.val)
+    (fun p => p.2.val ≤ bs.length ∧ Bucket.Pending ∉ bs.val.take p.2.val ∧
+      (p.1 = true ↔ ∃ b ∈ bs.val.take p.2.val, b ≠ Bucket.Pass))
+  · rintro ⟨f, i⟩ ⟨hi, hipre, hif⟩
+    simp only at hi hipre hif
+    unfold CheckState.of_loop.body
+    dsimp only
+    split
+    · rename_i hlt
+      have hlt' : i.val < bs.val.length := by scalar_tac
+      step as ⟨ x, hx ⟩
+      split
+      · -- pass
+        step as ⟨ i', hi' ⟩
+        have ht : bs.val.take i'.val = bs.val.take i.val ++ [Bucket.Pass] := by
+          rw [hi', take_succ_of_lt _ _ hlt']
+          rw [← hx]
+        have h1 : i'.val ≤ bs.length := by scalar_tac
+        have h2 : Bucket.Pending ∉ bs.val.take i'.val := by
+          rw [ht]
+          simp [hipre]
+        have h3 : f = true ↔ ∃ b ∈ bs.val.take i'.val, b ≠ Bucket.Pass := by
+          rw [ht, hif]
+          simp
+        have hdec : bs.length - i'.val < bs.length - i.val := by scalar_tac
+        exact ⟨h1, h2, h3, hdec⟩
+      · -- pending
+        have hp : Bucket.Pending ∈ bs.val := by
+          have hpi : bs.val[i.val] = Bucket.Pending := by
+            rw [← hx]
+          exact hpi ▸ List.getElem_mem hlt'
+        simp [WP.spec_ok, Summary, hp]
+      · -- other
+        step as ⟨ i', hi' ⟩
+        have ht : bs.val.take i'.val = bs.val.take i.val ++ [Bucket.Other] := by
+          rw [hi', take_succ_of_lt _ _ hlt']
+          rw [← hx]
+        have h1 : i'.val ≤ bs.length := by scalar_tac
+        have h2 : Bucket.Pending ∉ bs.val.take i'.val := by
+          rw [ht]
+          simp [hipre]
+        have h3 : true = true ↔ ∃ b ∈ bs.val.take i'.val, b ≠ Bucket.Pass := by
+          rw [ht]
+          simp
+        have hdec : bs.length - i'.val < bs.length - i.val := by scalar_tac
+        simp_all
+    · rename_i hge
+      have hall : bs.val.take i.val = bs.val := by
+        apply List.take_of_length_le
+        scalar_tac
+      rw [hall] at hipre hif
+      split
+      · rename_i hf
+        obtain ⟨b, hb, hbne⟩ := hif.mp hf
+        have hnot : ¬ ∀ x ∈ bs.val, x = Bucket.Pass := fun hall' => hbne (hall' b hb)
+        simp [WP.spec_ok, Summary, hne, hipre, hnot]
+      · rename_i hf
+        have hallp : ∀ x ∈ bs.val, x = Bucket.Pass := by
+          intro x hx
+          by_contra hxne
+          exact hf (hif.mpr ⟨x, hx, hxne⟩)
+        simp [WP.spec_ok, Summary, hne, hipre]
+        exact hallp
+  · exact ⟨h, hpre, hfailed⟩
+
+-- [lean->req~tool-merge-pr-total~1]
+/-- `CheckState::of` は panic せず、bucket の要約を返す。 -/
+theorem CheckState.of_spec (bs : Slice Bucket) : CheckState.of bs ⦃ c => c = Summary bs.val ⦄ := by
+  unfold CheckState.of
+  step as ⟨ e, he ⟩
+  split
+  · rename_i hb
+    have hnil : bs.val = [] := by simp_all [Slice.length]
+    simp [WP.spec_ok, Summary, hnil]
+  · rename_i hb
+    have hne : bs.val ≠ [] := by
+      intro hnil
+      simp_all [Slice.length]
+    exact CheckState.of_loop_spec bs false 0#usize hne (by simp) (by simp) (by simp)
+
+-- [lean->req~tool-merge-pr-total~1]
+/-- `decide` はどの入力でも panic しない。 -/
+theorem decide_no_panic (r : Request) (o : Observations) : merge_pr.decide.decide r o ⦃ _ => True ⦄ := by
+  unfold merge_pr.decide.decide
+  step*
+
+-- [lean->req~tool-merge-pr-merge-gate~1]
+/-- SUCCESS か PARTIAL_SUCCESS を返すのは、マージの前の条件がすべて通ったときだけ。さらに SUCCESS は、
+`--dry-run` か、マージを確かめたときだけ。 -/
+theorem decide_success_spec (r : Request) (o : Observations) :
+    merge_pr.decide.decide r o ⦃ s => ∀ reason, s = .Finish reason →
+      (OutcomeOf reason = .Success ∨ OutcomeOf reason = .PartialSuccess → ∃ h, PassesBeforeMerge r o h) ∧
+      (OutcomeOf reason = .Success → r.dry_run = true ∨ MergeConfirmed o) ⦄ := by
+  unfold merge_pr.decide.decide
+  step* <;> simp_all [OutcomeOf, PassesBeforeMerge, MergeConfirmed, merge_pr.decide.MAX_REVIEW_THREADS]
+
+-- [lean->req~tool-merge-pr-merge-gate~1]
+/-- マージ（`--auto` か通常のマージ）を求めるのは、マージの前の条件がすべて通り、`--dry-run` でないときだけ。
+固定する HEAD は、読んだ PR の HEAD と等しい。 -/
+theorem decide_merge_spec (r : Request) (o : Observations) :
+    merge_pr.decide.decide r o ⦃ s => ∀ h, (s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
+      PassesBeforeMerge r o h ∧ r.dry_run = false ⦄ := by
+  unfold merge_pr.decide.decide
+  step* <;> simp_all [PassesBeforeMerge, merge_pr.decide.MAX_REVIEW_THREADS]
+
+-- [lean->req~tool-merge-pr-head-pin~1]
+/-- マージを求めるとき、固定する HEAD は、読んだ PR の HEAD そのもの。 -/
+theorem decide_merge_head_spec (r : Request) (o : Observations) :
+    merge_pr.decide.decide r o ⦃ s => ∀ h, (s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
+      o.pull_request = some (.Open h) ⦄ :=
+  WP.spec_mono (decide_merge_spec r o) (fun _ hs h hm => (hs h hm).1.1)
+
+-- [lean->req~tool-merge-pr-merge-gate~1]
+/-- 未解決のスレッドが1件でもあれば、マージを求めず、SUCCESS も PARTIAL_SUCCESS も返さない。 -/
+theorem decide_unresolved_spec (r : Request) (o : Observations) (t : ReviewThreads)
+    (ht : o.review_threads = some t) (hu : 0 < t.unresolved.val) :
+    merge_pr.decide.decide r o ⦃ s => (∀ h, s ≠ .Observe (.AutoMerge h) ∧ s ≠ .Observe (.PlainMerge h)) ∧
+      ∀ reason, s = .Finish reason → OutcomeOf reason ≠ .Success ∧ OutcomeOf reason ≠ .PartialSuccess ⦄ := by
+  have hno : ∀ h, ¬ PassesBeforeMerge r o h := by
+    rintro h ⟨_, _, _, ⟨t', ht', _, hu'⟩, _, _⟩
+    rw [ht] at ht'
+    cases ht'
+    rw [hu'] at hu
+    exact Nat.lt_irrefl 0 hu
+  apply WP.spec_mono (WP.spec_and (decide_success_spec r o) (decide_merge_spec r o))
+  rintro s ⟨hs, hm⟩
+  refine ⟨fun h => ⟨fun he => hno h (hm h (Or.inl he)).1, fun he => hno h (hm h (Or.inr he)).1⟩, ?_⟩
+  intro reason he
+  exact ⟨fun hS => let ⟨h, hp⟩ := (hs reason he).1 (Or.inl hS); hno h hp,
+    fun hP => let ⟨h, hp⟩ := (hs reason he).1 (Or.inr hP); hno h hp⟩
+
+-- [lean->req~tool-merge-pr-retry~1]
+/-- PR が OPEN で HEAD の確認を通り、必須のチェックのどれかが終わっておらず、失敗したチェックが無いなら、
+結果は RETRY（FAIL でも SUCCESS でもない）。 -/
+theorem decide_not_finished_spec (r : Request) (o : Observations) (h : CommitId) (c : RequiredChecks)
+    (hpr : o.pull_request = some (.Open h)) (hhead : r.number_given = false → o.local_head = some h)
+    (hc : o.required_checks = some c)
+    (hnf : c.ci_gate = .NotFinished ∨ c.unresolved_comments = .NotFinished)
+    (hg : c.ci_gate ≠ .Failed) (hu : c.unresolved_comments ≠ .Failed) :
+    merge_pr.decide.decide r o ⦃ s => ∃ reason, s = .Finish reason ∧ OutcomeOf reason = .Retry ⦄ := by
+  rcases c with ⟨g, u⟩
+  simp only at hnf hg hu
+  unfold merge_pr.decide.decide
+  cases g <;> cases u <;> step* <;> simp_all [OutcomeOf]
+
+-- [lean->req~tool-merge-pr-retry~1]
+/-- PR が OPEN で HEAD の確認を通り、Fraktory CI Gate が終わっていなければ、Check unresolved comments に
+関係なく、Gate が終わっていないことを理由に RETRY を返す。 -/
+theorem decide_ci_gate_not_finished_spec (r : Request) (o : Observations) (h : CommitId) (c : RequiredChecks)
+    (hpr : o.pull_request = some (.Open h)) (hhead : r.number_given = false → o.local_head = some h)
+    (hc : o.required_checks = some c) (hg : c.ci_gate = .NotFinished) :
+    merge_pr.decide.decide r o ⦃ s => s = .Finish (.CheckNotFinished .CiGate) ⦄ := by
+  rcases c with ⟨g, u⟩
+  simp only at hg
+  subst hg
+  unfold merge_pr.decide.decide
+  step*
+
+-- [lean->req~tool-merge-pr-total~1]
+/-- 求めるのは、まだ観測していないものだけ。呼び出し側は観測を1つずつ埋めるので、ループは止まる。 -/
+theorem decide_observe_spec (r : Request) (o : Observations) :
+    merge_pr.decide.decide r o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
+  unfold merge_pr.decide.decide
+  step* <;> simp_all [NotObserved]
+
+end fraktory_tool_decision

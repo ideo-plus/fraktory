@@ -243,7 +243,9 @@ jobs:
             changed=true
           else
             files=$(git diff --name-only "$base" HEAD -- \
-              crates/fraktory-domain/src crates/fraktory-domain/Cargo.toml verification/lean mise.toml scripts/verify-lean.sh \
+              crates/fraktory-domain/src crates/fraktory-domain/Cargo.toml \
+              crates/fraktory-tool-decision/src crates/fraktory-tool-decision/Cargo.toml \
+              verification/lean mise.toml scripts/verify-lean.sh \
               .github/workflows/ci.yml .github/workflows/main-pr-ci.yml)
             printf 'Changed files since %s:\n%s\n' "$base" "${files:-<none>}"
             if [[ -n "$files" ]]; then changed=true; else changed=false; fi
