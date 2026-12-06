@@ -59,7 +59,7 @@ pub enum Handling {
   Required,
   /// Not normative, or used only to cross-check the requirements.
   Excluded,
-  /// Normative, but its requirements are not written yet.
+  /// Normative, but its requirements are not written yet. The trace reports it as a defect; it names what is left.
   Pending,
 }
 
