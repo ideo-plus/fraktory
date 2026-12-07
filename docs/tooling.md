@@ -153,11 +153,13 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 
 ### heavy-queue をどこで包むか
 
-前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます。理由は次の3つです。
+前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます（`quint` と `qnt-mutants` は `--kind apalache`、`lean` は今のところ `--exclusive`）。理由は次の3つです。
 
 - TAKT の工程の期限は 30〜60 分で、heavy-queue の待ちは1時間を超えることがあります。ゲートの中で包むと、待つだけで期限を超えて ABORT になります。
 - TAKT は固定コマンドに `HEAVY_QUEUE_HELD` を渡しません（渡すのは許可した名前の環境変数だけ）。ゲートの中で包むと、外側で包んでいてもそれを知れずに入れ子になり、止まります。
 - AGENTS.md は cargo、Quint、Lean を包むと定めているので、エージェントは入口ごと包みます。ゲートの中でも包むと入れ子になります。
+
+例外として、`quint verify`（`mise run verify-model` と `cargo xtask mutate-model` が呼ぶ Apalache）は、手元の Mac では `cargo xtask quint-verify` を通じて `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...` で包みます（#81）。CI（`CI` 環境変数があるとき）と `heavy-queue` の無い環境では `quint verify` をそのまま呼びます。`heavy-queue run --kind apalache` は、親の札が `--kind apalache` か `--exclusive` のときはそのまま親の枠で動き、通常の枠や別の種類の枠の中からは終了コード 2 で断ります。そのため、手元で `mise run verify-model`・`mise run mutate-model`・`scripts/takt/gate.sh quint`・`scripts/takt/gate.sh qnt-mutants` を外側から包むときは、`--kind apalache` を付けます。`--kind` と `--priority` は併用できません。Lean の流し方（`--exclusive`）はこの変更では変えていません。
 
 入口の xtask のビルドも、merge-pr.sh と同じ理由で包みません。TAKT が動かすゲートが順番待ちの外で走るのは、移行の前と同じです。
 
@@ -182,7 +184,7 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 
 TAKT と同じ形の複製（`origin` を外し、base を `refs/takt/base/` に置く）で、同じ変更に main の `gate.sh` と移した `gate.sh` を順に流し、標準出力の語と終了コードを比べました（#54）。変更なし、`fraktory-domain` の本番コードと `.qnt` の変更、整形していない失敗するテストの3つの場面で、6つのゲートのどれも同じ Outcome を返しました（red の SUCCESS と RETRY、rust の SUCCESS と FAIL、quint、qnt-mutants、lean、mutants の SUCCESS と SKIPPED）。手順と結果の表は #64 にあります。
 
-流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、同じマシンの別の Apalache とのポート 8822 の取り合いです。ゲートを並行に流すと、`quint verify` は同じポートを取り合って落ちることがあります。
+流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、当時は同じマシンの別の Apalache とポート 8822 を取り合っていたことです。現在は手元の `quint verify` を `heavy-queue run --kind apalache` で包み、Apalache を Mac 全体で同時1本に絞っているため、このポート 8822 の取り合いは起きなくなりました（#81）。
 
 ## 移行の記録（mutate-model）
 
