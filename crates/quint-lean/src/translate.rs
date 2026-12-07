@@ -198,7 +198,6 @@ impl<'a> Translator<'a> {
     self.ir.types.get(&id).ok_or_else(|| self.at(id, "型の表にない式"))
   }
 
-  // 型の別名を元の型に直す。
   fn resolve<'t>(&'t self, ty: &'t Ty) -> &'t Ty {
     let mut current = ty;
     while let Ty::Named(name) = current {
@@ -333,7 +332,6 @@ impl<'a> Translator<'a> {
     self.call(name, &signature, state, Vec::new())
   }
 
-  // 状態を読む定義を呼ぶときに渡す状態。
   fn state_arg(&self, callee: Mode, caller: Mode, at: u64) -> Translated<Option<&'static str>> {
     match (callee, caller) {
       | (Mode::Pure, _) => Ok(None),
@@ -377,7 +375,6 @@ impl<'a> Translator<'a> {
     args.iter().map(|arg| self.expr(arg, scope).map(Term::into_prop)).collect()
   }
 
-  // 2つの引数を取る中置の演算。
   fn binary(&mut self, e: &Expr, args: &[Expr], scope: &Scope, op: &str, kind: Kind) -> Translated<Term> {
     let terms = self.values(args, scope)?;
     let [left, right] = <[Term; 2]>::try_from(terms).map_err(|_| self.at(e.id, "引数の数が違う演算"))?;
@@ -644,7 +641,6 @@ impl<'a> Translator<'a> {
   }
 }
 
-// 式が参照する名前（演算子の名前も含む）を出てくる順に集める。
 fn collect_names(e: &Expr, out: &mut Vec<String>) {
   match &e.kind {
     | ExprKind::Name(name) => out.push(name.clone()),

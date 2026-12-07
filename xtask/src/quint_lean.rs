@@ -150,7 +150,6 @@ fn generated_files(root: &Path, spec: &Spec, model: &Model) -> Result<Vec<(PathB
   ])
 }
 
-// 生成物の先頭の `-- quint <版>` の行。
 fn recorded_version(text: &str) -> Option<&str> {
   text.lines().find_map(|line| line.strip_prefix("-- quint "))
 }

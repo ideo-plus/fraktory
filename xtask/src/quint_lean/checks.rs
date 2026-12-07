@@ -166,7 +166,6 @@ pub(super) fn controls(root: &Path) -> Result<(), String> {
   Ok(())
 }
 
-// Lean の出力のエラーの行番号から、落ちた宣言の名前を拾う。
 fn failed_declarations(output: &str, file: &Path) -> Vec<String> {
   let lines: Vec<String> = read(file).unwrap_or_default().lines().map(str::to_string).collect();
   let mut names: Vec<String> = Vec::new();

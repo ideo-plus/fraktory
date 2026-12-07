@@ -66,7 +66,6 @@ impl Translator<'_> {
     Ok(blocks)
   }
 
-  // name から action の呼び出しでたどれる action の名前。
   fn actions_from(&self, name: &str) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
     let mut stack = vec![name.to_string()];
