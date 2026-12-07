@@ -535,10 +535,17 @@ theorem readable_no_panic (script : Slice Std.U8) : TranslateDir.readable script
   unfold TranslateDir.readable
   step*
 
+/-- `proofs_prefix` は panic しない。 -/
+@[step]
+theorem proofs_prefix_spec (changed : Slice Std.U8) (start «end» : Std.Usize) :
+    gate.target_rule.proofs_prefix changed start «end» ⦃ _ => True ⦄ := by
+  unfold gate.target_rule.proofs_prefix
+  step*
+
 /-- `under_translated_crate` は panic しない。 -/
 @[step]
-theorem under_translated_crate_spec (changed : Slice Std.U8) (start : Std.Usize) (verify_lean : Slice Std.U8) :
-    gate.target_rule.under_translated_crate changed start verify_lean ⦃ _ => True ⦄ := by
+theorem under_translated_crate_spec (changed : Slice Std.U8) (start «end» : Std.Usize) (verify_lean : Slice Std.U8) :
+    gate.target_rule.under_translated_crate changed start «end» verify_lean ⦃ _ => True ⦄ := by
   unfold gate.target_rule.under_translated_crate gate.target_rule.under_translated_crate_loop
   apply loop.spec_decr_nat (fun (i : Std.Usize) => verify_lean.length - i.val) (fun (_ : Std.Usize) => True)
   · intro i _

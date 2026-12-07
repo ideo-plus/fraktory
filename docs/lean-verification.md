@@ -124,7 +124,7 @@ mise run verify-lean
 | `check_identifier` のループの開始を `index = 2` にする（2文字目を見ない） | `NodeId.lean` の `check_identifier_spec` |
 | `check_identifier` の先頭の検査に `is_identifier_continue` を使う | `NodeId.lean` の `is_identifier_start_spec`（`is_identifier_start` が使われなくなり生成されない）と `check_identifier_spec` |
 | `merge_pr::decide` から未解決のスレッドの判定（`if threads.unresolved > 0`）を外す（#46） | `MergePr.lean` の `decide_success_spec` と `decide_merge_spec`（`↑threads.unresolved = 0` を示せない） |
-| `gate::decide` の rust のゲートで、clippy の失敗を見ない（`Some(Run::Failed)` の腕を外す）（#54） | `Gate.lean` の `decide_rust_failed` と `decide_rust_success`（`failedCheckNeverSucceeds` と `successNeedsEveryCheck` の補題） |
+| `gate::decide` の rust のゲートで、clippy の失敗を見ない（`Some(Run::Failed)` と `Some(Run::Passed)` の腕を `Some(_) => {}` の1つにまとめる）（#54） | `Gate.lean` の `decide_rust_failed` と `decide_rust_success`（`failedCheckNeverSucceeds` と `successNeedsEveryCheck` の補題） |
 | `gate::StderrPlan::new` で、理由の行を `STDERR_LIMIT` を超えるときだけ切る（#54） | `Gate.lean` の `new_spec`（理由の行が 9,799 バイト以下であることを示せない） |
 
 ## 導入方式の比較

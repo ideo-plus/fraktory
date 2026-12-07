@@ -110,7 +110,7 @@ fn run_gate(gate: GateKind, name: &str) -> Result<Outcome, Stop> {
   let mut observations = Observations::NONE;
   loop {
     match decide(gate, &observations) {
-      | Step::Finish(reason) => return Ok(run.finish(reason)),
+      | Step::Finish(reason) => return run.finish(reason),
       | Step::Observe(need) => run.observe(need, &mut observations)?,
     }
   }
@@ -269,7 +269,10 @@ impl Gate {
   }
 
   /// Writes what the gate says to standard error and `last-failure.txt`, and returns the outcome.
-  fn finish(&self, reason: Reason) -> Outcome {
+  ///
+  /// A `FAIL` whose `last-failure.txt` cannot be written stops without an outcome, as `set -e` stopped `gate.sh`: the
+  /// fix step would otherwise read an older file that names another gate.
+  fn finish(&self, reason: Reason) -> Result<Outcome, Stop> {
     let outcome = reason.outcome();
     let message = self.describe(reason);
     let header = format!("{}: {message}", self.name);
@@ -285,9 +288,10 @@ impl Gate {
     let _ = io::stderr().write_all(&stderr);
     if outcome == Outcome::Fail {
       let failure = format!("{}\n{}\n{message}\n", self.name, self.log.display());
-      let _ = fs::write(self.log_dir.join("last-failure.txt"), failure);
+      let marker = self.log_dir.join("last-failure.txt");
+      fs::write(&marker, failure).map_err(|error| fail(&format!("{}: {error}", marker.display())))?;
     }
-    outcome
+    Ok(outcome)
   }
 
   /// The message of `gate.sh` for the reason.

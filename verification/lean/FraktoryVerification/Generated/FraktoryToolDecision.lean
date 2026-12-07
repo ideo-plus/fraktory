@@ -1457,7 +1457,7 @@ def gate.target_rule.SRC : Slice Std.U8 :=
   Array.to_slice (Array.make 5#usize [ 47#u8, 115#u8, 114#u8, 99#u8, 47#u8 ])
 
 /-- [fraktory_tool_decision::gate::target_rule::production_rust]:
-    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 84:0-95:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 91:0-102:1 -/
 def gate.target_rule.production_rust
   (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -1588,11 +1588,11 @@ def gate.translate_dir.TranslateDir.find
   gate.translate_dir.TranslateDir.find_loop script «from»
 
 /-- [fraktory_tool_decision::gate::target_rule::under_translated_crate]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 65:2-80:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 70:2-87:1 -/
 @[rust_loop_body]
 def gate.target_rule.under_translated_crate_loop.body
-  (changed : Slice Std.U8) (start : Std.Usize) (verify_lean : Slice Std.U8)
-  («from» : Std.Usize) :
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (verify_lean : Slice Std.U8) («from» : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
   let i := Slice.len verify_lean
@@ -1606,42 +1606,63 @@ def gate.target_rule.under_translated_crate_loop.body
         gate.bytes.holds_range_at changed start verify_lean dir.start dir.end
       if b
       then
-        let i1 ← dir.end - dir.start
-        let i2 := Slice.len changed
-        let i3 ← i2 - start
-        if i1 < i3
+        if start <= «end»
         then
-          let i4 ← start + i1
-          let i5 ← Slice.index_usize changed i4
-          if i5 = 47#u8
-          then ok (done true)
+          let i1 := Slice.len changed
+          if «end» <= i1
+          then
+            let i2 ← dir.end - dir.start
+            let i3 ← «end» - start
+            if i2 < i3
+            then
+              let i4 ← start + i2
+              let i5 ← Slice.index_usize changed i4
+              if i5 = 47#u8
+              then ok (done true)
+              else ok (cont dir.next)
+            else ok (cont dir.next)
           else ok (cont dir.next)
         else ok (cont dir.next)
       else ok (cont dir.next)
   else ok (done false)
 
 /-- [fraktory_tool_decision::gate::target_rule::under_translated_crate]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 65:2-80:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 70:2-87:1 -/
 @[rust_loop]
 def gate.target_rule.under_translated_crate_loop
-  (changed : Slice Std.U8) (start : Std.Usize) (verify_lean : Slice Std.U8)
-  («from» : Std.Usize) :
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (verify_lean : Slice Std.U8) («from» : Std.Usize) :
   Result Bool
   := do
   loop
     (fun from1 => gate.target_rule.under_translated_crate_loop.body changed
-      start verify_lean from1)
+      start «end» verify_lean from1)
     «from»
 
 /-- [fraktory_tool_decision::gate::target_rule::under_translated_crate]:
-    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 63:0-80:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 68:0-87:1 -/
 @[reducible]
 def gate.target_rule.under_translated_crate
-  (changed : Slice Std.U8) (start : Std.Usize) (verify_lean : Slice Std.U8) :
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (verify_lean : Slice Std.U8) :
   Result Bool
   := do
-  gate.target_rule.under_translated_crate_loop changed start verify_lean
-    0#usize
+  gate.target_rule.under_translated_crate_loop changed start «end»
+    verify_lean 0#usize
+
+/-- [fraktory_tool_decision::gate::target_rule::proofs_prefix]:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 63:0-65:1 -/
+def gate.target_rule.proofs_prefix
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let b ← gate.bytes.holds_at changed start gate.target_rule.LEAN_PROOFS
+  if b
+  then
+    let i := Slice.len gate.target_rule.LEAN_PROOFS
+    let i1 ← start + i
+    ok (i1 <= «end»)
+  else ok false
 
 /-- [fraktory_tool_decision::gate::target_rule::{fraktory_tool_decision::gate::target_rule::TargetRule}::matches]:
     Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 32:2-41:3
@@ -1661,10 +1682,11 @@ def gate.target_rule.TargetRule.matches
   | gate.target_rule.TargetRule.Qnt =>
     gate.bytes.line_ends_with changed start «end» gate.target_rule.QNT
   | gate.target_rule.TargetRule.VerifiedByLean =>
-    let b ← gate.bytes.holds_at changed start gate.target_rule.LEAN_PROOFS
+    let b ← gate.target_rule.proofs_prefix changed start «end»
     if b
     then ok true
-    else gate.target_rule.under_translated_crate changed start verify_lean
+    else
+      gate.target_rule.under_translated_crate changed start «end» verify_lean
   | gate.target_rule.TargetRule.ProductionRust =>
     gate.target_rule.production_rust changed start «end»
 

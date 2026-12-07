@@ -30,7 +30,7 @@ fi
 # ワークスペースでビルドする（rust-toolchain.toml と .cargo/config.toml がワークスペースの版で効く）。
 # scripts/takt/test-gate-base.sh は、ワークスペースの無い一時リポジトリにこのファイルを写して動かすので、これを使う。
 root=$(cd "$(dirname "$0")/../.." && pwd)
-workspace=${FRAKTORY_TOOLS_WORKSPACE:-$root}
+workspace=$(cd "${FRAKTORY_TOOLS_WORKSPACE:-$root}" && pwd)
 (cd "$workspace" && CARGO_TARGET_DIR="$workspace/target" cargo build --quiet --locked --package xtask)
 cd "$root"
 exec "$workspace/target/debug/xtask" gate "$@"

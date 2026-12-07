@@ -34,7 +34,7 @@ impl TargetRule {
       | Self::RustOrQuint => line_ends_with(changed, start, end, RS) || line_ends_with(changed, start, end, QNT),
       | Self::Qnt => line_ends_with(changed, start, end, QNT),
       | Self::VerifiedByLean => {
-        holds_at(changed, start, LEAN_PROOFS) || under_translated_crate(changed, start, verify_lean)
+        proofs_prefix(changed, start, end) || under_translated_crate(changed, start, end, verify_lean)
       },
       | Self::ProductionRust => production_rust(changed, start, end),
     }
@@ -59,15 +59,22 @@ impl TargetRule {
   }
 }
 
-/// Whether `changed` holds `<dir>/` at `start` for a crate directory that `verify_lean` translates.
-const fn under_translated_crate(changed: &[u8], start: usize, verify_lean: &[u8]) -> bool {
+/// Whether the line `changed[start..end]` starts with `verification/lean/`.
+const fn proofs_prefix(changed: &[u8], start: usize, end: usize) -> bool {
+  holds_at(changed, start, LEAN_PROOFS) && start + LEAN_PROOFS.len() <= end
+}
+
+/// Whether the line `changed[start..end]` starts with `<dir>/` for a crate directory that `verify_lean` translates.
+const fn under_translated_crate(changed: &[u8], start: usize, end: usize, verify_lean: &[u8]) -> bool {
   let mut from = 0;
   while from < verify_lean.len() {
     match TranslateDir::find(verify_lean, from) {
       | None => return false,
       | Some(dir) => {
         if holds_range_at(changed, start, verify_lean, dir.start, dir.end)
-          && dir.end - dir.start < changed.len() - start
+          && start <= end
+          && end <= changed.len()
+          && dir.end - dir.start < end - start
           && changed[start + (dir.end - dir.start)] == b'/'
         {
           return true;

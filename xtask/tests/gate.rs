@@ -263,3 +263,13 @@ fn the_base_is_the_merge_base_with_main() {
   repo.git(&["switch", "-qc", "task"]);
   assert_eq!(stdout(&repo.gate(&["qnt-mutants"])), "SKIPPED");
 }
+
+#[test]
+fn a_fail_whose_marker_cannot_be_written_stops_without_an_outcome() {
+  let repo = Repo::new("marker");
+  repo.answer("fmt", 1, "");
+  fs::create_dir_all(repo.dir.join(".takt/gate-logs/last-failure.txt")).unwrap();
+  let output = repo.gate(&["rust"]);
+  assert_eq!(output.status.code(), Some(1));
+  assert!(output.stdout.is_empty());
+}

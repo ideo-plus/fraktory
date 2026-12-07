@@ -51,6 +51,15 @@ fn verified_by_lean_targets_translated_crates_and_proofs() {
 }
 
 #[test]
+fn verified_by_lean_looks_only_inside_the_given_range() {
+  let rule = TargetRule::VerifiedByLean;
+  assert!(!rule.matches(b"verification/lean/file.rs", 0, 12, VERIFY_LEAN));
+  assert!(!rule.matches(b"crates/fraktory-domain/src/lib.rs", 0, 22, VERIFY_LEAN));
+  assert!(rule.matches(b"crates/fraktory-domain/src/lib.rs", 0, 23, VERIFY_LEAN));
+  assert!(rule.matches(b"verification/lean/file.rs", 0, 18, VERIFY_LEAN));
+}
+
+#[test]
 fn production_rust_targets_sources_of_crates() {
   assert!(targets(TargetRule::ProductionRust, "crates/fraktory-domain/src/attractor/node_id.rs\n"));
   assert!(targets(TargetRule::ProductionRust, "crates/x/src/.rs\n"));
