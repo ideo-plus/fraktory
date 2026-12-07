@@ -22,7 +22,7 @@ use std::{
 
 use quint_lean::{Model, Target, Trace};
 
-use crate::command;
+use crate::{command, quint_verify};
 
 mod checks;
 
@@ -52,6 +52,13 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     | Ok(root) => root,
     | Err(message) => return fail(&message),
   };
+  let needs_lean_slot =
+    matches!(args.iter().map(String::as_str).collect::<Vec<_>>().as_slice(), ["itf"] | ["controls"] | ["mutants", _]);
+  if needs_lean_slot {
+    if let Some(code) = quint_verify::enter_lean_slot("quint-lean", args) {
+      return code;
+    }
+  }
   let result = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
     | ["generate"] => generate(&root, false),
     | ["check"] => generate(&root, true),
