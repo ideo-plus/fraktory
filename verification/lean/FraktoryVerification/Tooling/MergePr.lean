@@ -335,13 +335,13 @@ theorem decide_merge_queue_never_auto_merges (r : Request) (o : Observations) :
 Quint: `models/tooling/merge_pr.qnt` の `queuedIsPartialSuccess` -/
 theorem decide_queued_is_partial_success (r : Request) (o : Observations) (hq : QueuedAfterEveryCheck r o) :
     merge_pr.decide.decide r o ⦃ s => ∃ reason, s = .Finish reason ∧ OutcomeOf reason = .PartialSuccess ⦄ := by
-  -- 筋: 前提はマージの前の観測をすべて決め、キューの観測もキューにあると言う。`decide` の枝のうち前提と矛盾しない
-  -- のは、キューにあることを理由に終わる枝だけで、その理由の語は PARTIAL_SUCCESS である。ほかの枝は、場合分けの
-  -- 仮定（観測の値、スレッドの数の比較、`CommitId.same` の結果）が前提と矛盾する。
+  -- 筋: 前提はマージの前の観測をすべて決め、キューの観測もキューにあると言う。キューの観測の4通りで先に場合分け
+  -- すると、`decide` の枝のうち前提と矛盾しない枝は、キューにあることを理由に終わる枝だけになり、その理由の語は
+  -- PARTIAL_SUCCESS である。
   obtain ⟨hdry, ⟨h, hpr, hhead, ⟨c, hc, hcg, hcu⟩, ⟨t, ht, htt, htu⟩, hre, ⟨n, hac, hn⟩⟩, hqueue⟩ := hq
   unfold merge_pr.decide.decide merge_pr.decide.MAX_REVIEW_THREADS
   rcases hqueue with hmq | ⟨hmq, heq⟩ | ⟨hmq, e, ham⟩ | ⟨hmq, ham, hpm⟩ <;>
-    step* <;> first | (simp [OutcomeOf]; done) | agrind
+    step* <;> simp [OutcomeOf]
 
 /-- 再評価の実行を1回読んだ後の判断。完了を読めば、期限に関係なくその結論で終わる。404 以外の失敗で読めなければ、
 待たずに RunUnreadable（FAIL）で終わる。読み直すのは、404 か終わっていない実行の、期限の前だけである。期限で 404
