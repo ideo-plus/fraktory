@@ -1,4 +1,4 @@
-//! Integration tests of `xtask check` with `heavy-queue-remote-check` replaced by a stub.
+//! Integration tests of `xtask check` with `heavy-queue-remote-check` and `heavy-queue` replaced by stubs.
 
 use std::{
   env, fs,
@@ -12,9 +12,15 @@ printf 'remote-check:%s\n' "$*" >> "$LOG_FILE"
 exit "${STUB_REMOTE_EXIT:-0}"
 "#;
 
+const HEAVY_QUEUE_STUB: &str = r#"#!/bin/sh
+printf 'heavy-queue:%s\n' "$*" >> "$LOG_FILE"
+exit "${STUB_HQ_EXIT:-0}"
+"#;
+
 struct Sandbox {
   dir: PathBuf,
-  stub: PathBuf,
+  remote_stub: PathBuf,
+  hq_stub: PathBuf,
   log: PathBuf,
 }
 
@@ -29,21 +35,27 @@ impl Sandbox {
     let dir = env::temp_dir().join(format!("xtask-check-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("create sandbox");
-    let stub = dir.join("heavy-queue-remote-check");
-    fs::write(&stub, REMOTE_CHECK_STUB).expect("write stub");
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod stub");
+    let remote_stub = dir.join("heavy-queue-remote-check");
+    fs::write(&remote_stub, REMOTE_CHECK_STUB).expect("write remote stub");
+    fs::set_permissions(&remote_stub, fs::Permissions::from_mode(0o755)).expect("chmod remote stub");
+    let hq_stub = dir.join("heavy-queue");
+    fs::write(&hq_stub, HEAVY_QUEUE_STUB).expect("write hq stub");
+    fs::set_permissions(&hq_stub, fs::Permissions::from_mode(0o755)).expect("chmod hq stub");
     let log = dir.join("calls.log");
-    Self { dir, stub, log }
+    Self { dir, remote_stub, hq_stub, log }
   }
 
   fn cmd(&self, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_xtask"));
     cmd.arg("check");
     cmd.args(args);
-    cmd.env("FRAKTORY_REMOTE_CHECK", &self.stub);
+    cmd.env("FRAKTORY_REMOTE_CHECK", &self.remote_stub);
+    cmd.env("FRAKTORY_HEAVY_QUEUE", &self.hq_stub);
     cmd.env("LOG_FILE", &self.log);
     cmd.env_remove("CI");
     cmd.env_remove("HQRC_LOCAL");
+    cmd.env_remove("FRAKTORY_CHECK_QUEUED");
+    cmd.env_remove("HEAVY_QUEUE_HELD");
     cmd
   }
 
@@ -57,7 +69,7 @@ fn run(mut cmd: Command) -> Output {
 }
 
 #[test]
-fn delegates_to_remote_check_and_forwards_args_and_exit_code() {
+fn delegates_to_remote_check_and_forwards_priority_and_exit_code() {
   let box_ = Sandbox::new("delegate");
   let out = run(box_.cmd(&["--priority", "bug:#123"]));
   assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
@@ -70,21 +82,44 @@ fn delegates_to_remote_check_and_forwards_args_and_exit_code() {
 }
 
 #[test]
-fn hqrc_local_never_invokes_remote_check() {
-  let box_ = Sandbox::new("hqrc-local");
-  let mut cmd = box_.cmd(&["--unknown"]);
-  cmd.env("HQRC_LOCAL", "1");
-  let out = run(cmd);
+fn rejects_unknown_args_even_in_remote_mode() {
+  let box_ = Sandbox::new("unknown-remote");
+  let out = run(box_.cmd(&["--unknown"]));
   assert_eq!(out.status.code(), Some(2));
-  assert!(box_.read_log().is_empty(), "remote-check must not be called when HQRC_LOCAL=1");
+  assert!(box_.read_log().is_empty(), "unknown args must fail before invoking remote-check");
 }
 
 #[test]
-fn ci_never_invokes_remote_check() {
+fn hqrc_local_wraps_in_heavy_queue_when_outside_slot_and_forwards_priority() {
+  let box_ = Sandbox::new("hqrc-local-hq");
+  let mut cmd = box_.cmd(&["--priority", "bug:#42"]);
+  cmd.env("HQRC_LOCAL", "1");
+  let out = run(cmd);
+  assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+  let log = box_.read_log();
+  assert!(log.starts_with("heavy-queue:run --priority bug:#42 -- "), "unexpected log: {log}");
+  assert!(log.ends_with(" check\n"), "unexpected log: {log}");
+  assert!(!log.contains("remote-check:"), "remote-check must not be called when HQRC_LOCAL=1");
+}
+
+#[test]
+fn missing_remote_check_wraps_in_heavy_queue() {
+  let box_ = Sandbox::new("missing-remote-hq");
+  let mut cmd = box_.cmd(&[]);
+  cmd.env("FRAKTORY_REMOTE_CHECK", "");
+  let out = run(cmd);
+  assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+  let log = box_.read_log();
+  assert!(log.starts_with("heavy-queue:run -- "), "unexpected log: {log}");
+  assert!(log.ends_with(" check\n"), "unexpected log: {log}");
+}
+
+#[test]
+fn ci_rejects_unknown_args_and_never_invokes_remote_or_heavy_queue() {
   let box_ = Sandbox::new("ci");
   let mut cmd = box_.cmd(&["--unknown"]);
   cmd.env("CI", "true");
   let out = run(cmd);
   assert_eq!(out.status.code(), Some(2));
-  assert!(box_.read_log().is_empty(), "remote-check must not be called in CI");
+  assert!(box_.read_log().is_empty(), "remote-check and heavy-queue must not be called in CI");
 }

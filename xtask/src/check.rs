@@ -2,24 +2,28 @@
 //!
 //! On a local Mac with `heavy-queue-remote-check` installed, this delegates to
 //! `heavy-queue-remote-check`, which sends the committed `HEAD` to Spark (or falls back to the
-//! Mac's `heavy-queue` with `HQRC_LOCAL=1`). When `HQRC_LOCAL=1`, inside `CI`, or when
-//! `heavy-queue-remote-check` is absent, this runs the checks directly in place and never invokes
-//! `heavy-queue-remote-check`.
+//! Mac's `heavy-queue` with `HQRC_LOCAL=1`). When running locally on a Mac with `heavy-queue`
+//! outside an existing slot (for example when `heavy-queue-remote-check` is absent or `HQRC_LOCAL=1`
+//! is set manually), this wraps itself in `heavy-queue run --` so cargo never runs outside the
+//! queue. Inside Spark, inside `CI`, or when already holding a `heavy-queue` slot, this runs the
+//! checks directly in place and never invokes `heavy-queue-remote-check`.
 
 use std::{
   env,
-  path::PathBuf,
+  path::{Path, PathBuf},
   process::{Command, ExitCode},
 };
 
 use crate::{
-  quint_verify::{absolutize, exit_code, find_on_path, is_ci, is_executable},
+  quint_verify::{absolutize, exit_code, find_heavy_queue, find_on_path, is_ci, is_executable},
   workflow_triggers,
 };
 
 const USAGE: &str = "使い方: cargo xtask check [--priority <kind>:#<issue>]";
 const REMOTE_CHECK_ENV: &str = "FRAKTORY_REMOTE_CHECK";
 const HQRC_LOCAL_ENV: &str = "HQRC_LOCAL";
+const CHECK_QUEUED_ENV: &str = "FRAKTORY_CHECK_QUEUED";
+const HEAVY_QUEUE_HELD_ENV: &str = "HEAVY_QUEUE_HELD";
 const HQRC_JOBS_ENV: &str = "HQRC_JOBS";
 const CARGO_BUILD_JOBS_ENV: &str = "CARGO_BUILD_JOBS";
 
@@ -27,7 +31,14 @@ const CARGO_BUILD_JOBS_ENV: &str = "CARGO_BUILD_JOBS";
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
   Remote(PathBuf),
-  Local,
+  HeavyQueue(PathBuf),
+  Direct,
+}
+
+/// Parsed CLI options for `cargo xtask check`.
+#[derive(Debug, PartialEq, Eq)]
+struct Options<'a> {
+  priority: Option<&'a str>,
 }
 
 /// One local check command run by `cargo xtask check`.
@@ -59,6 +70,12 @@ const STEPS: &[Step] = &[
     args: &["scripts/test-trace-requirements.sh"],
     is_cargo: true,
   },
+  Step {
+    name: "Attractor spec sections",
+    program: "bash",
+    args: &["scripts/attractor-spec-sections.sh"],
+    is_cargo: false,
+  },
   Step { name: "Pre-push hook", program: "bash", args: &["scripts/test-pre-push.sh"], is_cargo: false },
   Step {
     name: "TAKT generated files",
@@ -76,27 +93,61 @@ const STEPS: &[Step] = &[
 ];
 
 /// Runs `cargo xtask check`, forwarding to `heavy-queue-remote-check` on local Macs unless
-/// `HQRC_LOCAL=1` or `CI` is set.
+/// `HQRC_LOCAL=1` or `CI` is set, and wrapping local Mac runs in `heavy-queue run --`.
 pub(crate) fn run(args: &[String]) -> ExitCode {
-  let mode = decide_mode(is_hqrc_local(), is_ci(), find_remote_check());
+  let Ok(options) = parse_args(args) else {
+    eprintln!("{USAGE}");
+    return ExitCode::from(2);
+  };
+  let mode = decide_mode(is_hqrc_local(), is_ci(), is_already_queued(), find_remote_check(), find_heavy_queue());
   match mode {
-    | Mode::Remote(bin) => run_remote(&bin, args),
-    | Mode::Local => run_local(args),
+    | Mode::Remote(bin) => run_remote(&bin, options.priority),
+    | Mode::HeavyQueue(hq) => run_in_heavy_queue(&hq, options.priority),
+    | Mode::Direct => run_direct(),
   }
 }
 
-fn decide_mode(hqrc_local: bool, ci: bool, remote_check: Option<PathBuf>) -> Mode {
-  if hqrc_local || ci {
-    return Mode::Local;
+fn parse_args(args: &[String]) -> Result<Options<'_>, ()> {
+  match args {
+    | [] => Ok(Options { priority: None }),
+    | [flag, value] if flag == "--priority" && !value.is_empty() => Ok(Options { priority: Some(value.as_str()) }),
+    | [single] => match single.strip_prefix("--priority=") {
+      | Some(value) if !value.is_empty() => Ok(Options { priority: Some(value) }),
+      | _ => Err(()),
+    },
+    | _ => Err(()),
   }
-  match remote_check {
-    | Some(bin) => Mode::Remote(bin),
-    | None => Mode::Local,
+}
+
+fn decide_mode(
+  hqrc_local: bool,
+  ci: bool,
+  already_queued: bool,
+  remote_check: Option<PathBuf>,
+  heavy_queue: Option<PathBuf>,
+) -> Mode {
+  if ci {
+    return Mode::Direct;
   }
+  if !hqrc_local {
+    if let Some(bin) = remote_check {
+      return Mode::Remote(bin);
+    }
+  }
+  if !already_queued {
+    if let Some(hq) = heavy_queue {
+      return Mode::HeavyQueue(hq);
+    }
+  }
+  Mode::Direct
 }
 
 fn is_hqrc_local() -> bool {
   env::var_os(HQRC_LOCAL_ENV).is_some_and(|value| value == "1")
+}
+
+fn is_already_queued() -> bool {
+  env::var_os(CHECK_QUEUED_ENV).is_some() || env::var_os(HEAVY_QUEUE_HELD_ENV).is_some_and(|value| !value.is_empty())
 }
 
 fn find_remote_check() -> Option<PathBuf> {
@@ -128,9 +179,11 @@ fn cargo_jobs_override(hqrc_jobs: Option<&str>, existing_cargo_jobs: Option<&str
   }
 }
 
-fn run_remote(bin: &PathBuf, args: &[String]) -> ExitCode {
+fn run_remote(bin: &Path, priority: Option<&str>) -> ExitCode {
   let mut cmd = Command::new(bin);
-  cmd.args(args);
+  if let Some(value) = priority {
+    cmd.args(["--priority", value]);
+  }
   match cmd.status() {
     | Ok(status) => exit_code(status),
     | Err(error) => {
@@ -140,11 +193,34 @@ fn run_remote(bin: &PathBuf, args: &[String]) -> ExitCode {
   }
 }
 
-fn run_local(args: &[String]) -> ExitCode {
-  if !args.is_empty() {
-    eprintln!("{USAGE}");
-    return ExitCode::from(2);
+fn run_in_heavy_queue(hq: &Path, priority: Option<&str>) -> ExitCode {
+  let exe = match env::current_exe() {
+    | Ok(path) => path,
+    | Err(error) => {
+      eprintln!("xtask の実行ファイルパスを取得できない: {error}");
+      return ExitCode::FAILURE;
+    },
+  };
+  let mut cmd = Command::new(hq);
+  cmd.arg("run");
+  if let Some(value) = priority {
+    cmd.args(["--priority", value]);
   }
+  cmd.arg("--");
+  cmd.arg(&exe);
+  cmd.arg("check");
+  cmd.env(HQRC_LOCAL_ENV, "1");
+  cmd.env(CHECK_QUEUED_ENV, "1");
+  match cmd.status() {
+    | Ok(status) => exit_code(status),
+    | Err(error) => {
+      eprintln!("heavy-queue を起動できない（{}）: {error}", hq.display());
+      ExitCode::FAILURE
+    },
+  }
+}
+
+fn run_direct() -> ExitCode {
   let hqrc_jobs = env::var(HQRC_JOBS_ENV).ok();
   let existing_jobs = env::var(CARGO_BUILD_JOBS_ENV).ok();
   let jobs = cargo_jobs_override(hqrc_jobs.as_deref(), existing_jobs.as_deref());
@@ -179,24 +255,65 @@ fn run_local(args: &[String]) -> ExitCode {
 mod tests {
   use super::*;
 
-  #[test]
-  fn hqrc_local_always_runs_locally() {
-    assert_eq!(decide_mode(true, false, Some(PathBuf::from("/bin/hqrc"))), Mode::Local);
+  fn vec_str(items: &[&str]) -> Vec<String> {
+    items.iter().map(|item| (*item).to_owned()).collect()
   }
 
   #[test]
-  fn ci_always_runs_locally() {
-    assert_eq!(decide_mode(false, true, Some(PathBuf::from("/bin/hqrc"))), Mode::Local);
+  fn ci_always_runs_directly() {
+    assert_eq!(
+      decide_mode(false, true, false, Some(PathBuf::from("/bin/hqrc")), Some(PathBuf::from("/bin/hq"))),
+      Mode::Direct
+    );
   }
 
   #[test]
   fn local_with_remote_check_delegates_to_remote() {
-    assert_eq!(decide_mode(false, false, Some(PathBuf::from("/bin/hqrc"))), Mode::Remote(PathBuf::from("/bin/hqrc")));
+    assert_eq!(
+      decide_mode(false, false, false, Some(PathBuf::from("/bin/hqrc")), Some(PathBuf::from("/bin/hq"))),
+      Mode::Remote(PathBuf::from("/bin/hqrc"))
+    );
   }
 
   #[test]
-  fn local_without_remote_check_runs_locally() {
-    assert_eq!(decide_mode(false, false, None), Mode::Local);
+  fn hqrc_local_on_mac_without_slot_wraps_in_heavy_queue() {
+    assert_eq!(
+      decide_mode(true, false, false, Some(PathBuf::from("/bin/hqrc")), Some(PathBuf::from("/bin/hq"))),
+      Mode::HeavyQueue(PathBuf::from("/bin/hq"))
+    );
+  }
+
+  #[test]
+  fn without_remote_check_on_mac_wraps_in_heavy_queue() {
+    assert_eq!(
+      decide_mode(false, false, false, None, Some(PathBuf::from("/bin/hq"))),
+      Mode::HeavyQueue(PathBuf::from("/bin/hq"))
+    );
+  }
+
+  #[test]
+  fn hqrc_local_inside_heavy_queue_slot_runs_directly() {
+    assert_eq!(
+      decide_mode(true, false, true, Some(PathBuf::from("/bin/hqrc")), Some(PathBuf::from("/bin/hq"))),
+      Mode::Direct
+    );
+  }
+
+  #[test]
+  fn hqrc_local_in_spark_without_heavy_queue_runs_directly() {
+    assert_eq!(decide_mode(true, false, false, None, None), Mode::Direct);
+  }
+
+  #[test]
+  fn parse_args_accepts_only_empty_or_priority() {
+    assert_eq!(parse_args(&vec_str(&[])), Ok(Options { priority: None }));
+    assert_eq!(parse_args(&vec_str(&["--priority", "bug:#1"])), Ok(Options { priority: Some("bug:#1") }));
+    assert_eq!(parse_args(&vec_str(&["--priority=bug:#1"])), Ok(Options { priority: Some("bug:#1") }));
+    assert_eq!(parse_args(&vec_str(&["--priority"])), Err(()));
+    assert_eq!(parse_args(&vec_str(&["--priority", ""])), Err(()));
+    assert_eq!(parse_args(&vec_str(&["--priority="])), Err(()));
+    assert_eq!(parse_args(&vec_str(&["--unknown"])), Err(()));
+    assert_eq!(parse_args(&vec_str(&["--priority", "bug:#1", "--extra"])), Err(()));
   }
 
   #[test]

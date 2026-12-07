@@ -227,7 +227,7 @@ pub(crate) fn absolutize(path: PathBuf) -> PathBuf {
   env::current_dir().map(|cwd| cwd.join(&path)).unwrap_or(path)
 }
 
-fn find_heavy_queue() -> Option<PathBuf> {
+pub(crate) fn find_heavy_queue() -> Option<PathBuf> {
   if let Some(explicit) = env::var_os(HEAVY_QUEUE_ENV) {
     if explicit.is_empty() {
       return None;

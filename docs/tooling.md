@@ -335,7 +335,7 @@ cargo xtask check [--priority <kind>:#<issue>]
 ```
 
 - 手元の Mac に `heavy-queue-remote-check` があり、`HQRC_LOCAL=1` も `CI` も付いていないときは、`cargo xtask check` が `heavy-queue-remote-check` を呼びます。外側から Mac の `heavy-queue run` で包む必要はありません（Spark 専用の別の列で待ち、Mac の列の枠を取りません）。
-- Spark のコンテナの中（および Spark が使えず Mac に戻ったとき）は、`heavy-queue-remote-check` が `HQRC_LOCAL=1` を付けて `cargo xtask check` を呼びます。`HQRC_LOCAL=1` か `CI` があるとき、または `heavy-queue-remote-check` が無い環境では、`cargo xtask check` は `heavy-queue-remote-check` を呼ばず、その場で検査を流します。
+- Spark のコンテナの中（および Spark が使えず Mac に戻ったとき）は、`heavy-queue-remote-check` が `HQRC_LOCAL=1` を付けて `cargo xtask check` を呼びます。`heavy-queue-remote-check` が無い Mac や、手で `HQRC_LOCAL=1` を付けて `heavy-queue` の枠の外から呼んだときは、`cargo xtask check` 自身が `heavy-queue run --` を通して Mac の通常の札を取ります（すでに `HEAVY_QUEUE_HELD` で親の枠にいるとき・`CI`・`heavy-queue` の無い Spark コンテナの中はそのまま流します）。`--priority <kind>:#<issue>` は Spark へ送るときも Mac の `heavy-queue` に並ぶときも同じように受け取り、それ以外の引数は終了コード 2 で断ります。
 - Spark のコンテナには `HQRC_JOBS`（既定 4）が渡ります。`CARGO_BUILD_JOBS` が未設定なら、`cargo xtask check` は各 `cargo` の実行に `CARGO_BUILD_JOBS=$HQRC_JOBS` を渡して並列数を揃えます。
 - `heavy-queue-remote-check` はコミット済みの `HEAD` だけを送ります。作業ツリーに未コミットか未追跡のファイルがあるとき、Spark の台が使えないとき、または `origin` の URL が `https://github.com/<owner>/<repo>` でも `git@github.com:<owner>/<repo>` でもないとき（`ssh://git@j5ik2o.github.com/...` のような SSH 別名を含む）は、`~/.local/state/heavy-queue-remote-check/events.log` に理由を残して Mac の `heavy-queue` へ自動で戻ります。
 
@@ -345,7 +345,7 @@ cargo xtask check [--priority <kind>:#<issue>]
 
 | 場所 | 入口 | 検査の中身 |
 | --- | --- | --- |
-| Spark（`fraktor-rs` イメージ） | `mise run check`（`cargo xtask check`） | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、Quint を使わないワークスペースのテスト（`cargo test --workspace --locked -- --skip _match_model --skip _matches_model`）、要求の追跡と負の対照（`scripts/trace-requirements.sh`・`scripts/test-trace-requirements.sh`）、pre-push フック（`scripts/test-pre-push.sh`）、TAKT 生成物（`node scripts/takt-generate.mjs --check`）、`scripts/takt/test-merge-pr.sh`、`scripts/test-mutate-model-changes.sh`、`cargo xtask workflow-triggers` |
+| Spark（`fraktor-rs` イメージ） | `mise run check`（`cargo xtask check`） | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、Quint を使わないワークスペースのテスト（`cargo test --workspace --locked -- --skip _match_model --skip _matches_model`）、要求の追跡と負の対照（`scripts/trace-requirements.sh`・`scripts/test-trace-requirements.sh`）、Attractor 仕様の節の照合（`scripts/attractor-spec-sections.sh`）、pre-push フック（`scripts/test-pre-push.sh`）、TAKT 生成物（`node scripts/takt-generate.mjs --check`）、`scripts/takt/test-merge-pr.sh`、`scripts/test-mutate-model-changes.sh`、`cargo xtask workflow-triggers` |
 | Mac（`heavy-queue run --`） | `mise run syn-check`・`test-syn-check`、`mise run test-model`、`mise run test-takt-gate-base`、`npm run check:aislop` | `syn-check`（イメージに未収録）、Quint を使う MBT テスト（イメージに `quint` が無い）、`mise` を呼ぶ `test-gate-base`、Aislop（Node 24 と `npm ci` が要る） |
 | Mac（`heavy-queue run --kind apalache --`） | `mise run verify-model`、`mise run mutate-model` | Apalache を使うモデル検査と変異検査 |
 | Mac（`heavy-queue run --kind lean --`） | `mise run verify-lean`、`mise run lean-build`、`mise run quint-lean` | Charon・Aeneas・Lean の変換と証明検査 |
