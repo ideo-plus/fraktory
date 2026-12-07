@@ -618,8 +618,9 @@ module workflow {
   // 購読していないイベントは run を作らない。
   val unsubscribedNeverRuns = (trigger_outcome != "" and not(trigger_subscribed)) implies trigger_outcome == "NoRun"
 
-  // 購読するのは、on: に名前があり、types: と branches: が書いていないか、action と base を含むときだけ。
-  val subscribedNeedsFilters = trigger_subscribed implies and {
+  // 購読するのは、on: に名前があり、types: と branches: が書いていないか、action と base を含むときで、そのときは
+  // 必ず購読する。
+  val subscribedNeedsFilters = trigger_subscribed iff and {
     trigger_listed,
     not(trigger_types.listed) or (trigger_action.present and trigger_types.names.indices().exists(i =>
       trigger_types.names[i] == trigger_action.id)),
@@ -650,17 +651,16 @@ module workflow {
       trigger_entries.indices().forall(i => trigger_entries[i] >= 0 and trigger_entries[i] < trigger_nodes.length()))
       implies (trigger_outcome == "Evaluated" or trigger_outcome == "Skipped")
 
-  // 演算子の意味。! は真偽値、&& と || は左か右の値そのもので、真になるのは両方か片方が真のとき、== と != は真偽値。
+  // 演算子の意味。! は真偽値、&& は左が真なら右の値、偽なら左の値、|| は左が真なら左の値、偽なら右の値、
+  // == と != は真偽値。
   val operatorsKeepTheirMeaning = trigger_values.length() > 0 implies trigger_nodes.indices().forall(i => {
     val n = trigger_nodes[i]
     val v = trigger_values[i]
     if (n.op == "not") v == boolean(not(truthy(trigger_values[n.left])))
     else if (n.op == "and")
-      (v == trigger_values[n.left] or v == trigger_values[n.right]) and
-        (truthy(v) iff (truthy(trigger_values[n.left]) and truthy(trigger_values[n.right])))
+      v == (if (truthy(trigger_values[n.left])) trigger_values[n.right] else trigger_values[n.left])
     else if (n.op == "or")
-      (v == trigger_values[n.left] or v == trigger_values[n.right]) and
-        (truthy(v) iff (truthy(trigger_values[n.left]) or truthy(trigger_values[n.right])))
+      v == (if (truthy(trigger_values[n.left])) trigger_values[n.left] else trigger_values[n.right])
     else if (n.op == "eq") v.kind == "bool" and (truthy(v) iff same(trigger_values[n.left], trigger_values[n.right]))
     else if (n.op == "ne") v.kind == "bool" and (truthy(v) iff not(same(trigger_values[n.left], trigger_values[n.right])))
     else v == n.leaf
