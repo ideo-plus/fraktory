@@ -106,7 +106,7 @@ jobs:
             elan_archive="$RUNNER_TEMP/elan.tar.gz"
             curl --fail --silent --show-error --location --retry 3 --output "$elan_archive" \
               "https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz"
-            printf '%s  %s\n' "42b94d4244e8353142c456ec0e4ca6528fd98a6c604d4059f494e706e431f63" "$elan_archive" | sha256sum --check
+            printf '%s  %s\n' "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63" "$elan_archive" | sha256sum --check
             tar -xzf "$elan_archive" -C "$RUNNER_TEMP"
             "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain leanprover/lean4:v4.35.0
           fi
@@ -165,14 +165,14 @@ jobs:
           summary=$(cat <<EOF
           ## Veil 全状態の検査
 
-          - **対象**: Quint の仕様 \`$SPEC_PATH\`（コミット \`$GITHUB_SHA\`）、不変条件 \`$INVARIANT\`
+          - **対象**: Quint の仕様 \`$SPEC_PATH\`（参照先の \`models/attractor/types.qnt\` を含む、コミット \`$GITHUB_SHA\`）、不変条件 \`$INVARIANT\`
           - **道具**: Quint \`$QUINT_VERSION\`、Veil（Lean \`v4.35.0\`・mathlib なし）、キャッシュヒット: \`${CACHE_HIT:-false}\`
           - **結果**: 終了コード \`$status\`、到達状態数 \`${explored_states:-unknown}\`
           - **所要時間**:
             - 合計（壁時計）: ${total_sec}s
             - Veil ワークスペース構築（開始〜チェッカー起動前）: ${workspace_build_sec}s
             - チェッカー構築と探索（チェッカー起動〜終了）: ${check_phase_sec}s（Veil 報告: ${checker_ms:-unknown}ms、探索本体: ${explore_ms:-unknown}ms）
-          - **信頼の前提**: Quint のパーサと型検査、Veil の取り込み（\`Embed.lean\`・\`Builtins.lean\`）、Lean のカーネルを信頼した上で成り立つ。全状態の検査は仕様に書いた標本の定数と到達する状態の範囲での結果であり、Rust 実装が仕様どおりに動くことは MBT（\`quint-connect\`）と Aeneas＋Lean で別途検証する。
+          - **信頼の前提**: Quint のパーサと型検査、Veil の取り込み（\`Embed.lean\`・\`Builtins.lean\`）、Veil のモデル検査器の実装（\`#model_check compiled\`）、Lean のコンパイラと実行時を信頼した上で成り立つ。これは仕様に書いた標本の定数と到達する状態の範囲を残らずたどった検査であって、Lean のカーネルが検査した証明ではない。Rust 実装が仕様どおりに動くことは MBT（\`quint-connect\`）と Aeneas＋Lean で別途検証する。
           EOF
           )
 
