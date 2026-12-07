@@ -2,7 +2,7 @@
 
 `tools/` と `scripts/` のツールの判断にバグがあると、開発が止まります。fraktor-rs では、シェルや Node で書いたツールの判断がたびたびバグり、テストでも拾い切れませんでした。fraktory では、ツールの処理を Rust に寄せ、判断の部分を入出力を持たない純粋なライブラリに分けて、プロパティベーステストと Aeneas（Lean）の証明の対象にします。
 
-最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。2つ目は、TAKT の workflow `fraktory-domain-vo` の検査ゲート（`scripts/takt/gate.sh`）の判断です（#54）。
+最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。2つ目は、TAKT の workflow `fraktory-domain-vo` の検査ゲート（`scripts/takt/gate.sh`）の判断です（#54）。3つ目は、`.qnt` の変異検査（旧 `scripts/mutate-model.mjs`）と CI の変更判定（`scripts/mutate-model-changes.sh`）の判断です（#73）。
 
 ## 3つの層
 
@@ -183,3 +183,35 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 TAKT と同じ形の複製（`origin` を外し、base を `refs/takt/base/` に置く）で、同じ変更に main の `gate.sh` と移した `gate.sh` を順に流し、標準出力の語と終了コードを比べました（#54）。変更なし、`fraktory-domain` の本番コードと `.qnt` の変更、整形していない失敗するテストの3つの場面で、6つのゲートのどれも同じ Outcome を返しました（red の SUCCESS と RETRY、rust の SUCCESS と FAIL、quint、qnt-mutants、lean、mutants の SUCCESS と SKIPPED）。手順と結果の表は #64 にあります。
 
 流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、同じマシンの別の Apalache とのポート 8822 の取り合いです。ゲートを並行に流すと、`quint verify` は同じポートを取り合って落ちることがあります。
+
+## 移行の記録（mutate-model）
+
+`.qnt` の変異検査（旧 `scripts/mutate-model.mjs`）と CI で変異検査を走らせるかの判定（`scripts/mutate-model-changes.sh`）の判断を、`crates/fraktory-tool-decision` の `mutate_model` モジュールへ移しました（#73）。
+
+### 置き場所と分け方
+
+| 層 | 置いたもの |
+| --- | --- |
+| 判断のライブラリ（`mutate_model`） | 変異の拒否判定（`judge`、`Verdict::rejected`）、自己検査の対照の組み立て（`Expectation::other_item`）、置き換え元の出現回数（`Occurrence::of`）、`cargo test` の出力から最初の食い違いを読む処理（`MismatchAt::read`）、CI で変異検査を走らせるかの判定（`changes::decide`、`changes::relevant`、`changes::any_relevant`） |
+| xtask（`cargo xtask mutate-model`、`cargo xtask mutate-model-changes`） | 変異定義の読み込み、一時ディレクトリへの `.qnt` の複製と書き換え、`quint verify`・`quint run`・`cargo test` の実行、`git diff --name-only` の実行、利用者に見せる出力と終了コード |
+| 入口（`mise.toml`、`scripts/mutate-model-changes.sh`） | `mise.toml` の `mutate-model` タスクから `cargo xtask mutate-model` を直接呼び出し、旧 `scripts/mutate-model.mjs` は削除。`scripts/mutate-model-changes.sh` はワークスペースで xtask をビルドして `cargo xtask mutate-model-changes` を呼ぶ薄い入口 |
+
+参照モデルの仕様は `models/tooling/mutate_model.qnt`（blob SHA `ab983825c60488beae262d7800b0e95acba173d3`）で、9つの不変条件の論理積 `mutateModelInvariant` と帰納的不変条件 `mutateModelInductive` を `quint verify` で検査します。MBT の driver は `crates/fraktory-tool-decision/tests/mutate_model_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/MutateModel.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+
+### 判断をわざと崩したときの結果
+
+`Verdict::rejected` の条件を `self.invariants_match && matches!(self.mbt, MbtVerdict::Matched)` から `||` に緩め、対応する生成ファイルも更新した一時ブランチで CI（run `47816290380`）を流しました。
+
+| 検査 | 結果 |
+| --- | --- |
+| proptest（`crates/fraktory-tool-decision/tests/mutate_model.rs`） | `controls_catch_a_judge_that_ignores_the_declaration`、`other_divergences_are_never_rejected`、`other_invariants_are_never_rejected`、`rejected_exactly_when_the_invariants_and_the_divergence_match` の 4 件が失敗（`cargo test --workspace` はここで止まったため、同 run 内の `mutate_model_mbt` は未実行） |
+| Lean のカーネルが確かめた証明（`MutateModel.lean`） | 生成ファイルの一致検査を通過したうえで、`MutateModel.lean:140` の `rejected_spec` が `false.Matched`、`true.Passed`、`true.Unreadable`、`true.Differs` の 4 ケースで失敗 |
+| 変異検査の自己検査（`Quint model mutations`） | 対照 1（項目だけを替える）、対照 1b（`parse` を状態の項目に替える）、対照 2（違反する不変条件を 1 つ抜く）の 3 つが「宣言を替えても『拒否できた』と判定された」として失敗 |
+
+### 移行の前後の判定と所要時間の比較
+
+GitHub Actions（`ubuntu-latest`、Quint 0.35.0）で、`main`（`a3372b3`、旧 `scripts/mutate-model.mjs`、run `47787857225`）と PR #77（`767586d`、新 `cargo xtask mutate-model`、run `47816168651`）の `mise run mutate-model` を比べました。
+
+- 判定の一致: `models/attractor/value_rules.mutants.json` の全 11 変異と `models/tooling/gate.mutants.json` の全 6 変異について、action の出現回数、違反した不変条件の集合、MBT の最初に食い違った action と項目、自己検査（対照 1、1b、2、3、4）の結果がすべて一致しました。
+- 旧 `scripts/mutate-model.mjs` との比較: 手元で 27 の筋書き（拒否、不変条件違い、MBT の食い違い違い、重複宣言、置き換え回数違い、自己検査など）の出力を比べ、同じ判定と理由を返すことを確かめました。さらに `crates/fraktory-tool-decision/tests/mutate_model_oracles.rs` で、旧 JS の `firstMismatch`・`countOccurrences` との 400 件照合と、`git diff --name-only` の pathspec との 300 件照合を毎回実行します。
+- 所要時間: 移行前（run `47787857225`）は合計 1,240.56 秒（`value_rules` 943 秒、`gate` 295 秒）、移行後（run `47816168651`）は合計 1,409.23 秒（`value_rules` 1,027 秒、`gate` 379 秒）でした。差（約 169 秒、約 13.6%）は共有ランナー上の Apalache と `cargo test` の実行時間の揺らぎの範囲内です。
