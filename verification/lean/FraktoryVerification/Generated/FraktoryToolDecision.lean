@@ -3237,7 +3237,7 @@ structure mutate_model.mismatch_at.MismatchAt where
   item : mutate_model.item_at.ItemAt
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::terminator_len]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 206:0-220:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 210:0-224:1 -/
 def mutate_model.mismatch_at.terminator_len
   (output : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
   let i := Slice.len output
@@ -3272,7 +3272,7 @@ def mutate_model.mismatch_at.terminator_len
         else ok 0#usize
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::next_line]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 195:2-203:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 199:2-207:1 -/
 @[rust_loop_body]
 def mutate_model.mismatch_at.next_line_loop.body
   (output : Slice Std.U8) («at» : Std.Usize) :
@@ -3290,7 +3290,7 @@ def mutate_model.mismatch_at.next_line_loop.body
   else ok (done none)
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::next_line]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 195:2-203:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 199:2-207:1 -/
 @[rust_loop]
 def mutate_model.mismatch_at.next_line_loop
   (output : Slice Std.U8) («at» : Std.Usize) :
@@ -3301,7 +3301,7 @@ def mutate_model.mismatch_at.next_line_loop
     «at»
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::next_line]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 193:0-203:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 197:0-207:1 -/
 @[reducible]
 def mutate_model.mismatch_at.next_line
   (output : Slice Std.U8) («from» : Std.Usize) :
@@ -3310,7 +3310,7 @@ def mutate_model.mismatch_at.next_line
   mutate_model.mismatch_at.next_line_loop output «from»
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::space_len]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 237:0-262:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 241:0-266:1 -/
 def mutate_model.mismatch_at.space_len
   (output : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
   let i := Slice.len output
@@ -3460,7 +3460,7 @@ def mutate_model.mismatch_at.space_len
                   else ok 0#usize
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::skip_spaces]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 225:2-233:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 229:2-237:1 -/
 @[rust_loop_body]
 def mutate_model.mismatch_at.skip_spaces_loop.body
   (output : Slice Std.U8) («at» : Std.Usize) :
@@ -3477,7 +3477,7 @@ def mutate_model.mismatch_at.skip_spaces_loop.body
   else ok (done «at»)
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::skip_spaces]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 225:2-233:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 229:2-237:1 -/
 @[rust_loop]
 def mutate_model.mismatch_at.skip_spaces_loop
   (output : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
@@ -3486,7 +3486,7 @@ def mutate_model.mismatch_at.skip_spaces_loop
     «at»
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::skip_spaces]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 223:0-233:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 227:0-237:1 -/
 @[reducible]
 def mutate_model.mismatch_at.skip_spaces
   (output : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
@@ -3575,7 +3575,7 @@ def mutate_model.mismatch_at.identifier_end
     else ok start
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::field_at]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 176:0-190:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 180:0-194:1 -/
 def mutate_model.mismatch_at.field_at
   (output : Slice Std.U8) (line : Std.Usize) :
   Result (Option mutate_model.span.Span)
@@ -3609,7 +3609,7 @@ def mutate_model.mismatch_at.field_at
             else ok (some { start, «end» })
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::first_field]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 162:2-172:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 166:2-176:1 -/
 @[rust_loop_body]
 def mutate_model.mismatch_at.first_field_loop.body
   (output : Slice Std.U8) (line : Std.Usize) :
@@ -3629,7 +3629,7 @@ def mutate_model.mismatch_at.first_field_loop.body
   else ok (done none)
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::first_field]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 162:2-172:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 166:2-176:1 -/
 @[rust_loop]
 def mutate_model.mismatch_at.first_field_loop
   (output : Slice Std.U8) (line : Std.Usize) :
@@ -3640,7 +3640,7 @@ def mutate_model.mismatch_at.first_field_loop
     line
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::first_field]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 160:0-172:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 164:0-176:1 -/
 @[reducible]
 def mutate_model.mismatch_at.first_field
   (output : Slice Std.U8) («from» : Std.Usize) :
@@ -3753,7 +3753,7 @@ def mutate_model.mismatch_at.last_action_loop
     (found, last_start, last_end, «from»)
 
 /-- [fraktory_tool_decision::mutate_model::mismatch_at::last_action]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 136:0-156:1 -/
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 136:0-160:1 -/
 def mutate_model.mismatch_at.last_action
   (output : Slice Std.U8) («end» : Std.Usize) :
   Result (Option mutate_model.span.Span)
