@@ -129,10 +129,12 @@ TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits
 
 `merge-pr.sh` の使い方は `scripts/takt/merge-pr.sh [--dry-run] [<PR 番号>]` である。`fraktory-merge` の `merge` 工程は引数なしで呼ぶ。手でマージするときは PR 番号を渡す。
 
+`main` ブランチは GitHub のルールセット（ID `28901583`、定義は [main-ruleset.json](../github/main-ruleset.json)）とマージキュー（squash）で保護されており、リポジトリの `allow_auto_merge` も有効にしている。ルールセットは `Fraktory CI Gate`、`Check unresolved comments`、および未解決のレビュースレッドの解消を必須としている。`Main PR CI` はボットによる本文編集で必須チェックが上書きされる問題（`ideo-plus/fraktor-rs` #694・#785）を防ぐため `pull_request` の `edited` を購読していない。base を `main` に付け替えた PR で `Fraktory CI Gate` がまだ無いときは、新しく push するか PR を閉じて開き直すと起動する。
+
 `merge-pr.sh` は xtask の `merge-pr` を動かすだけの入口である。判断は `crates/fraktory-tool-decision` の `merge_pr::decide` が行い、xtask は判断が求めるものを GitHub と git から読んで渡し、マージを動かす。判断の性質は Lean で証明している。組み方は [tooling.md](../tooling.md) にある。判断は次の順に進む。
 
 1. PR を読み、OPEN であることを確かめる。PR 番号を渡さなければ、今のブランチの PR を探し、PR の HEAD が手元の HEAD と一致することも確かめる。PR 番号を渡せば、ブランチ名や手元の HEAD は見ず、読んだ PR の HEAD を 5 と 6 の `--match-head-commit` に使う。PR を読めなければ FAIL。
-2. 必須のチェック `Fraktory CI Gate` と `Check unresolved comments` を、この順に確かめる。終わっていないか、まだ無ければ RETRY（`wait_ci` へ戻る）、通っていなければ FAIL。ほかのチェック（取り消された古い実行など）では止めない。`Check unresolved comments` は `review-thread-resolution.yml` が載せる commit status で、未返信のレビューコメントがあると failure になる。この workflow は PR を開いたとき、push したとき、再び開いたとき、base を main に付け替えたときにも走るので、新しい HEAD にも status が付く。トップレベルのコメントでは走らないので、「対応済み：」の返信は `gh pr review <番号> --comment --body '対応済み：<返すコメントの URL（#issuecomment-…）> <直したこと>'` のようにレビューで書く。どのコメントへの返信かを、URL か、そのコメントの本文だけにある 20 文字以上の引用で示さないと、確認済みと数えない。確認済みと数えるのは PR の作者の返信だけである。インラインの指摘は、トップレベルの返信とは別にスレッドを解決する（未解決のスレッドは返信の有無に関係なく failure にする）。この手順は 4 の再評価の前に止まる。status が無ければ RETRY を返し続け、failure なら FAIL を返す。スレッドの解決では workflow が走らない。そのため、スレッドを解決したとき、トップレベルのコメントで返したとき、実行が取り消されるなどして status が付かないままのときは、`gh workflow run review-thread-resolution.yml --ref main -f pr_number=<番号>` で status を付け直してから流し直す。手で付け直さなければ、毎日 18:17 UTC の schedule で付け直る。fork の PR と Dependabot が作った PR には、共有の workflow が status を書かないので、この手では付かない（fraktory では Dependabot も Renovate も動かしていない）。fraktory（Free の非公開）にはブランチ保護が無いので、マージの前に止めるのはこのスクリプトだけである。
+2. 必須のチェック `Fraktory CI Gate` と `Check unresolved comments` を、この順に確かめる。終わっていないか、まだ無ければ RETRY（`wait_ci` へ戻る）、通っていなければ FAIL。ほかのチェック（取り消された古い実行など）では止めない。`Check unresolved comments` は `review-thread-resolution.yml` が載せる commit status で、未返信のレビューコメントがあると failure になる。この workflow は PR を開いたとき、push したとき、再び開いたとき、base を main に付け替えたときにも走るので、新しい HEAD にも status が付く。マージキューに入ったとき（`merge_group`）にも走り、キューのコミット（`merge_group.head_sha`）へ `Check unresolved comments` の status を付ける。トップレベルのコメントでは走らないので、「対応済み：」の返信は `gh pr review <番号> --comment --body '対応済み：<返すコメントの URL（#issuecomment-…）> <直したこと>'` のようにレビューで書く。どのコメントへの返信かを、URL か、そのコメントの本文だけにある 20 文字以上の引用で示さないと、確認済みと数えない。確認済みと数えるのは PR の作者の返信だけである。インラインの指摘は、トップレベルの返信とは別にスレッドを解決する（未解決のスレッドは返信の有無に関係なく failure にする）。この手順は 4 の再評価の前に止まる。status が無ければ RETRY を返し続け、failure なら FAIL を返す。スレッドの解決では workflow が走らない。そのため、スレッドを解決したとき、トップレベルのコメントで返したとき、実行が取り消されるなどして status が付かないままのときは、`gh workflow run review-thread-resolution.yml --ref main -f pr_number=<番号>` で status を付け直してから流し直す。手で付け直さなければ、毎日 18:17 UTC の schedule で付け直る。fork の PR と Dependabot が作った PR には、共有の workflow が status を書かないので、この手では付かない（fraktory では Dependabot も Renovate も動かしていない）。
 3. 未解決のレビュースレッドが1件でもあれば FAIL。
 4. マージの直前に再評価する。status は次に workflow が走るまで前の結果のまま残り、success の後に付いたコメントを見ていないことがあるためである。`gh workflow run review-thread-resolution.yml --ref main -f pr_number=<番号> -f wait_for_other_checks=false` で実行を起こし、終わるまで待つ（既定で 240 秒まで）。
    - 起こせない、または実行を特定できなければ FAIL。期限までに終わらないか、取り消されたら RETRY。
@@ -140,7 +142,7 @@ TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits
    - success でも、その実行が作られた時刻より後に付いた（または編集された）トップレベルのコメント、レビューコメント、レビューがあれば RETRY。次の回は新しい実行を起こし、その作成時刻はそのコメントより後になるので、workflow を起こさないコメント（`GITHUB_TOKEN` で投稿したものなど）があっても RETRY は終わる。
    - dispatch には、`gh` の認証に actions の書き込み権限が要る。
 5. `gh pr merge --auto --squash --match-head-commit <HEAD>` を試す。マージされたら SUCCESS、自動マージが設定されたかマージキューに入ったら PARTIAL_SUCCESS を返す。PARTIAL_SUCCESS のときは、マージがまだ終わっていないことを `merge_pending` 工程が PR にコメントする。
-6. `--auto` が拒否されたら（今の fraktory は Free の非公開で拒否される）、`gh pr merge --squash --match-head-commit <HEAD>` で通常のマージに落とし、MERGED になったことを確かめる。
+6. `--auto` が拒否されたら、`gh pr merge --squash --match-head-commit <HEAD>` に落とし、MERGED になったことを確かめる（マージキュー有効かつ PR が CLEAN のときに `--auto` が拒否され、キューへ入ったにもかかわらず FAIL になる既知の課題は #65 で追跡している）。
 
 `--dry-run` を付けると、4 の再評価までを行い、5 の前で止まって確認の結果だけを返す。引数の誤りは Outcome を書かずに終了コード 2 で止まる。
 

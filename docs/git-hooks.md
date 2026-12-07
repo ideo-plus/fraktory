@@ -1,6 +1,8 @@
 # main への直接 push を止める pre-push フック
 
-fraktory は非公開リポジトリで、ideo-plus は GitHub の Free プランのため、`main` を GitHub 側で保護できません。`main` への変更は PR を通す運用で守り、手元からの誤った直接 push を pre-push フックで止めます。PR のマージは `gh pr merge` などで GitHub の API を通すので、このフックの影響を受けません。
+fraktory の `main` ブランチは、GitHub のルールセット（ID `28901583`、定義は [docs/github/main-ruleset.json](github/main-ruleset.json)）で保護しています。ルールセットは `main` への直接 push、force push、ブランチ削除を禁止し、すべての変更を PR とマージキュー（squash）経由に制限します。
+
+GitHub 側で直接 push を止められるようになったあとも、`.githooks/pre-push` は残しています。手元でネットワークへ出る前に誤った push を即座に止められること、`--dry-run` や `git push --all`、ルールセットを持たないフォーク先リモートへの誤った push も防げること、維持のコストが小さいことが理由です。PR のマージは `gh pr merge` やマージキュー経由で GitHub の API を通すため、このフックの影響を受けません。
 
 ## 止めるものと通すもの
 
@@ -32,7 +34,7 @@ mise run install-hooks
 FRAKTORY_ALLOW_PUSH_TO_MAIN=1 git push origin main
 ```
 
-`git push --no-verify` でも pre-push フックを飛ばせます。
+`git push --no-verify` でも pre-push フックを飛ばせます。ただし `origin`（`ideo-plus/fraktory`）の `main` はルールセットで直接 push が禁止されており、バイパス権限も設定していないため、フックを飛ばしても GitHub 側で拒否されます。これらの指定が効くのは、ルールセットを持たないフォークや一時リモートに対して push するときだけです。
 
 ## フックを確かめる
 
