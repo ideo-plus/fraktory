@@ -24,6 +24,9 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `gate::TargetRule::any`、`gate::TranslateDir::readable`（差分から対象を決める処理と、`verify-lean.sh` の translate の行の読み方）
 - `gate::StderrPlan::new` と `written`（標準エラーに出す量）
 - `gate::failure_points_at_change`、`gate::BaseChoice::of`（red の失敗の場所の読み方と、base の候補の選び方）
+- `mutate_model::judge`、`mutate_model::Verdict::rejected`、`mutate_model::Expectation::other_item`（変異の拒否の判定と自己検査の対照）
+- `mutate_model::Occurrence::of`、`mutate_model::MismatchAt::read`（置き換え元の出現回数と、cargo test 出力からの最初の食い違いの読み取り）
+- `mutate_model::changes::decide`、`mutate_model::changes::Reason::runs`、`mutate_model::changes::any_relevant`（CI で変異検査を走らせるかの判定）
 
 `crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
@@ -35,7 +38,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
-- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に置きます。`Gate.lean` の定理は `models/tooling/gate.qnt` の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。
+- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に置きます。`Gate.lean` と `MutateModel.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。
 - `verification/lean/FraktoryVerification/Quint/` は、Quint のモデルから生成した命題と、その証明です。Aeneas の生成物とは別の仕組みで、生成物は `Quint/Generated/` に置きます。翻訳の表と検査は [quint-lean.md](quint-lean.md) にあります。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
@@ -110,6 +113,10 @@ mise run verify-lean
 | `gate::decide` | 求めるのは、まだ観測していないものだけ（`cargo xtask gate` のループが止まる） | `Gate.lean` の `decide_observe_spec` |
 | `gate::StderrPlan::new` と `written` | どの理由の行の長さとログでも panic せず（`StderrPlan` と `LineSpan` のフィールドは crate の外から書けないので、`written` に渡る計画は必ず `new` が作ったもの）、書く量は 21,840 バイト以下で、その3倍に標準出力の語を足しても 65,536 バイトを超えない（Quint の `stderrWithinLimit`） | `Gate.lean` の `stderrWithinLimit`（補題 `new_spec`、`written_spec`、`tail_start_spec`、`line_end_spec`） |
 | `gate::TargetRule::any`、`gate::TranslateDir::find` と `readable`、`gate::failure_points_at_change`、`gate::BaseChoice::of`、`gate::GateKind::target_rule` | どの入力（変更したファイルの一覧、`verify-lean.sh`、ログ、ref の候補の数）でも panic しない | `Gate.lean` の `any_no_panic`、`find_spec`、`readable_no_panic`、`failure_points_no_panic`、`base_choice_no_panic`、`target_rule_spec` |
+| `mutate_model::judge`、`mutate_model::Verdict::rejected` | どの入力でも panic せず、違反した不変条件の集合が宣言と一致し、かつ MBT が宣言した action と項目で最初に食い違ったときだけ拒否できたと数える（Quint の `rejectedNeedsSameInvariants`、`rejectedNeedsMbtMismatch`、`matchingMutantIsRejected`） | `MutateModel.lean` の `judge_no_panic`、`rejectedNeedsSameInvariants`、`rejectedNeedsMbtMismatch`、`matchingMutantIsRejected`（補題 `same_counts_spec`、`mbt_verdict_spec`、`judge_spec`、`rejected_spec`、`rejectedBy_spec`） |
+| `mutate_model::Expectation::other_item` と自己検査の対照 | どの入力でも panic せず、拒否できた変異の観測で宣言の項目を替える対照1や不変条件を1つ抜く対照2は拒否と判定されない。一方「落ちれば拒否」に退化した判定（`anyFailureRejects`）は対照1でも拒否と数えて自己検査で捕まる（Quint の `controlsAreNotRejected`） | `MutateModel.lean` の `other_item_spec`、`controlsAreNotRejected`、`selfCheckCatchesAnyFailureJudge` |
+| `mutate_model::Occurrence::of`、`mutate_model::MismatchAt::read` | どのバイト列でも panic しない | `MutateModel.lean` の `of_no_panic`、`read_no_panic` |
+| `mutate_model::changes::decide`、`Reason::runs`、`any_relevant` | どの入力でも panic せず、まだ観測していない項目だけを求め、飛ばす（`runs = false`）のは base がコミットかつ関係するファイルが未変更と観測したときだけ（Quint の `noBaseRuns`、`skipNeedsNoRelevantChange`） | `MutateModel.lean` の `decide_observe_spec`、`skipNeedsComparableBaseAndNoRelevantChange`、`any_relevant_no_panic` |
 
 単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。
 
