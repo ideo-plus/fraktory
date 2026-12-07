@@ -4,7 +4,10 @@ use std::{
   fs,
   path::PathBuf,
   process::{Command, Output},
+  sync::atomic::{AtomicUsize, Ordering},
 };
+
+static NEXT_TREE_ID: AtomicUsize = AtomicUsize::new(0);
 
 const REQUIREMENTS: &str = "\
 # 要求
@@ -43,7 +46,8 @@ struct Tree {
 
 impl Tree {
   fn new(name: &str, files: &[(&str, &str)]) -> Self {
-    let root = std::env::temp_dir().join(format!("req-trace-{}-{name}", std::process::id()));
+    let id = NEXT_TREE_ID.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("req-trace-{}-{id}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     for (path, text) in files {
       let path = root.join(path);

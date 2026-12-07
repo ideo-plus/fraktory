@@ -321,6 +321,7 @@ CI は失敗した最初の段で止まるので、#88 の CI では `Review Thr
 最初は、ゲートの崩しを proptest も MBT も捕まえませんでした。5つの結果を独立に選んでいたので、「lean だけが success でない」組がほとんど選ばれなかったためです。proptest は各結果を半分の確率で `success` にし、`workflow.qnt` の `decideGate` は「全部が success」「1つだけが success でない」「自由な組」を同じくらい選ぶように直し、崩した版で両方が落ちることを確かめました。
 
 同じように、`outcomes_follow_the_subscription_and_the_entries` は、空の文字列を真にする崩しで落ちませんでした。節の並びを子の添字が自由な形で作っていたので、並びとして正しいものがほとんど作られず、演算子の性質を確かめる部分が動いていなかったためです。子を10回に9回は前の節に向けるように直し、崩した版で落ちることを確かめました。
+<<<<<<< HEAD
 
 ## 移行の記録（security と週1回の検証）
 
@@ -409,3 +410,30 @@ Veil の要約は、到達状態数 `3360`、終了コード `0`、文の形が�
 | 2. `weekly::decide` で、前回の run が無い（空の）ときも Unchanged にする | `only_a_scheduled_run_reads_the_previous_run`、`the_changes_decision_matches_the_reference` | `security_weekly_matches_model`（`QUINT_SEED=42`） | `the_changes_decision_matches_the_former_script` | `SecurityWeekly.lean` の `changesSameHeadSkips`、`changesSkipNeedsSameHead` |
 | 3. `weekly::last_number` で、最後ではなく最初の一致を読む | `the_veil_log_gives_the_last_numbers`、`the_numbers_of_the_log_are_the_last_matches` | `security_weekly_matches_model`（`QUINT_SEED=42`） | `the_veil_summary_matches_the_former_script` | 証明の性質としては捕まえない。Lean は読んだ範囲が数字の並びであることまでを示し、最後の一致であることは示さない。`last_number_loop_spec` の証明の手順は、ループの形が変わったので通らなくなった |
 
+## Spark での PR 前の Rust 検査（heavy-queue-remote-check）
+
+手元の Mac の `heavy-queue` の待ちを減らすため、PR 前の Rust の検査を `heavy-queue-remote-check` で DGX Spark の使い捨てコンテナに流せます。3つの層に従い、入口は `mise.toml` の `check` タスク（`run = "cargo xtask check"`）、実行は `xtask/src/check.rs`、Spark 側の設定は `.heavy-queue/remote-check.toml`（`command = "cargo xtask check"`、`image = "fraktor-rs"`）に置きます。
+
+### 流し方と動き
+
+```sh
+mise run check
+# または
+cargo xtask check [--priority <kind>:#<issue>]
+```
+
+- 手元の Mac に `heavy-queue-remote-check` があり、`HQRC_LOCAL=1` も `CI` も付いていないときは、`cargo xtask check` が `heavy-queue-remote-check` を呼びます。外側から Mac の `heavy-queue run` で包む必要はありません（Spark 専用の別の列で待ち、Mac の列の枠を取りません）。
+- Spark のコンテナの中（および Spark が使えず Mac に戻ったとき）は、`heavy-queue-remote-check` が `HQRC_LOCAL=1` を付けて `cargo xtask check` を呼びます。`heavy-queue-remote-check` が無い Mac や、手で `HQRC_LOCAL=1` を付けて `heavy-queue` の枠の外から呼んだときは、`cargo xtask check` 自身が `heavy-queue run --` を通して Mac の通常の札を取ります（すでに `HEAVY_QUEUE_HELD` で親の枠にいるとき・`CI`・`heavy-queue` の無い Spark コンテナの中はそのまま流します）。`--priority <kind>:#<issue>` は Spark へ送るときも Mac の `heavy-queue` に並ぶときも同じように受け取り、それ以外の引数は終了コード 2 で断ります。
+- Spark のコンテナには `HQRC_JOBS`（既定 4）が渡ります。`CARGO_BUILD_JOBS` が未設定なら、`cargo xtask check` は各 `cargo` の実行に `CARGO_BUILD_JOBS=$HQRC_JOBS` を渡して並列数を揃えます。
+- `heavy-queue-remote-check` はコミット済みの `HEAD` だけを送ります。`heavy-queue-remote-check`（`c3c74e92` 以降）は、`ssh://git@j5ik2o.github.com/...` のような SSH の Host 別名の `origin` でも、`ssh -G` で接続先が `github.com` と分かれば Spark で流します。作業ツリーに未コミットか未追跡のファイルがあるとき、Spark の台が使えないとき、または GitHub でない `origin` や `ssh -G` が接続先を返さないときは、`~/.local/state/heavy-queue-remote-check/events.log` に理由を残して Mac の `heavy-queue` へ自動で戻ります。
+
+### Spark で流す検査と Mac で流す検査
+
+`fraktor-rs` イメージに入っている道具（Rust 1.100.1、`clippy`、`rustfmt`、Node.js 22、`uv`、`python3`、`git`、`jq`）で動く検査を Spark に載せ、イメージに無い道具が要る検査は Mac の `heavy-queue` に残しています。
+
+| 場所 | 入口 | 検査の中身 |
+| --- | --- | --- |
+| Spark（`fraktor-rs` イメージ） | `mise run check`（`cargo xtask check`） | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、Quint を使わないワークスペースのテスト（`cargo test --workspace --locked -- --skip _match_model --skip _matches_model`）、要求の追跡と負の対照（`scripts/trace-requirements.sh`・`scripts/test-trace-requirements.sh`）、Attractor 仕様の節の照合（`scripts/attractor-spec-sections.sh`）、pre-push フック（`scripts/test-pre-push.sh`）、TAKT 生成物（`node scripts/takt-generate.mjs --check`）、`scripts/takt/test-merge-pr.sh`、`scripts/test-mutate-model-changes.sh`、`cargo xtask workflow-triggers` |
+| Mac（`heavy-queue run --`） | `mise run syn-check`・`test-syn-check`、`mise run test-model`、`mise run test-takt-gate-base`、`npm run check:aislop` | `syn-check`（イメージに未収録）、Quint を使う MBT テスト（イメージに `quint` が無い）、`mise` を呼ぶ `test-gate-base`、Aislop（Node 24 と `npm ci` が要る） |
+| Mac（`heavy-queue run --kind apalache --`） | `mise run verify-model`、`mise run mutate-model` | Apalache を使うモデル検査と変異検査 |
+| Mac（`heavy-queue run --kind lean --`） | `mise run verify-lean`、`mise run lean-build`、`mise run quint-lean` | Charon・Aeneas・Lean の変換と証明検査 |
