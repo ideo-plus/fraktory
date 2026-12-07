@@ -535,11 +535,13 @@ impl Merge {
     if output.success && self.after_merge.is_empty() {
       return Err(format!("PR #{} のマージの後の状態を読めない", self.number));
     }
-    Ok(match (merged, in_queue, output.success) {
-      | (true, _, _) => PlainMerge::Merged,
-      | (false, true, _) => PlainMerge::Queued,
-      | (false, false, false) => PlainMerge::Rejected,
-      | (false, false, true) => PlainMerge::Unconfirmed,
+    // MERGED は、HEAD に固定したマージの呼び出しが通ったときだけ数える。呼び出しが拒まれた後の MERGED は、別の誰かが
+    // 別の版をマージしたものかもしれない。
+    Ok(match (output.success, merged, in_queue) {
+      | (true, true, _) => PlainMerge::Merged,
+      | (_, false, true) => PlainMerge::Queued,
+      | (false, _, _) => PlainMerge::Rejected,
+      | (true, false, false) => PlainMerge::Unconfirmed,
     })
   }
 

@@ -146,12 +146,12 @@ TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits
 3. 未解決のレビュースレッドが1件でもあれば FAIL。
 4. マージの直前に再評価する。status は次に workflow が走るまで前の結果のまま残り、success の後に付いたコメントを見ていないことがあるためである。`gh workflow run review-thread-resolution.yml --ref main -f pr_number=<番号> -f wait_for_other_checks=false` で実行を起こし、終わるまで待つ（既定で 240 秒まで）。
    - 起こせない、または実行を特定できなければ FAIL。期限までに終わらないか、取り消されたら RETRY。
-   - 起こした直後は、GitHub がまだ実行を返さず `gh run view` が 404 になることがある（#61）。読めなければ、同じ期限の中で読み直す。期限は dispatch の前から測る1つの期限で、404 の読み直しも終わるのを待つ間もこれで数え、読み直す前に待つのは期限までの残りまでにする。最後の `gh run view` にかかる時間だけは、期限の外にはみ出しうる。期限まで一度も読めなければ FAIL。
+   - 起こした直後は、GitHub がまだ実行を返さず `gh run view` が 404 になることがある（#61）。読めなければ、同じ期限の中で読み直す。期限は dispatch の前から測る1つの期限で、404 の読み直しも終わるのを待つ間もこれで数え、読み直す前に待つのは期限までの残りまでにする。最後の `gh run view` にかかる時間だけは、期限の外にはみ出しうる。期限より前に完了を読めば、その結論で決める。期限の時点の読み取りで読めなければ FAIL、読めて終わっていなければ RETRY。
    - 実行が failure（未返信のコメントがある）なら FAIL。
    - success でも、その実行が作られた時刻より後に付いた（または編集された）トップレベルのコメント、レビューコメント、レビューがあれば RETRY。次の回は新しい実行を起こし、その作成時刻はそのコメントより後になるので、workflow を起こさないコメント（`GITHUB_TOKEN` で投稿したものなど）があっても RETRY は終わる。
    - dispatch には、`gh` の認証に actions の書き込み権限が要る。
 5. base にマージキューがあるか（GraphQL の `isMergeQueueEnabled`）と、PR がすでにキューにあるか（`isInMergeQueue`）を読む。読めなければ FAIL、すでにキューにあれば PARTIAL_SUCCESS。キューがあれば、GraphQL の `enqueuePullRequest` で、読んだ HEAD に固定して（`expectedHeadOid`）キューに入れる。応答のキューの項目か、その後の PR の状態（キューにあり、HEAD が読んだものと同じ）でキューに入ったことを確かめたら PARTIAL_SUCCESS、GitHub が拒めば、その理由を書いて FAIL を返す。キューのある base では `gh pr merge` を使わない（#65）。
-6. キューが無ければ、`gh pr merge --auto --squash --match-head-commit <HEAD>` を試す。マージされたら SUCCESS、自動マージが設定されたかマージキューに入ったら PARTIAL_SUCCESS を返す。`--auto` が拒否されたら、`gh pr merge --squash --match-head-commit <HEAD>` に落とす。その後の PR の状態が MERGED なら SUCCESS、キューにあれば PARTIAL_SUCCESS、どちらでもなければ FAIL。
+6. キューが無ければ、`gh pr merge --auto --squash --match-head-commit <HEAD>` を試す。マージされたら SUCCESS、自動マージが設定されたかマージキューに入ったら PARTIAL_SUCCESS を返す。`--auto` が拒否されたら、`gh pr merge --squash --match-head-commit <HEAD>` に落とす。呼び出しが通り、その後の PR の状態が MERGED なら SUCCESS、キューにあれば PARTIAL_SUCCESS、どちらでもなければ FAIL。呼び出しが拒まれた後に MERGED と読めても、別の版をマージしたものかもしれないので SUCCESS にはしない。
 
 PARTIAL_SUCCESS のときは、マージがまだ終わっていないことを `merge_pending` 工程が PR にコメントする。
 
