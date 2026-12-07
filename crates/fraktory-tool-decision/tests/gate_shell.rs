@@ -160,12 +160,28 @@ proptest! {
     let log = lines.join(&b'\n');
     let changed: Vec<String> = changed.into_iter().map(str::to_owned).collect();
     let changed = joined(&changed);
-    let dir = std::env::temp_dir().join(format!("fraktory-gate-shell-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let log_path = dir.join("log");
+    let dir = ScratchDir::new();
+    let log_path = dir.0.join("log");
     std::fs::write(&log_path, &log).unwrap();
     let (_, points) = shell(OLD_FAILURE_POINTS, &[log_path.to_str().unwrap()], &changed);
     prop_assert_eq!(failure_points_at_change(&log, &changed), points);
+  }
+}
+
+/// A scratch directory, removed when dropped (also when a property fails and returns early).
+struct ScratchDir(std::path::PathBuf);
+
+impl ScratchDir {
+  fn new() -> Self {
+    let dir = std::env::temp_dir().join(format!("fraktory-gate-shell-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    Self(dir)
+  }
+}
+
+impl Drop for ScratchDir {
+  fn drop(&mut self) {
+    let _ = std::fs::remove_dir_all(&self.0);
   }
 }
 

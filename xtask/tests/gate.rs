@@ -47,8 +47,15 @@ exit 0
 
 /// A git repository to run the gate in, and the directory of the stubs.
 struct Repo {
+  base: PathBuf,
   dir: PathBuf,
   stubs: PathBuf,
+}
+
+impl Drop for Repo {
+  fn drop(&mut self) {
+    let _ = fs::remove_dir_all(&self.base);
+  }
 }
 
 impl Repo {
@@ -64,7 +71,7 @@ impl Repo {
       fs::write(&path, body).unwrap();
       fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let repo = Self { dir, stubs };
+    let repo = Self { base, dir, stubs };
     repo.git(&["-c", "init.defaultBranch=main", "init", "-q"]);
     repo.write(".gitignore", ".takt/\n");
     repo.write("mise.toml", "");
