@@ -29,7 +29,8 @@ use fraktory_tool_decision::workflow::{
 use crate::command;
 
 const CHECKOUT_USAGE: &str = "使い方: cargo xtask ci-checkout <pull-request|merge-group> <base> <head>";
-const LEAN_USAGE: &str = "使い方: cargo xtask lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット>";
+const LEAN_USAGE: &str =
+  "使い方: cargo xtask lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット>";
 const GATE_USAGE: &str = "使い方: cargo xtask ci-gate <workflow> <tests> <aislop> <lean> <qnt-mutants>";
 const QUEUE_USAGE: &str = "使い方: cargo xtask merge-group-pr <head ref>";
 const STATUS_USAGE: &str = "使い方: cargo xtask merge-group-status <再評価の結果> <PR 番号> <head の SHA> <run の URL>";
@@ -94,10 +95,7 @@ fn checkout(pull_request: bool, base: &str, head: &str) -> Result<bool, String> 
   }
   // The commit header still contains both parent IDs in a shallow checkout.
   let parents = parents(&header.text);
-  println!(
-    "Checkout SHA: {}\nCheckout parents:\n{parents}\nEvent base SHA: {base}\nEvent head SHA: {head}",
-    sha.text
-  );
+  println!("Checkout SHA: {}\nCheckout parents:\n{parents}\nEvent base SHA: {base}\nEvent head SHA: {head}", sha.text);
   if pull_request {
     if test_merge(header.text.as_bytes(), base.as_bytes(), head.as_bytes()) {
       return Ok(true);

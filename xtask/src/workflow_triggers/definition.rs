@@ -64,7 +64,8 @@ fn flow_list(block: &[&str], key: &str) -> Option<Vec<String>> {
 fn read_job_if(block: &[&str]) -> String {
   for (index, line) in block.iter().enumerate() {
     if *line == "    if: >-" {
-      let folded: Vec<&str> = block[index + 1..].iter().take_while(|line| spaces_then(line, 6).is_some()).copied().collect();
+      let folded: Vec<&str> =
+        block[index + 1..].iter().take_while(|line| spaces_then(line, 6).is_some()).copied().collect();
       if !folded.is_empty() {
         return folded.iter().map(|line| line.trim()).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ");
       }
@@ -89,8 +90,10 @@ pub(crate) fn read(text: &str) -> Result<Definition, String> {
   for (index, line) in on_block.iter().enumerate() {
     if let Some(name) = heading(line, 2, |c| c.is_ascii_lowercase() || c == '_') {
       let settings = block(&on_block, index, 4, false);
-      triggers
-        .insert(name.to_owned(), Filter { types: flow_list(&settings, "types"), branches: flow_list(&settings, "branches") });
+      triggers.insert(
+        name.to_owned(),
+        Filter { types: flow_list(&settings, "types"), branches: flow_list(&settings, "branches") },
+      );
     }
   }
   let jobs = lines.iter().position(|line| *line == "jobs:").ok_or("jobs: が無い")?;

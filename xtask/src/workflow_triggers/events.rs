@@ -149,7 +149,10 @@ fn changed(key: &str, from: &str) -> Option<Js> {
 pub(crate) fn table() -> Vec<(&'static str, Event, &'static str)> {
   let base_changes = Some(Js::object(&[(
     "base",
-    Js::object(&[("ref", Js::object(&[("from", Js::text("feature"))])), ("sha", Js::object(&[("from", Js::text("abc"))]))]),
+    Js::object(&[
+      ("ref", Js::object(&[("from", Js::text("feature"))])),
+      ("sha", Js::object(&[("from", Js::text("abc"))])),
+    ]),
   )]));
   vec![
     ("人の push", pr_event("synchronize", "j5ik2o", "main", None), EVALUATED),
@@ -161,7 +164,11 @@ pub(crate) fn table() -> Vec<(&'static str, Event, &'static str)> {
     ("PR のタイトルの編集", pr_event("edited", "j5ik2o", "main", changed("title", "前のタイトル")), SKIPPED),
     ("base を main に付け替える", pr_event("edited", "j5ik2o", "main", base_changes), EVALUATED),
     ("main 以外へ向けた PR への push", pr_event("synchronize", "j5ik2o", "feature", None), NO_RUN),
-    ("ボットの本文のあるレビュー", review("submitted", "coderabbitai[bot]", Some("Actionable comments posted: 2")), EVALUATED),
+    (
+      "ボットの本文のあるレビュー",
+      review("submitted", "coderabbitai[bot]", Some("Actionable comments posted: 2")),
+      EVALUATED,
+    ),
     ("ボットのスレッドへの返信", review("submitted", "coderabbitai[bot]", None), EVALUATED),
     ("ボットの本文を省いた新しい指摘のレビュー", review("submitted", "coderabbitai[bot]", None), EVALUATED),
     ("ボットの本文が空のレビュー", review("submitted", "coderabbitai[bot]", Some("")), EVALUATED),

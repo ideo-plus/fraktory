@@ -49,10 +49,12 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
       }
       Ok(true)
     },
-    | [flag, path] if flag == "--read" => fs::read_to_string(path).map_err(|error| format!("{path}: {error}")).map(|text| {
-      print_definition(&text);
-      true
-    }),
+    | [flag, path] if flag == "--read" => {
+      fs::read_to_string(path).map_err(|error| format!("{path}: {error}")).map(|text| {
+        print_definition(&text);
+        true
+      })
+    },
     | _ => {
       eprintln!("{USAGE}");
       return ExitCode::from(2);
@@ -156,7 +158,11 @@ fn definitions(text: &str) -> Result<Vec<(&'static str, Definition)>, String> {
   let current = definition::read(text)?;
   let with_skip = Definition {
     triggers: current.triggers.clone(),
-    entry_job_ifs: current.entry_job_ifs.iter().map(|job_if| format!("({}) && {SKIP_BOT_NO_BODY}", unwrap(job_if))).collect(),
+    entry_job_ifs: current
+      .entry_job_ifs
+      .iter()
+      .map(|job_if| format!("({}) && {SKIP_BOT_NO_BODY}", unwrap(job_if)))
+      .collect(),
   };
   Ok(vec![
     ("current", current),
@@ -229,7 +235,8 @@ fn checks() -> Result<bool, String> {
     failed += usize::from(!report(title, &got, want));
   }
   let rules = rule_violations(&named[0].1)?;
-  failed += usize::from(!report("models/tooling/workflow.qnt の購読の決まりが、イベントのすべての組で成り立つ", &rules, &[]));
+  failed +=
+    usize::from(!report("models/tooling/workflow.qnt の購読の決まりが、イベントのすべての組で成り立つ", &rules, &[]));
   println!("ℹ tests {}\nℹ pass {}\nℹ fail {failed}", expected.len() + 1, expected.len() + 1 - failed);
   Ok(failed == 0)
 }

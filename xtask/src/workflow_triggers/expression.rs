@@ -71,7 +71,9 @@ fn token_at(text: &[char], at: usize) -> Option<(Kind, usize)> {
   }
   let next = text.get(at + 1).copied();
   match (text[at], next) {
-    | ('&', Some('&')) | ('|', Some('|')) | ('=', Some('=')) | ('!', Some('=')) => return Some((Kind::Operator, at + 2)),
+    | ('&', Some('&')) | ('|', Some('|')) | ('=', Some('=')) | ('!', Some('=')) => {
+      return Some((Kind::Operator, at + 2))
+    },
     | ('!' | '(' | ')' | '.', _) => return Some((Kind::Operator, at + 1)),
     | _ => {},
   }
