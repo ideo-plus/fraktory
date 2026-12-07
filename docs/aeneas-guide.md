@@ -13,7 +13,7 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 
 ## コマンドの流し方
 
-複数の作業を並行して動かす開発環境など `heavy-queue` を入れているマシンでは、`lake build`、Charon、Aeneas、`mise run verify-lean` を実行するときに `heavy-queue run --exclusive -- <コマンド>`（`PATH` にない場合は `~/.local/bin/heavy-queue run --exclusive -- <コマンド>`）で包みます。`heavy-queue` を入れ子にしてはいけません。`heavy-queue` を使わない環境や CI では、そのままコマンドを実行します。
+複数の作業を並行して動かす開発環境など `heavy-queue` を入れているマシンでは、`lake build`、Charon、Aeneas、`mise run verify-lean` を実行するときに `heavy-queue run --kind lean -- <コマンド>`（`PATH` にない場合は `~/.local/bin/heavy-queue run --kind lean -- <コマンド>`）で包みます（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの種類の札や通常の札とは上限まで並んで走ります）。`scripts/verify-lean.sh` は入口で全体1枚の `--kind lean` 札を取ります。通常の枠の中から入れ子にすると終了コード 2 で止まるため、外側から包むときも `--kind lean`（または `--exclusive`）を付けます。`heavy-queue` を使わない環境や CI では、そのままコマンドを実行します。
 
 `heavy-queue` を使う環境でも、ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）は例外として `heavy-queue` の外で実行できます。この例外を使うには、次の5条件をすべて満たす必要があります。
 

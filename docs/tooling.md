@@ -177,15 +177,15 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 
 ### heavy-queue をどこで包むか
 
-前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます（`quint` と `qnt-mutants` は `--kind apalache`、`lean` は今のところ `--exclusive`）。理由は次の3つです。
+前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます（`quint` と `qnt-mutants` は `--kind apalache`、`lean` は `--kind lean`）。理由は次の3つです。
 
 - TAKT の工程の期限は 30〜60 分で、heavy-queue の待ちは1時間を超えることがあります。ゲートの中で包むと、待つだけで期限を超えて ABORT になります。
 - TAKT は固定コマンドに `HEAVY_QUEUE_HELD` を渡しません（渡すのは許可した名前の環境変数だけ）。ゲートの中で包むと、外側で包んでいてもそれを知れずに入れ子になり、止まります。
 - AGENTS.md は cargo、Quint、Lean を包むと定めているので、エージェントは入口ごと包みます。ゲートの中でも包むと入れ子になります。
 
-例外として、`quint verify`（`mise run verify-model` と `mise run mutate-model` が呼ぶ Apalache）は、手元の Mac では `cargo xtask verify-model`・`cargo xtask mutate-model` が実行全体で `--kind apalache` の札を1枚だけ取り、中の各 `quint verify` を `timeout 300 quint verify ...` としてその親の枠（`HEAVY_QUEUE_HELD`）の中で走らせます（#81）。1回ずつ並び直さないため、`mutate-model` のように多数の `quint verify` を続けて呼ぶ場面（TAKT の `qnt-mutants` ゲートを含む）でも待ちが積み重なりません。1回あたりの時間上限 300 秒は `PATH` に `timeout` がある環境で効き、既定の `--max-steps 5` や帰納的不変条件の検査が収まりつつ Apalache が止まったときに札を占有し続けない値として決めています。`QUINT_VERIFY_MAX_STEPS` を上げても自動では変わりません（上限を広げたいときは `QUINT_VERIFY_TIMEOUT_SECS` で秒数を指定します）。時間切れ（終了コード 124）のときは標準エラーに上限と終了コードを出します。CI（`CI` 環境変数があるとき）と `heavy-queue` の無い環境では `quint verify` をそのまま呼びます。`heavy-queue run --kind apalache` は、親の札が `--kind apalache` か `--exclusive` のときはそのまま親の枠で動き、通常の枠や別の種類の枠の中からは終了コード 2 で断ります。そのため、手元で `mise run verify-model`・`mise run mutate-model`・`scripts/takt/gate.sh quint`・`scripts/takt/gate.sh qnt-mutants` を外側から包むときは、`--kind apalache` を付けます。`--kind` と `--priority` は併用できません。Lean の流し方（`--exclusive`）はこの変更では変えていません。
+例外として、`quint verify`（`mise run verify-model` と `mise run mutate-model` が呼ぶ Apalache）は、手元の Mac では `cargo xtask verify-model`・`cargo xtask mutate-model` が実行全体で `--kind apalache` の札を1枚だけ取り、中の各 `quint verify` を `timeout 300 quint verify ...` としてその親の枠（`HEAVY_QUEUE_HELD`）の中で走らせます（#81）。1回ずつ並び直さないため、`mutate-model` のように多数の `quint verify` を続けて呼ぶ場面（TAKT の `qnt-mutants` ゲートを含む）でも待ちが積み重なりません。1回あたりの時間上限 300 秒は `PATH` に `timeout` がある環境で効き、既定の `--max-steps 5` や帰納的不変条件の検査が収まりつつ Apalache が止まったときに札を占有し続けない値として決めています。`QUINT_VERIFY_MAX_STEPS` を上げても自動では変わりません（上限を広げたいときは `QUINT_VERIFY_TIMEOUT_SECS` で秒数を指定します）。時間切れ（終了コード 124）のときは標準エラーに上限と終了コードを出します。同じく Lean（`scripts/verify-lean.sh` が担う `verify-lean`・`lean-build` と、`cargo xtask quint-lean` の `itf`・`controls`・`mutants`）も、手元の Mac では入口で実行全体に対して `--kind lean` の札を1枚だけ取ります（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの種類の札や通常の札とは上限まで並んで走ります）。CI（`CI` 環境変数があるとき）と `heavy-queue` の無い環境では `quint verify` も Lean もそのまま呼びます。`heavy-queue run --kind <種類>` は、親の札が同じ種類か `--exclusive` のときはそのまま親の枠で動き、通常の枠や別の種類の枠の中からは終了コード 2 で断ります。そのため、手元で `mise run verify-model`・`mise run mutate-model`・`scripts/takt/gate.sh quint`・`scripts/takt/gate.sh qnt-mutants` を外側から包むときは `--kind apalache` を、`mise run verify-lean`・`mise run lean-build`・`mise run quint-lean itf`・`scripts/takt/gate.sh lean` を外側から包むときは `--kind lean` を付けます。`--kind` と `--priority` は併用できません。
 
-入口の xtask のビルドも、merge-pr.sh と同じ理由で包みません。TAKT が動かすゲートのうち、cargo と Lean は移行の前と同じく順番待ちの外で走り、`quint` と `qnt-mutants` の Apalache だけは全体1枚の `--kind apalache` 札で直列に走ります。
+入口の xtask のビルドも、merge-pr.sh と同じ理由で包みません。TAKT が動かすゲートのうち、cargo は移行の前と同じく順番待ちの外で走り、`quint`・`qnt-mutants` の Apalache は全体1枚の `--kind apalache` 札で、`lean` の Lean は全体1枚の `--kind lean` 札で直列に走ります。
 
 ### docs/aeneas-guide.md と違う書き方を選んだところ
 
