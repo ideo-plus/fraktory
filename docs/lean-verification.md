@@ -179,6 +179,8 @@ schedule の実行が失敗したときは、issue を立てます。この job 
 - 配列の `==`（`[u8; 20]` の比較）は標準ライブラリの trait の実装を呼ぶので使わず、添字の `while` で1バイトずつ比べます（`CommitId::same`）。固定長の配列の添字は `Array.index_usize` になり、axiom になりません。
 - `if !cond { match … }` の後に続く処理は、Aeneas が `if` の両方の枝に複製します（`decide` の、番号を渡したときと渡さないときの枝）。生成物は長くなりますが、証明は場合分けの数が増えるだけです。
 - `match` の分岐ごとに別の借用（スライスの切れ端）を返して合流させる書き方は、`Could not match the contexts` で変換が止まります。分岐では長さなどの値だけを決め、切り分けは1か所で行います。
+- スライスの定数（`const RS: &[u8] = b".rs";`）を、ループを持つ関数の中で読むと、Aeneas が `Joining region abstractions containing shared loans whose shared value contains borrows is not supported yet` か、`InterpBorrows.ml` の `Unreachable` で止まります（#54）。定数はループを持たない小さな関数の中だけで読み、ループのある関数はその関数を呼びます（`gate::target_rule` の `production_rust`、`gate::translate_dir` の `dir_start`）。
+- 関数の引数の名前が crate の最上位のモジュールの名前と同じ（`gate` モジュールの関数の引数 `gate`）だと、生成物の `match` で `gate.gate_kind.GateKind.Red` が引数のフィールドの参照と解釈され、Lean でビルドできません（#54）。引数の名前を変えます（`decide` の `kind`）。
 - derive した `Ord`（i64 の newtype）の `cmp` は、Aeneas のライブラリの `core.cmp.impls.OrdI64.cmp`（`compare x.val y.val`）を呼ぶ定義になり、そのまま証明できます。`u64::from(u32)` は `FromU64U32.from` になり、値の補題 `from_val_eq` があります。
 
 Aeneas の lakefile は、環境変数 `CI` があると `AeneasMeta` を共有ライブラリにしません。Aeneas のリリースのビルド済みファイルは `CI` なしで作られているため、`CI` があると各モジュールの trace の入力（`import dynlibs`）が食い違い、Lake が Aeneas の Lean ライブラリをソースからビルドし直します（GitHub Actions で約6分）。そのため `scripts/verify-lean.sh` は `CI` を外して Lake を実行します。
