@@ -93,7 +93,7 @@ pub(crate) fn run_verify_model() -> ExitCode {
     .ok()
     .filter(|value| !value.is_empty())
     .unwrap_or_else(|| DEFAULT_MAX_STEPS.to_owned());
-  let checks: [Vec<String>; 6] = [
+  let checks: [Vec<String>; 7] = [
     vec![
       "--max-steps".into(),
       max_steps.clone(),
@@ -124,6 +124,14 @@ pub(crate) fn run_verify_model() -> ExitCode {
       "--invariant".into(),
       "workflowInvariant".into(),
       "models/tooling/workflow.qnt".into(),
+    ],
+    // security_weekly.qnt の手も直前の状態を読まないので、同じく1手で足りる（docs/testing.md）。
+    vec![
+      "--max-steps".into(),
+      "1".into(),
+      "--invariant".into(),
+      "securityWeeklyInvariant".into(),
+      "models/tooling/security_weekly.qnt".into(),
     ],
   ];
   for args in &checks {

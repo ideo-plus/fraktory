@@ -25,7 +25,7 @@ pub const fn queue_pr_number(head_ref: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// The end of the run of ASCII digits that starts at `start`.
-const fn digits_end(head_ref: &[u8], start: usize) -> usize {
+pub(crate) const fn digits_end(head_ref: &[u8], start: usize) -> usize {
   let mut end = start;
   while end < head_ref.len() && digit(head_ref[end]) {
     end += 1;

@@ -5525,4 +5525,442 @@ def workflow.trigger.subscribed.subscribed
     else ok false
   else ok false
 
+/-- [fraktory_tool_decision::workflow::trivy::section::Section]
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/section.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.trivy.section.Section where
+| Vulnerability : workflow.trivy.section.Section
+| Misconfiguration : workflow.trivy.section.Section
+| Secret : workflow.trivy.section.Section
+
+/-- [fraktory_tool_decision::workflow::trivy::finding::Finding]
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/finding.rs', lines 11:0-18:1
+    Visibility: public -/
+structure workflow.trivy.finding.Finding where
+  «section» : workflow.trivy.section.Section
+  status_fail : Bool
+  id : Std.U32
+
+/-- [fraktory_tool_decision::workflow::trivy::finding::{fraktory_tool_decision::workflow::trivy::finding::Finding}::counted]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/finding.rs', lines 30:2-35:3
+    Visibility: public -/
+def workflow.trivy.finding.Finding.counted
+  (self : workflow.trivy.finding.Finding) : Result Bool := do
+  match self.section with
+  | workflow.trivy.section.Section.Vulnerability => ok true
+  | workflow.trivy.section.Section.Misconfiguration => ok self.status_fail
+  | workflow.trivy.section.Section.Secret => ok true
+
+/-- [fraktory_tool_decision::workflow::trivy::decide::any_counted]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/decide.rs', lines 9:2-16:1
+    Visibility: public -/
+@[rust_loop_body]
+def workflow.trivy.decide.any_counted_loop.body
+  (findings : Slice workflow.trivy.finding.Finding) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len findings
+  if index < i
+  then
+    let f ← Slice.index_usize findings index
+    let b ← workflow.trivy.finding.Finding.counted f
+    if b
+    then ok (done true)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::workflow::trivy::decide::any_counted]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/decide.rs', lines 9:2-16:1
+    Visibility: public -/
+@[rust_loop]
+def workflow.trivy.decide.any_counted_loop
+  (findings : Slice workflow.trivy.finding.Finding) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => workflow.trivy.decide.any_counted_loop.body findings index1)
+    index
+
+/-- [fraktory_tool_decision::workflow::trivy::decide::any_counted]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/decide.rs', lines 7:0-16:1
+    Visibility: public -/
+@[reducible]
+def workflow.trivy.decide.any_counted
+  (findings : Slice workflow.trivy.finding.Finding) : Result Bool := do
+  workflow.trivy.decide.any_counted_loop findings 0#usize
+
+/-- [fraktory_tool_decision::workflow::trivy::verdict::Verdict]
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/verdict.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.trivy.verdict.Verdict where
+| MissingReport : workflow.trivy.verdict.Verdict
+| Clean : workflow.trivy.verdict.Verdict
+| Found : workflow.trivy.verdict.Verdict
+
+/-- [fraktory_tool_decision::workflow::trivy::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/decide.rs', lines 21:0-29:1
+    Visibility: public -/
+def workflow.trivy.decide.decide
+  (nonempty : Bool) (findings : Slice workflow.trivy.finding.Finding) :
+  Result workflow.trivy.verdict.Verdict
+  := do
+  if nonempty
+  then
+    let b ← workflow.trivy.decide.any_counted findings
+    if b
+    then ok workflow.trivy.verdict.Verdict.Found
+    else ok workflow.trivy.verdict.Verdict.Clean
+  else ok workflow.trivy.verdict.Verdict.MissingReport
+
+/-- [fraktory_tool_decision::workflow::trivy::finding::FAIL]
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/finding.rs', lines 6:0-6:28 -/
+@[global_simps, irreducible]
+def workflow.trivy.finding.FAIL : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 70#u8, 65#u8, 73#u8, 76#u8 ])
+
+/-- [fraktory_tool_decision::workflow::trivy::finding::{fraktory_tool_decision::workflow::trivy::finding::Finding}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/finding.rs', lines 23:2-25:3
+    Visibility: public -/
+def workflow.trivy.finding.Finding.new
+  («section» : workflow.trivy.section.Section) (status : Slice Std.U8)
+  (id : Std.U32) :
+  Result workflow.trivy.finding.Finding
+  := do
+  let b ← workflow.bytes.equal status workflow.trivy.finding.FAIL
+  ok { «section», status_fail := b, id }
+
+/-- [fraktory_tool_decision::workflow::trivy::occurrences::occurrences]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/occurrences.rs', lines 10:2-16:3
+    Visibility: public -/
+@[rust_loop_body]
+def workflow.trivy.occurrences.occurrences_loop.body
+  (findings : Slice workflow.trivy.finding.Finding) (id : Std.U32)
+  (count : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  let i := Slice.len findings
+  if index < i
+  then
+    let finding ← Slice.index_usize findings index
+    let b ← workflow.trivy.finding.Finding.counted finding
+    let count1 ←
+      if b
+      then if finding.id = id
+           then count + 1#usize
+           else ok count
+      else ok count
+    let index1 ← index + 1#usize
+    ok (cont (count1, index1))
+  else ok (done count)
+
+/-- [fraktory_tool_decision::workflow::trivy::occurrences::occurrences]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/occurrences.rs', lines 10:2-16:3
+    Visibility: public -/
+@[rust_loop]
+def workflow.trivy.occurrences.occurrences_loop
+  (findings : Slice workflow.trivy.finding.Finding) (id : Std.U32)
+  (count : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (count1, index1) => workflow.trivy.occurrences.occurrences_loop.body
+      findings id count1 index1)
+    (count, index)
+
+/-- [fraktory_tool_decision::workflow::trivy::occurrences::occurrences]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/occurrences.rs', lines 7:0-18:1
+    Visibility: public -/
+@[reducible]
+def workflow.trivy.occurrences.occurrences
+  (findings : Slice workflow.trivy.finding.Finding) (id : Std.U32) :
+  Result Std.Usize
+  := do
+  workflow.trivy.occurrences.occurrences_loop findings id 0#usize 0#usize
+
+/-- [fraktory_tool_decision::workflow::trivy::verdict::{fraktory_tool_decision::workflow::trivy::verdict::Verdict}::passes]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trivy/verdict.rs', lines 17:2-19:3
+    Visibility: public -/
+def workflow.trivy.verdict.Verdict.passes
+  (self : workflow.trivy.verdict.Verdict) : Result Bool := do
+  match self with
+  | workflow.trivy.verdict.Verdict.MissingReport => ok false
+  | workflow.trivy.verdict.Verdict.Clean => ok true
+  | workflow.trivy.verdict.Verdict.Found => ok false
+
+/-- [fraktory_tool_decision::workflow::weekly::decide::SCHEDULE]
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/decide.rs', lines 6:0-6:36 -/
+@[global_simps, irreducible]
+def workflow.weekly.decide.SCHEDULE : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 8#usize [
+      115#u8, 99#u8, 104#u8, 101#u8, 100#u8, 117#u8, 108#u8, 101#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::weekly::reason::Reason]
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/reason.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.weekly.reason.Reason where
+| NotScheduled : workflow.weekly.reason.Reason
+| Unchanged : workflow.weekly.reason.Reason
+| Moved : workflow.weekly.reason.Reason
+
+/-- [fraktory_tool_decision::workflow::weekly::step::Step]
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/step.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.weekly.step.Step where
+| Finish : workflow.weekly.reason.Reason → workflow.weekly.step.Step
+| ObservePrevious : workflow.weekly.step.Step
+
+/-- [fraktory_tool_decision::workflow::weekly::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/decide.rs', lines 13:0-27:1
+    Visibility: public -/
+def workflow.weekly.decide.decide
+  (event : Slice Std.U8) (current : Slice Std.U8)
+  (previous : Option (Slice Std.U8)) :
+  Result workflow.weekly.step.Step
+  := do
+  let b ← workflow.bytes.equal event workflow.weekly.decide.SCHEDULE
+  if b
+  then
+    match previous with
+    | none => ok workflow.weekly.step.Step.ObservePrevious
+    | some previous1 =>
+      let b1 ← workflow.bytes.equal previous1 current
+      if b1
+      then
+        ok (workflow.weekly.step.Step.Finish
+          workflow.weekly.reason.Reason.Unchanged)
+      else
+        ok (workflow.weekly.step.Step.Finish
+          workflow.weekly.reason.Reason.Moved)
+  else
+    ok (workflow.weekly.step.Step.Finish
+      workflow.weekly.reason.Reason.NotScheduled)
+
+/-- [fraktory_tool_decision::workflow::weekly::durations::Durations]
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/durations.rs', lines 6:0-13:1
+    Visibility: public -/
+structure workflow.weekly.durations.Durations where
+  total : Option Std.I64
+  build : Option Std.I64
+  check : Option Std.I64
+
+/-- [fraktory_tool_decision::workflow::weekly::durations::{fraktory_tool_decision::workflow::weekly::durations::Durations}::of]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/durations.rs', lines 19:2-27:3
+    Visibility: public -/
+def workflow.weekly.durations.Durations.of
+  (start : Std.I64) (checker_start : Option Std.I64) («end» : Std.I64) :
+  Result workflow.weekly.durations.Durations
+  := do
+  let total ← lift (I64.checked_sub «end» start)
+  match checker_start with
+  | none => ok { total, build := none, check := none }
+  | some checker_start1 =>
+    let o ← lift (I64.checked_sub checker_start1 start)
+    let o1 ← lift (I64.checked_sub «end» checker_start1)
+    ok { total, build := o, check := o1 }
+
+/-- [fraktory_tool_decision::workflow::weekly::failed::FAILURE]
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/failed.rs', lines 5:0-5:34 -/
+@[global_simps, irreducible]
+def workflow.weekly.failed.FAILURE : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      102#u8, 97#u8, 105#u8, 108#u8, 117#u8, 114#u8, 101#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::weekly::failed::CANCELLED]
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/failed.rs', lines 6:0-6:38 -/
+@[global_simps, irreducible]
+def workflow.weekly.failed.CANCELLED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 9#usize [
+      99#u8, 97#u8, 110#u8, 99#u8, 101#u8, 108#u8, 108#u8, 101#u8, 100#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::weekly::failed::failed]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/failed.rs', lines 11:0-13:1
+    Visibility: public -/
+def workflow.weekly.failed.failed (result : Slice Std.U8) : Result Bool := do
+  let b ← workflow.bytes.equal result workflow.weekly.failed.FAILURE
+  if b
+  then ok true
+  else workflow.bytes.equal result workflow.weekly.failed.CANCELLED
+
+/-- [fraktory_tool_decision::workflow::weekly::log::number_at]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 25:0-35:1 -/
+def workflow.weekly.log.number_at
+  (log : Slice Std.U8) («at» : Std.Usize) («prefix» : Slice Std.U8)
+  (suffix : Slice Std.U8) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let b ← gate.bytes.holds_at log «at» «prefix»
+  if b
+  then
+    let i := Slice.len «prefix»
+    let start ← «at» + i
+    let «end» ← workflow.queue_ref.digits_end log start
+    if «end» = start
+    then ok none
+    else
+      let b1 ← gate.bytes.holds_at log «end» suffix
+      if b1
+      then ok (some (start, «end»))
+      else ok none
+  else ok none
+
+/-- [fraktory_tool_decision::workflow::weekly::log::last_number]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 15:2-20:3
+    Visibility: public -/
+@[rust_loop_body]
+def workflow.weekly.log.last_number_loop.body
+  (log : Slice Std.U8) («prefix» : Slice Std.U8) (suffix : Slice Std.U8)
+  (found : Option (Std.Usize × Std.Usize)) («at» : Std.Usize) :
+  Result (ControlFlow ((Option (Std.Usize × Std.Usize)) × Std.Usize) (Option
+    (Std.Usize × Std.Usize)))
+  := do
+  let i := Slice.len log
+  if «at» < i
+  then
+    let o ← workflow.weekly.log.number_at log «at» «prefix» suffix
+    let found1 ← match o with
+                   | none => ok found
+                   | some _ => ok o
+    let at1 ← «at» + 1#usize
+    ok (cont (found1, at1))
+  else ok (done found)
+
+/-- [fraktory_tool_decision::workflow::weekly::log::last_number]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 15:2-20:3
+    Visibility: public -/
+@[rust_loop]
+def workflow.weekly.log.last_number_loop
+  (log : Slice Std.U8) («prefix» : Slice Std.U8) (suffix : Slice Std.U8)
+  (found : Option (Std.Usize × Std.Usize)) («at» : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  loop
+    (fun (found1, at1) => workflow.weekly.log.last_number_loop.body log
+      «prefix» suffix found1 at1)
+    (found, «at»)
+
+/-- [fraktory_tool_decision::workflow::weekly::log::last_number]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 12:0-22:1
+    Visibility: public -/
+@[reducible]
+def workflow.weekly.log.last_number
+  (log : Slice Std.U8) («prefix» : Slice Std.U8) (suffix : Slice Std.U8) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  workflow.weekly.log.last_number_loop log «prefix» suffix none 0#usize
+
+/-- [fraktory_tool_decision::workflow::weekly::log::checker_ms]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 39:0-41:1
+    Visibility: public -/
+def workflow.weekly.log.checker_ms
+  (log : Slice Std.U8) : Result (Option (Std.Usize × Std.Usize)) := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 25#usize [
+        91#u8, 111#u8, 107#u8, 93#u8, 32#u8, 78#u8, 111#u8, 32#u8, 118#u8,
+        105#u8, 111#u8, 108#u8, 97#u8, 116#u8, 105#u8, 111#u8, 110#u8, 32#u8,
+        102#u8, 111#u8, 117#u8, 110#u8, 100#u8, 32#u8, 40#u8
+        ]))
+  let s1 ←
+    lift (Array.to_slice (Array.make 3#usize [ 109#u8, 115#u8, 41#u8 ]))
+  workflow.weekly.log.last_number log s s1
+
+/-- [fraktory_tool_decision::workflow::weekly::log::explored_states]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 45:0-47:1
+    Visibility: public -/
+def workflow.weekly.log.explored_states
+  (log : Slice Std.U8) : Result (Option (Std.Usize × Std.Usize)) := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 16#usize [
+        91#u8, 86#u8, 101#u8, 105#u8, 108#u8, 93#u8, 32#u8, 69#u8, 120#u8,
+        112#u8, 108#u8, 111#u8, 114#u8, 101#u8, 100#u8, 32#u8
+        ]))
+  let s1 ←
+    lift (Array.to_slice
+      (Array.make 8#usize [
+        32#u8, 115#u8, 116#u8, 97#u8, 116#u8, 101#u8, 115#u8, 46#u8
+        ]))
+  workflow.weekly.log.last_number log s s1
+
+/-- [fraktory_tool_decision::workflow::weekly::log::explore_ms]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 51:0-53:1
+    Visibility: public -/
+def workflow.weekly.log.explore_ms
+  (log : Slice Std.U8) : Result (Option (Std.Usize × Std.Usize)) := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 12#usize [
+        34#u8, 101#u8, 108#u8, 97#u8, 112#u8, 115#u8, 101#u8, 100#u8, 77#u8,
+        115#u8, 34#u8, 58#u8
+        ]))
+  let s1 ← lift (Array.to_slice (Std.Array.empty Std.U8))
+  workflow.weekly.log.last_number log s s1
+
+/-- [fraktory_tool_decision::workflow::weekly::log::starts_checker]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 59:2-66:1
+    Visibility: public -/
+@[rust_loop_body]
+def workflow.weekly.log.starts_checker_loop.body
+  (line : Slice Std.U8) («at» : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len line
+  if «at» < i
+  then
+    let s ←
+      lift (Array.to_slice
+        (Array.make 35#usize [
+          91#u8, 86#u8, 101#u8, 105#u8, 108#u8, 93#u8, 32#u8, 82#u8, 117#u8,
+          110#u8, 110#u8, 105#u8, 110#u8, 103#u8, 32#u8, 86#u8, 101#u8, 105#u8,
+          108#u8, 39#u8, 115#u8, 32#u8, 109#u8, 111#u8, 100#u8, 101#u8, 108#u8,
+          32#u8, 99#u8, 104#u8, 101#u8, 99#u8, 107#u8, 101#u8, 114#u8
+          ]))
+    let b ← gate.bytes.holds_at line «at» s
+    if b
+    then ok (done true)
+    else let at1 ← «at» + 1#usize
+         ok (cont at1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::workflow::weekly::log::starts_checker]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 59:2-66:1
+    Visibility: public -/
+@[rust_loop]
+def workflow.weekly.log.starts_checker_loop
+  (line : Slice Std.U8) («at» : Std.Usize) : Result Bool := do
+  loop
+    (fun at1 => workflow.weekly.log.starts_checker_loop.body line at1)
+    «at»
+
+/-- [fraktory_tool_decision::workflow::weekly::log::starts_checker]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 57:0-66:1
+    Visibility: public -/
+@[reducible]
+def workflow.weekly.log.starts_checker
+  (line : Slice Std.U8) : Result Bool := do
+  workflow.weekly.log.starts_checker_loop line 0#usize
+
+/-- [fraktory_tool_decision::workflow::weekly::reason::{fraktory_tool_decision::workflow::weekly::reason::Reason}::runs]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/reason.rs', lines 17:2-19:3
+    Visibility: public -/
+def workflow.weekly.reason.Reason.runs
+  (self : workflow.weekly.reason.Reason) : Result Bool := do
+  let b ←
+    match self with
+    | workflow.weekly.reason.Reason.NotScheduled => ok false
+    | workflow.weekly.reason.Reason.Unchanged => ok true
+    | workflow.weekly.reason.Reason.Moved => ok false
+  ok (¬ b)
+
 end fraktory_tool_decision
