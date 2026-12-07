@@ -184,7 +184,7 @@ fn reading_and_counting_agree_with_the_javascript_of_mutate_model() {
 
 /// The pathspecs that `mutate-model-changes.sh` gave to `git diff`, with the files of #73 in place of
 /// `scripts/mutate-model.mjs`.
-const PATHSPECS: [&str; 16] = [
+const PATHSPECS: [&str; 19] = [
   "models",
   ":(glob)**/*.mutants.json",
   "scripts/mutate-model-changes.sh",
