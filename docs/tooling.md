@@ -177,13 +177,15 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 
 ### heavy-queue をどこで包むか
 
-前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます。理由は次の3つです。
+前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます（`quint` と `qnt-mutants` は `--kind apalache`、`lean` は今のところ `--exclusive`）。理由は次の3つです。
 
 - TAKT の工程の期限は 30〜60 分で、heavy-queue の待ちは1時間を超えることがあります。ゲートの中で包むと、待つだけで期限を超えて ABORT になります。
 - TAKT は固定コマンドに `HEAVY_QUEUE_HELD` を渡しません（渡すのは許可した名前の環境変数だけ）。ゲートの中で包むと、外側で包んでいてもそれを知れずに入れ子になり、止まります。
 - AGENTS.md は cargo、Quint、Lean を包むと定めているので、エージェントは入口ごと包みます。ゲートの中でも包むと入れ子になります。
 
-入口の xtask のビルドも、merge-pr.sh と同じ理由で包みません。TAKT が動かすゲートが順番待ちの外で走るのは、移行の前と同じです。
+例外として、`quint verify`（`mise run verify-model` と `mise run mutate-model` が呼ぶ Apalache）は、手元の Mac では `cargo xtask verify-model`・`cargo xtask mutate-model` が実行全体で `--kind apalache` の札を1枚だけ取り、中の各 `quint verify` を `timeout 300 quint verify ...` としてその親の枠（`HEAVY_QUEUE_HELD`）の中で走らせます（#81）。1回ずつ並び直さないため、`mutate-model` のように多数の `quint verify` を続けて呼ぶ場面（TAKT の `qnt-mutants` ゲートを含む）でも待ちが積み重なりません。1回あたりの時間上限 300 秒は `PATH` に `timeout` がある環境で効き、既定の `--max-steps 5` や帰納的不変条件の検査が収まりつつ Apalache が止まったときに札を占有し続けない値として決めています。`QUINT_VERIFY_MAX_STEPS` を上げても自動では変わりません（上限を広げたいときは `QUINT_VERIFY_TIMEOUT_SECS` で秒数を指定します）。時間切れ（終了コード 124）のときは標準エラーに上限と終了コードを出します。CI（`CI` 環境変数があるとき）と `heavy-queue` の無い環境では `quint verify` をそのまま呼びます。`heavy-queue run --kind apalache` は、親の札が `--kind apalache` か `--exclusive` のときはそのまま親の枠で動き、通常の枠や別の種類の枠の中からは終了コード 2 で断ります。そのため、手元で `mise run verify-model`・`mise run mutate-model`・`scripts/takt/gate.sh quint`・`scripts/takt/gate.sh qnt-mutants` を外側から包むときは、`--kind apalache` を付けます。`--kind` と `--priority` は併用できません。Lean の流し方（`--exclusive`）はこの変更では変えていません。
+
+入口の xtask のビルドも、merge-pr.sh と同じ理由で包みません。TAKT が動かすゲートのうち、cargo と Lean は移行の前と同じく順番待ちの外で走り、`quint` と `qnt-mutants` の Apalache だけは全体1枚の `--kind apalache` 札で直列に走ります。
 
 ### docs/aeneas-guide.md と違う書き方を選んだところ
 
@@ -206,7 +208,7 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 
 TAKT と同じ形の複製（`origin` を外し、base を `refs/takt/base/` に置く）で、同じ変更に main の `gate.sh` と移した `gate.sh` を順に流し、標準出力の語と終了コードを比べました（#54）。変更なし、`fraktory-domain` の本番コードと `.qnt` の変更、整形していない失敗するテストの3つの場面で、6つのゲートのどれも同じ Outcome を返しました（red の SUCCESS と RETRY、rust の SUCCESS と FAIL、quint、qnt-mutants、lean、mutants の SUCCESS と SKIPPED）。手順と結果の表は #64 にあります。
 
-流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、同じマシンの別の Apalache とのポート 8822 の取り合いです。ゲートを並行に流すと、`quint verify` は同じポートを取り合って落ちることがあります。
+流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、当時は同じマシンの別の Apalache とポート 8822 を取り合っていたことです。現在は手元の `quint verify` を `heavy-queue run --kind apalache` で包み、Apalache を Mac 全体で同時1本に絞っているため、このポート 8822 の取り合いは起きなくなりました（#81）。
 
 ## 移行の記録（mutate-model）
 
@@ -256,7 +258,7 @@ workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）�
 
 `if:` の式の字句と構文を xtask に置き、判断のライブラリには、葉に値を入れた節の並び（`trigger::Node`）を渡します。構文の読み取りは再帰下降で書くのが自然で、Aeneas で変換しにくいためです。節の並びは、子が前の節を指すので、1つの `while` で評価でき、証明もループ1つで済みます。式の読み方が前の mjs と同じことは、`xtask/tests/workflow_triggers.rs` が mjs の関数を node で動かして確かめます（[testing.md](testing.md)）。
 
-参照モデルは `models/tooling/workflow.qnt`、MBT の driver は `crates/fraktory-tool-decision/tests/workflow_mbt.rs`、Lean の証明は `verification/lean/FraktoryVerification/Tooling/Workflow.lean` です。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+参照モデルの仕様は `models/tooling/workflow.qnt`（blob SHA `6a06f951ed90ee904e30e7fa38b2d2c75b9d7636`）で、24の不変条件の論理積 `workflowInvariant` を `quint verify --max-steps 1` で検査します（`cargo xtask verify-model`）。MBT の driver は `crates/fraktory-tool-decision/tests/workflow_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/Workflow.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
 
 ### 移した run: と、移さなかった run:
 
@@ -290,7 +292,7 @@ xtask は外部の crate に依存しないので、キャッシュの無いラ�
 判断の規則は変えていません。次の点だけ、前と出力や止まり方が変わりえます。
 
 - `workflow-triggers` は、mjs の5つの検査に1つ足しました。`workflow.qnt` の Review Thread Resolution の購読の決まりが、知っているイベントのすべての組（2,772 通り）で、本物の workflow について成り立つことを確かめます。
-- `if:` の式は、前の mjs では、イベントが購読されたときに初めて読んでいました。今は購読に関係なく、先に全部読みます。読めない式は、イベントに関係なく失敗します。今の workflow の式はどれも読めるので、結果は同じです。
+- `if:` の式を読む時点が変わりました。購読しないイベントでは、前の mjs も今の命令も `if:` を読まずに `no run` を返します。購読するイベントでは、前の mjs は入口のジョブの `if:` を1つずつ読んで評価し、真になったところで残りを読みませんでした（`entryJobIfs.some(...)`）。今の命令は、入口のジョブの `if:` を先に全部読んでから評価します。そのため、真になるジョブより後ろに読めない式があると、前の mjs は通り、今の命令は失敗します。今の workflow の式はどれも読めるので、結果は同じです。
 - 式の中の名前は、イベントの中身の自分のプロパティだけを読みます。前の mjs は JavaScript のオブジェクトだったので、`constructor` や `toString` のような名前を書くと、プロトタイプの関数を読んでいました。
 - `lean-changes` が表示する変更したファイルの一覧は、関係するディレクトリの中で名前を変えたファイルを、変える前と後の2行で表示します。前の `git diff` は名前の変更を見つけて後の名前だけを表示していました。走らせるかの判断は同じです。
 - `ci-checkout` は、行頭が `parent ` の見出しの行の2つ目の欄を、空白とタブで区切って読みます。前の `awk` と同じですが、base か head に改行が入った値は比べ方が違いえます。GitHub が渡す SHA に改行は入りません。

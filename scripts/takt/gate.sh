@@ -16,8 +16,9 @@
 # ある。このファイルは xtask の gate を動かすだけの入口で、上の引数、出力、ログ、終了コードの約束を保つ。
 # 組み方は docs/tooling.md、判断の参照モデルは models/tooling/gate.qnt にある。
 #
-# ゲートは heavy-queue を呼ばない。重い検査を順番待ちに並べるときは、呼び出す側がこの入口ごと包む
-# （heavy-queue run -- scripts/takt/gate.sh rust）。理由は docs/tooling.md にある。
+# ゲート自身は heavy-queue を呼ばない（ただし quint と qnt-mutants が呼ぶ verify-model / mutate-model は、
+# 手元の Mac で全体1枚の --kind apalache 札を取る）。手元で入口ごと順番待ちに並べるときは、
+# quint と qnt-mutants は --kind apalache、lean は --exclusive、そのほかは通常の札で包む。理由は docs/tooling.md にある。
 set -euo pipefail
 
 if [[ -z "${HOME:-}" ]]; then

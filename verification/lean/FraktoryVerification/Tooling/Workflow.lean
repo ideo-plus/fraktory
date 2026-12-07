@@ -333,8 +333,10 @@ theorem leanUnchangedSkips (base : Slice Std.U8) (o : Observations) (h : ¬ Muta
   obtain ⟨c, r⟩ := o
   simp only at hc hr
   subst hc hr
-  step*
-  simp_all [Reason.runs]
+  step as ⟨ b, hb ⟩
+  cases b
+  · exact absurd (hb.mp rfl) h
+  · simp [Reason.runs]
 
 /-- `BaseSource::of` は panic しない。 -/
 theorem of_no_panic (event : Slice Std.U8) : BaseSource.of event ⦃ _ => True ⦄ := by
@@ -408,8 +410,10 @@ theorem at_spec (values : Array Value 64#usize) (child index : Std.Usize) :
       have hc2 : child.val < 64 := by scalar_tac
       have hcl : child.val < values.val.length := by scalar_tac
       simp only [hv, hc1, hc2, and_self, ↓reduceIte, List.getElem?_eq_getElem hcl, Option.getD_some]
-    · simp_all
-  · simp_all
+    · have hc2 : ¬ child.val < 64 := by scalar_tac
+      simp [hc2]
+  · have hc1 : ¬ child.val < index.val := by scalar_tac
+    simp [hc1]
 
 /-- `!` の節は、子が偽のときだけ真の、真偽値。
 
@@ -648,13 +652,17 @@ theorem evaluatedNeedsTruthyEntry (nodes : Slice Node) (entries : Slice Std.Usiz
       rw [h]
       simp only [bind_ok]
       step as ⟨ b1, hb1 ⟩
+      have hei := hb.mp hbt
       split
       · rename_i hb1t
-        simp_all
+        have hset := hb1.mp hb1t
+        simp [hei, hset]
       · rename_i hb1f
-        simp_all
+        have hset : ¬ SomeEntryTruthy values entries := fun hs => hb1f (hb1.mpr hs)
+        simp [hei, hset]
     · rename_i hbf
-      simp_all
+      have hei : ¬ EntriesInside entries (Slice.len nodes) := fun he => hbf (hb.mpr he)
+      simp [hei]
   · rename_i hne
     simp at hne
 
