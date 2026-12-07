@@ -105,9 +105,7 @@ def SuccessBytes : List Std.U8 := [115#u8, 117#u8, 99#u8, 99#u8, 101#u8, 115#u8,
 
 theorem success_bytes : SUCCESS.val = SuccessBytes := by
   unfold SUCCESS SuccessBytes
-  first
-  | rfl
-  | simp [Array.to_slice, Array.make]
+  rfl
 
 /-- 結果がちょうど `success`。 -/
 def Success (result : Slice Std.U8) : Prop := result.val = SuccessBytes
@@ -131,7 +129,6 @@ theorem gatePassesOnlyWhenAllSucceed (ci check aislop lean qnt_mutants : Slice S
       Success ci ∧ Success check ∧ Success aislop ∧ Success lean ∧ Success qnt_mutants ⦄ := by
   unfold all_succeeded
   step*
-  all_goals simp_all
 
 /-! ### CI の checkout
 
@@ -146,7 +143,6 @@ theorem starts_with_parent_spec (text : Slice Std.U8) (start «end» : Std.Usize
   unfold starts_with_parent
   simp only [PARENT_LEN]
   step*
-  all_goals (first | scalar_tac | simp_all | (intros; scalar_tac))
 
 @[step]
 theorem blank_spec (byte : Std.U8) : blank byte ⦃ _ => True ⦄ := by
@@ -196,6 +192,12 @@ theorem next_count_spec (header : Slice Std.U8) (start «end» parents : Std.Usi
     next_count header start «end» parents base head ⦃ c => c.val ≤ 3 ⦄ := by
   unfold next_count
   step*
+  split
+  · step*
+  · split
+    · step*
+    · simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+      scalar_tac
 
 theorem parent_count_loop_spec (header base head : Slice Std.U8) (parents start : Std.Usize)
     (hp : parents.val ≤ 3) (hs : start.val ≤ header.length) :
@@ -207,6 +209,9 @@ theorem parent_count_loop_spec (header base head : Slice Std.U8) (parents start 
     unfold parent_count_loop.body
     simp only [PARENT_LEN]
     step*
+    split
+    · step*
+    · step*
   · exact ⟨hp, hs⟩
 
 @[step]
@@ -221,7 +226,6 @@ theorem testMergeNeedsBaseAndHead (header base head : Slice Std.U8) :
     test_merge header base head ⦃ b => b = true → base.length ≠ 0 ∧ head.length ≠ 0 ⦄ := by
   unfold test_merge
   step*
-  all_goals simp_all
 
 /-- マージキューの checkout を認めるのは、head が空でなく、checkout が head と同じバイト列のときだけ。
 
@@ -230,7 +234,6 @@ theorem groupHeadNeedsSameCommit (checkout head : Slice Std.U8) :
     merge_group_head checkout head ⦃ b => b = true ↔ head.length ≠ 0 ∧ checkout.val = head.val ⦄ := by
   unfold merge_group_head
   step*
-  all_goals simp_all
 
 /-! ### マージキューの PR -/
 
@@ -271,9 +274,6 @@ theorem queueNumberNeedsQueueRef (head_ref : Slice Std.U8) :
     queue_pr_number head_ref ⦃ r => ∀ s e, r = some (s, e) → s.val < e.val ∧ e.val < head_ref.length ⦄ := by
   unfold queue_pr_number
   step*
-  all_goals (intro s e hse; simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hse)
-  all_goals (try obtain ⟨rfl, rfl⟩ := hse)
-  all_goals scalar_tac
 
 /-! ### CI で Lean の検査を走らせるか -/
 
@@ -334,7 +334,7 @@ theorem leanUnchangedSkips (base : Slice Std.U8) (o : Observations) (h : ¬ Muta
   simp only at hc hr
   subst hc hr
   step*
-  all_goals simp_all [Reason.runs]
+  simp_all [Reason.runs]
 
 /-- `BaseSource::of` は panic しない。 -/
 theorem of_no_panic (event : Slice Std.U8) : BaseSource.of event ⦃ _ => True ⦄ := by
@@ -400,10 +400,14 @@ theorem at_spec (values : Array Value 64#usize) (child index : Std.Usize) :
     workflow.trigger.evaluate.at values child index ⦃ v => v = At values child index ⦄ := by
   unfold workflow.trigger.evaluate.at At
   simp only [CAPACITY]
+  have hlen : values.val.length = 64 := by have := values.property; simpa using this
   split
   · split
-    · step*
-      simp_all
+    · step as ⟨ v, hv ⟩
+      have hc1 : child.val < index.val := by scalar_tac
+      have hc2 : child.val < 64 := by scalar_tac
+      have hcl : child.val < values.val.length := by scalar_tac
+      simp only [hv, hc1, hc2, and_self, ↓reduceIte, List.getElem?_eq_getElem hcl, Option.getD_some]
     · simp_all
   · simp_all
 
@@ -414,7 +418,6 @@ theorem notIsBool (child : Std.Usize) (values : Array Value 64#usize) (index : S
     value_of (.Not child) values index ⦃ v => ∃ b, v = .Boolean b ∧ (b = true ↔ ¬ Truthy (At values child index)) ⦄ := by
   unfold value_of
   step*
-  all_goals simp_all
 
 /-- `&&` の節は、左か右の値そのもので、真になるのは両方が真のとき。
 
@@ -424,7 +427,6 @@ theorem andKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (ind
       (Truthy v ↔ Truthy (At values l index) ∧ Truthy (At values r index)) ⦄ := by
   unfold value_of
   step*
-  all_goals simp_all
 
 /-- `||` の節は、左か右の値そのもので、真になるのはどちらかが真のとき。
 
@@ -434,7 +436,6 @@ theorem orKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (inde
       (Truthy v ↔ Truthy (At values l index) ∨ Truthy (At values r index)) ⦄ := by
   unfold value_of
   step*
-  all_goals simp_all
 
 /-- `==` の節は、左右が同じときだけ真の、真偽値。
 
@@ -443,7 +444,6 @@ theorem equalIsSame (l r : Std.Usize) (values : Array Value 64#usize) (index : S
     value_of (.Equal l r) values index ⦃ v => ∃ b, v = .Boolean b ∧ (b = true ↔ At values l index = At values r index) ⦄ := by
   unfold value_of
   step*
-  all_goals simp_all
 
 /-- `!=` の節は、左右が違うときだけ真の、真偽値。
 
@@ -453,7 +453,6 @@ theorem notEqualIsNotSame (l r : Std.Usize) (values : Array Value 64#usize) (ind
       (b = true ↔ At values l index ≠ At values r index) ⦄ := by
   unfold value_of
   step*
-  all_goals simp_all
 
 @[step]
 theorem value_of_spec (n : Node) (values : Array Value 64#usize) (index : Std.Usize) :
@@ -520,7 +519,6 @@ theorem entries_inside_loop_spec (entries : Slice Std.Usize) (len index : Std.Us
   · rintro i ⟨hi, hipre⟩
     unfold workflow.trigger.decide.entries_inside_loop.body
     simp only [CAPACITY]
-    dsimp only
     split
     · rename_i hlt
       step as ⟨ x, hx ⟩
@@ -558,7 +556,7 @@ theorem entries_inside_loop_spec (entries : Slice Std.Usize) (len index : Std.Us
 @[step]
 theorem entries_inside_spec (entries : Slice Std.Usize) (len : Std.Usize) :
     workflow.trigger.decide.entries_inside entries len ⦃ b => b = true ↔ EntriesInside entries len ⦄ :=
-  entries_inside_loop_spec entries len 0#usize (by simp) (by intro j hj; simp at hj)
+  entries_inside_loop_spec entries len 0#usize (by simp) (by simp)
 
 theorem any_truthy_loop_spec (values : Array Value 64#usize) (entries : Slice Std.Usize) (index : Std.Usize)
     (h : index.val ≤ entries.length)
@@ -572,7 +570,6 @@ theorem any_truthy_loop_spec (values : Array Value 64#usize) (entries : Slice St
   · rintro i ⟨hi, hipre⟩
     unfold workflow.trigger.decide.any_truthy_loop.body
     simp only [CAPACITY]
-    dsimp only
     split
     · rename_i hlt
       step as ⟨ x, hx ⟩
@@ -725,6 +722,5 @@ theorem subscribedNeedsFilters (listed : Bool) (types : Option (Slice Std.U32)) 
       b = true ↔ listed = true ∧ Admits types action ∧ Admits branches base ⦄ := by
   unfold subscribed
   step*
-  all_goals simp_all
 
 end fraktory_tool_decision.Workflow
