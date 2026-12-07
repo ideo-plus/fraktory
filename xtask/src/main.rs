@@ -13,6 +13,8 @@ mod merge_pr;
 mod mutate_model;
 mod quint_lean;
 mod quint_verify;
+mod trivy;
+mod weekly;
 mod workflow_triggers;
 
 const USAGE: &str =
@@ -22,7 +24,10 @@ const USAGE: &str =
                      ci-checkout <pull-request|merge-group> <base> <head> | \
                      lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット> | \
                      ci-gate <workflow> <tests> <aislop> <lean> <qnt-mutants> | merge-group-pr <head ref> | \
-                     merge-group-status <再評価の結果> <PR 番号> <head の SHA> <run の URL>>";
+                     merge-group-status <再評価の結果> <PR 番号> <head の SHA> <run の URL> | \
+                     trivy-summary <Trivy の JSON> <スキャンの名前> | \
+                     weekly-changes <イベント名> <workflow の ref> <コミット> | \
+                     veil-check <Quint の仕様> <不変条件> | weekly-issue>";
 
 fn main() -> ExitCode {
   let mut args = env::args().skip(1);
@@ -40,6 +45,10 @@ fn main() -> ExitCode {
     | Some("ci-gate") => ci::run_gate(&args.collect::<Vec<_>>()),
     | Some("merge-group-pr") => ci::run_queue_pr(&args.collect::<Vec<_>>()),
     | Some("merge-group-status") => ci::run_status(&args.collect::<Vec<_>>()),
+    | Some("trivy-summary") => trivy::run(&args.collect::<Vec<_>>()),
+    | Some("weekly-changes") => weekly::run_changes(&args.collect::<Vec<_>>()),
+    | Some("veil-check") => weekly::run_veil(&args.collect::<Vec<_>>()),
+    | Some("weekly-issue") => weekly::run_issue(&args.collect::<Vec<_>>()),
     | _ => {
       eprintln!("{USAGE}");
       ExitCode::from(2)

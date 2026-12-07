@@ -19,27 +19,23 @@ jobs:
     name: Detect changes on main
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 判断は cargo xtask weekly-changes にある。xtask を動かすので checkout し、読むために contents: read を持つ。
     permissions:
       actions: read
+      contents: read
     outputs:
       run: ${{ steps.changes.outputs.run }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Compare main with the previous scheduled run
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
-        run: |
-          if [[ "$EVENT_NAME" != schedule ]]; then
-            echo 'run=true' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          workflow_file=$(basename "${WORKFLOW_REF%@*}")
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_file/runs?event=schedule&status=completed&per_page=1" \
-            --jq '.workflow_runs[0].head_sha // ""')
-          printf 'Previous scheduled run: %s\nCurrent main: %s\n' "${previous:-<none>}" "$GITHUB_SHA"
-          if [[ "$previous" == "$GITHUB_SHA" ]]; then echo 'run=false'; else echo 'run=true'; fi >> "$GITHUB_OUTPUT"
+        run: cargo xtask weekly-changes "$EVENT_NAME" "$WORKFLOW_REF" "$GITHUB_SHA"
 
   required:
     name: Required CI
@@ -122,6 +118,7 @@ jobs:
           which lake
           elan --version
           lake --version
+      # 判断（ログから読む数と所要時間の分け方）は cargo xtask veil-check にある。
       - name: Run Veil full-state check
         shell: bash
         env:
@@ -129,62 +126,7 @@ jobs:
           SPEC_PATH: models/attractor/value_rules.qnt
           INVARIANT: valueRulesInvariant
           QUINT_VERSION: ${{ steps.quint.outputs.version }}
-        run: |
-          set -euo pipefail
-          export PATH="$HOME/.elan/bin:$PATH"
-          log_file="$RUNNER_TEMP/veil-check.log"
-          start_epoch=$(date +%s)
-          build_end_epoch=""
-
-          set +e
-          mise exec -- bash -c '
-            export PATH="$HOME/.elan/bin:$PATH"
-            printf "Selected lake: %s (%s)\n" "$(which lake)" "$(lake --version)"
-            exec quint verify "$1" --backend veil --invariants "$2" --verbosity 4
-          ' _ "$SPEC_PATH" "$INVARIANT" 2>&1 \
-            | while IFS= read -r line; do
-                printf '%s\n' "$line"
-                printf '%s\n' "$line" >> "$log_file"
-                if [[ -z "$build_end_epoch" && "$line" == *"[Veil] Running Veil's model checker"* ]]; then
-                  build_end_epoch=$(date +%s)
-                  printf '%s\n' "$build_end_epoch" > "$RUNNER_TEMP/veil-build-end.txt"
-                fi
-              done
-          status=${PIPESTATUS[0]}
-          set -e
-
-          end_epoch=$(date +%s)
-          total_sec=$((end_epoch - start_epoch))
-          if [[ -f "$RUNNER_TEMP/veil-build-end.txt" ]]; then
-            build_end_epoch=$(cat "$RUNNER_TEMP/veil-build-end.txt")
-            workspace_build_sec=$((build_end_epoch - start_epoch))
-            check_phase_sec=$((end_epoch - build_end_epoch))
-          else
-            workspace_build_sec="n/a"
-            check_phase_sec="n/a"
-          fi
-
-          checker_ms=$(grep -oE '\[ok\] No violation found \([0-9]+ms\)' "$log_file" | grep -oE '[0-9]+' | tail -n 1 || true)
-          explored_states=$(grep -oE '\[Veil\] Explored [0-9]+ states\.' "$log_file" | grep -oE '[0-9]+' | tail -n 1 || true)
-          explore_ms=$(grep -oE '"elapsedMs":[0-9]+' "$log_file" | grep -oE '[0-9]+' | tail -n 1 || true)
-
-          summary=$(cat <<EOF
-          ## Veil 全状態の検査
-
-          - **対象**: Quint の仕様 \`$SPEC_PATH\`（参照先の \`models/attractor/types.qnt\` を含む、コミット \`$GITHUB_SHA\`）、不変条件 \`$INVARIANT\`
-          - **道具**: Quint \`$QUINT_VERSION\`、Veil（Lean \`v4.35.0\`・mathlib なし）、キャッシュヒット: \`${CACHE_HIT:-false}\`
-          - **結果**: 終了コード \`$status\`、到達状態数 \`${explored_states:-unknown}\`
-          - **所要時間**:
-            - 合計（壁時計）: ${total_sec}s
-            - Veil ワークスペース構築（開始〜チェッカー起動前）: ${workspace_build_sec}s
-            - チェッカー構築と探索（チェッカー起動〜終了）: ${check_phase_sec}s（Veil 報告: ${checker_ms:-unknown}ms、探索本体: ${explore_ms:-unknown}ms）
-          - **信頼の前提**: Quint のパーサと型検査、Veil の取り込み（\`Embed.lean\`・\`Builtins.lean\`）、Veil のモデル検査器の実装（\`#model_check compiled\`）、Lean のコンパイラと実行時を信頼した上で成り立つ。これは仕様に書いた標本の定数と到達する状態の範囲を残らずたどった検査であって、Lean のカーネルが検査した証明ではない。Rust 実装が仕様どおりに動くことは MBT（\`quint-connect\`）と Aeneas＋Lean で別途検証する。
-          EOF
-          )
-
-          printf '\n%s\n' "$summary"
-          printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+        run: cargo xtask veil-check "$SPEC_PATH" "$INVARIANT"
 
   # 必須の CI では、.qnt の変異検査は関係するファイルが変わったときだけ走る。定期実行では変更に関係なく走らせる。
   # workflow_dispatch では上の required（必須の CI）が全部を走らせるので、ここでは動かさない。
@@ -248,17 +190,17 @@ jobs:
     if: ${{ github.event_name == 'schedule' && !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 判断は cargo xtask weekly-issue にある。xtask を動かすので checkout し、読むために contents: read を持つ。
     permissions:
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Open an issue
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: |
-          set -euo pipefail
-          failed_jobs=$(printf '%s' "$NEEDS_JSON" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- \(.key): \(.value.result)"')
-          gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "週1回の検証が失敗または時間切れになりました（$(date -u +%Y-%m-%d)）" \
-            --body "$(printf 'Verification Weekly で次のジョブが失敗または時間切れになりました。\n\n%s\n\nログを確認してください: %s\n' "$failed_jobs" "$RUN_URL")"
+        run: cargo xtask weekly-issue
