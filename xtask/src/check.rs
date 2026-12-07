@@ -15,6 +15,7 @@ use std::{
 };
 
 use crate::{
+  quint_lean,
   quint_verify::{absolutize, exit_code, find_heavy_queue, find_on_path, is_ci, is_executable},
   workflow_triggers,
 };
@@ -221,6 +222,18 @@ fn run_in_heavy_queue(hq: &Path, priority: Option<&str>) -> ExitCode {
 }
 
 fn run_direct() -> ExitCode {
+  let root = match quint_lean::repository_root() {
+    | Ok(dir) => dir,
+    | Err(error) => {
+      eprintln!("{error}");
+      return ExitCode::FAILURE;
+    },
+  };
+  if let Err(error) = env::set_current_dir(&root) {
+    eprintln!("リポジトリのルートへ移動できない（{}）: {error}", root.display());
+    return ExitCode::FAILURE;
+  }
+
   let hqrc_jobs = env::var(HQRC_JOBS_ENV).ok();
   let existing_jobs = env::var(CARGO_BUILD_JOBS_ENV).ok();
   let jobs = cargo_jobs_override(hqrc_jobs.as_deref(), existing_jobs.as_deref());
@@ -228,7 +241,7 @@ fn run_direct() -> ExitCode {
   for step in STEPS {
     eprintln!("==> {}", step.name);
     let mut cmd = Command::new(step.program);
-    cmd.args(step.args);
+    cmd.args(step.args).current_dir(&root);
     if step.is_cargo {
       if let Some(ref value) = jobs {
         cmd.env(CARGO_BUILD_JOBS_ENV, value);
