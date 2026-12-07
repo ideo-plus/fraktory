@@ -36,7 +36,7 @@ use quint_lean::Json;
 
 use crate::{quint_lean::repository_root, quint_verify};
 
-const USAGE: &str = "使い方: cargo xtask mutate-model <変異の定義の JSON>";
+const USAGE: &str = "使い方: cargo xtask mutate-model <変異の定義の JSON>...";
 const PARSE_ITEM: &str = "parse";
 const DEFAULT_PACKAGE: &str = "fraktory-domain";
 const MBT_SEED: &str = "42";
@@ -53,22 +53,28 @@ enum Stop {
 
 /// Runs the command with the arguments after `mutate-model`.
 pub(crate) fn run(args: &[String]) -> ExitCode {
-  let Some(definition) = args.first() else {
+  if args.is_empty() {
     eprintln!("{USAGE}");
     return ExitCode::from(2);
-  };
-  match main(definition) {
-    | Ok(true) => ExitCode::SUCCESS,
-    | Ok(false) => ExitCode::FAILURE,
-    | Err(Stop::Definition(message)) => {
-      eprintln!("変異の定義の誤り: {message}");
-      ExitCode::FAILURE
-    },
-    | Err(Stop::Tool(message)) => {
-      eprintln!("{message}");
-      ExitCode::FAILURE
-    },
   }
+  if let Some(code) = quint_verify::enter_apalache_slot("mutate-model", args) {
+    return code;
+  }
+  for definition in args {
+    match main(definition) {
+      | Ok(true) => {},
+      | Ok(false) => return ExitCode::FAILURE,
+      | Err(Stop::Definition(message)) => {
+        eprintln!("変異の定義の誤り: {message}");
+        return ExitCode::FAILURE;
+      },
+      | Err(Stop::Tool(message)) => {
+        eprintln!("{message}");
+        return ExitCode::FAILURE;
+      },
+    }
+  }
+  ExitCode::SUCCESS
 }
 
 /// One mutant of the definition.
@@ -408,9 +414,10 @@ fn read_mutant(value: &Json) -> Result<Mutant, Stop> {
   Ok(Mutant { id, from, to, violated_invariants, action, item })
 }
 
-/// What a finished command wrote (standard output, then standard error) and whether it exited with 0.
+/// What a finished command wrote (standard output, then standard error) and its exit status.
 struct Ran {
   success: bool,
+  code: Option<i32>,
   output: String,
 }
 
@@ -496,7 +503,7 @@ fn run_tool(command: &mut Command) -> Result<Ran, Stop> {
   let status = child.wait().map_err(|error| Stop::Tool(format!("{program}: {error}")))?;
   let mut bytes = out_bytes.unwrap_or_default();
   bytes.extend_from_slice(&err_bytes.unwrap_or_default());
-  Ok(Ran { success: status.success(), output: String::from_utf8_lossy(&bytes).into_owned() })
+  Ok(Ran { success: status.success(), code: status.code(), output: String::from_utf8_lossy(&bytes).into_owned() })
 }
 
 /// A temporary directory that is removed when dropped, as `mkdtemp` in the OS temporary directory.
@@ -585,6 +592,14 @@ fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String
     )?;
     if ran.success {
       continue;
+    }
+    if ran.code == Some(quint_verify::TIMEOUT_EXIT_CODE) {
+      return Err(Stop::Tool(format!(
+        "quint verify --invariant {invariant} が {} 秒の上限で時間切れになった（終了コード {}）:\n{}",
+        quint_verify::timeout_seconds(),
+        quint_verify::TIMEOUT_EXIT_CODE,
+        ran.output
+      )));
     }
     if !ran.output.contains("[violation]") {
       return Err(Stop::Tool(format!(

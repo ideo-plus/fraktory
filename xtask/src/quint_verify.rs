@@ -1,5 +1,6 @@
-//! `cargo xtask quint-verify <quint verify の引数...>`: runs `quint verify`, wrapping it in
-//! `heavy-queue run --kind apalache -- timeout 300` on local machines that have `heavy-queue`.
+//! `cargo xtask quint-verify <quint verify の引数...>` and `cargo xtask verify-model`:
+//! runs `quint verify`, wrapping it in `heavy-queue run --kind apalache -- timeout <secs>` on local
+//! machines that have `heavy-queue`.
 //!
 //! GitHub Actions (`CI`) and machines without `heavy-queue` invoke `quint verify` directly. When
 //! `HEAVY_QUEUE_HELD` is already set, `heavy-queue` itself decides nesting: it runs immediately
@@ -7,9 +8,7 @@
 //! ticket so Apalache never runs outside the one-at-a-time limit.
 
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-#[cfg(unix)]
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::{fs::PermissionsExt, process::ExitStatusExt};
 use std::{
   env,
   ffi::{OsStr, OsString},
@@ -20,13 +19,97 @@ use std::{
 
 const USAGE: &str = "使い方: cargo xtask quint-verify <quint verify の引数...>";
 const HEAVY_QUEUE_ENV: &str = "FRAKTORY_HEAVY_QUEUE";
-const TIMEOUT_SECONDS: &str = "300";
+const APALACHE_SLOT_ENV: &str = "FRAKTORY_APALACHE_SLOT";
+const TIMEOUT_ENV: &str = "QUINT_VERIFY_TIMEOUT_SECS";
+const DEFAULT_TIMEOUT_SECONDS: &str = "300";
+const DEFAULT_MAX_STEPS: &str = "5";
+
+/// Exit code GNU/coreutils `timeout` returns when the command exceeds its limit.
+pub(crate) const TIMEOUT_EXIT_CODE: i32 = 124;
 
 /// How `quint verify` is invoked.
 #[derive(Debug, PartialEq, Eq)]
 struct Invocation {
   program: OsString,
   args: Vec<OsString>,
+  used_timeout: bool,
+}
+
+/// Timeout in seconds for a single local `quint verify` invocation.
+pub(crate) fn timeout_seconds() -> String {
+  env::var(TIMEOUT_ENV)
+    .ok()
+    .map(|value| value.trim().to_owned())
+    .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()))
+    .unwrap_or_else(|| DEFAULT_TIMEOUT_SECONDS.to_owned())
+}
+
+/// Ensures an `xtask` subcommand that runs multiple `quint verify` calls acquires a single
+/// `--kind apalache` ticket up front on local machines with `heavy-queue`.
+///
+/// Returns `Some(code)` when it re-executed the current `xtask` binary through `heavy-queue`,
+/// or `None` when the caller should continue in-process (CI, no `heavy-queue`, or already entered).
+pub(crate) fn enter_apalache_slot(subcommand: &str, args: &[String]) -> Option<ExitCode> {
+  if is_ci() || env::var_os(APALACHE_SLOT_ENV).is_some() {
+    return None;
+  }
+  let hq = find_heavy_queue()?;
+  let exe = match env::current_exe() {
+    | Ok(path) => path,
+    | Err(error) => {
+      eprintln!("xtask の実行ファイルパスを取得できない: {error}");
+      return Some(ExitCode::FAILURE);
+    },
+  };
+  let mut cmd = Command::new(&hq);
+  cmd.args(["run", "--kind", "apalache", "--"]);
+  cmd.arg(&exe);
+  cmd.arg(subcommand);
+  cmd.args(args);
+  cmd.env(APALACHE_SLOT_ENV, "1");
+  match cmd.status() {
+    | Ok(status) => Some(exit_code(status)),
+    | Err(error) => {
+      eprintln!("heavy-queue を起動できない（{}）: {error}", hq.display());
+      Some(ExitCode::FAILURE)
+    },
+  }
+}
+
+/// Runs all `verify-model` checks under a single `--kind apalache` ticket on local machines.
+pub(crate) fn run_verify_model() -> ExitCode {
+  if let Some(code) = enter_apalache_slot("verify-model", &[]) {
+    return code;
+  }
+  let max_steps = env::var("QUINT_VERIFY_MAX_STEPS")
+    .ok()
+    .filter(|value| !value.is_empty())
+    .unwrap_or_else(|| DEFAULT_MAX_STEPS.to_owned());
+  let checks: [Vec<String>; 4] = [
+    vec![
+      "--max-steps".into(),
+      max_steps.clone(),
+      "--invariant".into(),
+      "valueRulesInvariant".into(),
+      "models/attractor/value_rules.qnt".into(),
+    ],
+    vec![
+      "--max-steps".into(),
+      max_steps,
+      "--invariant".into(),
+      "gateInvariant".into(),
+      "models/tooling/gate.qnt".into(),
+    ],
+    vec!["--inductive-invariant".into(), "gateInductive".into(), "models/tooling/gate.qnt".into()],
+    vec!["--inductive-invariant".into(), "mutateModelInductive".into(), "models/tooling/mutate_model.qnt".into()],
+  ];
+  for args in &checks {
+    let code = run(args);
+    if code != ExitCode::SUCCESS {
+      return code;
+    }
+  }
+  ExitCode::SUCCESS
 }
 
 /// Runs `quint verify` with the given arguments, forwarding its exit code.
@@ -35,9 +118,21 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     eprintln!("{USAGE}");
     return ExitCode::from(2);
   }
-  let mut cmd = command(args.iter().map(String::as_str));
+  let owned: Vec<OsString> = args.iter().map(OsString::from).collect();
+  let timeout_secs = timeout_seconds();
+  let invocation = plan(&owned, is_ci(), find_heavy_queue(), find_on_path("timeout"), &timeout_secs);
+  let mut cmd = Command::new(&invocation.program);
+  cmd.args(&invocation.args);
   match cmd.status() {
-    | Ok(status) => exit_code(status),
+    | Ok(status) => {
+      if invocation.used_timeout && status.code() == Some(TIMEOUT_EXIT_CODE) {
+        eprintln!(
+          "quint verify が {timeout_secs} 秒の上限で時間切れになりました（終了コード {TIMEOUT_EXIT_CODE}）。\
+           上限を変えるには {TIMEOUT_ENV} を指定してください"
+        );
+      }
+      exit_code(status)
+    },
     | Err(error) => {
       eprintln!("quint verify を起動できない: {error}");
       ExitCode::FAILURE
@@ -53,13 +148,20 @@ where
   S: AsRef<OsStr>,
 {
   let owned: Vec<OsString> = args.into_iter().map(|arg| arg.as_ref().to_os_string()).collect();
-  let invocation = plan(&owned, is_ci(), find_heavy_queue(), find_on_path("timeout"));
+  let timeout_secs = timeout_seconds();
+  let invocation = plan(&owned, is_ci(), find_heavy_queue(), find_on_path("timeout"), &timeout_secs);
   let mut cmd = Command::new(&invocation.program);
   cmd.args(&invocation.args);
   cmd
 }
 
-fn plan(args: &[OsString], ci: bool, heavy_queue: Option<PathBuf>, timeout: Option<PathBuf>) -> Invocation {
+fn plan(
+  args: &[OsString],
+  ci: bool,
+  heavy_queue: Option<PathBuf>,
+  timeout: Option<PathBuf>,
+  timeout_secs: &str,
+) -> Invocation {
   if ci {
     return direct(args);
   }
@@ -71,25 +173,35 @@ fn plan(args: &[OsString], ci: bool, heavy_queue: Option<PathBuf>, timeout: Opti
   wrapped.push(OsString::from("--kind"));
   wrapped.push(OsString::from("apalache"));
   wrapped.push(OsString::from("--"));
-  if let Some(timeout_bin) = timeout {
+  let used_timeout = if let Some(timeout_bin) = timeout {
     wrapped.push(timeout_bin.into_os_string());
-    wrapped.push(OsString::from(TIMEOUT_SECONDS));
-  }
+    wrapped.push(OsString::from(timeout_secs));
+    true
+  } else {
+    false
+  };
   wrapped.push(OsString::from("quint"));
   wrapped.push(OsString::from("verify"));
   wrapped.extend(args.iter().cloned());
-  Invocation { program: hq.into_os_string(), args: wrapped }
+  Invocation { program: hq.into_os_string(), args: wrapped, used_timeout }
 }
 
 fn direct(args: &[OsString]) -> Invocation {
   let mut direct_args = Vec::with_capacity(args.len() + 1);
   direct_args.push(OsString::from("verify"));
   direct_args.extend(args.iter().cloned());
-  Invocation { program: OsString::from("quint"), args: direct_args }
+  Invocation { program: OsString::from("quint"), args: direct_args, used_timeout: false }
 }
 
 fn is_ci() -> bool {
   env::var_os("CI").is_some_and(|value| !value.is_empty() && value != "false" && value != "0")
+}
+
+fn absolutize(path: PathBuf) -> PathBuf {
+  if path.is_absolute() {
+    return path;
+  }
+  env::current_dir().map(|cwd| cwd.join(&path)).unwrap_or(path)
 }
 
 fn find_heavy_queue() -> Option<PathBuf> {
@@ -97,11 +209,11 @@ fn find_heavy_queue() -> Option<PathBuf> {
     if explicit.is_empty() {
       return None;
     }
-    let path = PathBuf::from(explicit);
+    let path = absolutize(PathBuf::from(explicit));
     return is_executable(&path).then_some(path);
   }
   if let Some(home) = env::var_os("HOME") {
-    let local = PathBuf::from(home).join(".local/bin/heavy-queue");
+    let local = absolutize(PathBuf::from(home).join(".local/bin/heavy-queue"));
     if is_executable(&local) {
       return Some(local);
     }
@@ -111,7 +223,7 @@ fn find_heavy_queue() -> Option<PathBuf> {
 
 fn find_on_path(name: &str) -> Option<PathBuf> {
   let path = env::var_os("PATH")?;
-  env::split_paths(&path).map(|dir| dir.join(name)).find(|candidate| is_executable(candidate))
+  env::split_paths(&path).map(|dir| absolutize(dir.join(name))).find(|candidate| is_executable(candidate))
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -150,17 +262,21 @@ mod tests {
   #[test]
   fn ci_runs_quint_verify_directly() {
     let args = os(&["--max-steps", "5", "m.qnt"]);
-    let got = plan(&args, true, Some(PathBuf::from("/hq")), Some(PathBuf::from("/bin/timeout")));
+    let got = plan(&args, true, Some(PathBuf::from("/hq")), Some(PathBuf::from("/bin/timeout")), "300");
     assert_eq!(
       got,
-      Invocation { program: OsString::from("quint"), args: os(&["verify", "--max-steps", "5", "m.qnt"]) }
+      Invocation {
+        program: OsString::from("quint"),
+        args: os(&["verify", "--max-steps", "5", "m.qnt"]),
+        used_timeout: false,
+      }
     );
   }
 
   #[test]
   fn local_with_heavy_queue_and_timeout_wraps_with_kind_apalache() {
     let args = os(&["--invariant", "inv", "m.qnt"]);
-    let got = plan(&args, false, Some(PathBuf::from("/hq")), Some(PathBuf::from("/bin/timeout")));
+    let got = plan(&args, false, Some(PathBuf::from("/hq")), Some(PathBuf::from("/bin/timeout")), "300");
     assert_eq!(
       got,
       Invocation {
@@ -176,8 +292,9 @@ mod tests {
           "verify",
           "--invariant",
           "inv",
-          "m.qnt"
+          "m.qnt",
         ]),
+        used_timeout: true,
       }
     );
   }
@@ -185,12 +302,13 @@ mod tests {
   #[test]
   fn local_with_heavy_queue_without_timeout_still_wraps_with_kind_apalache() {
     let args = os(&["--inductive-invariant", "inv", "m.qnt"]);
-    let got = plan(&args, false, Some(PathBuf::from("/hq")), None);
+    let got = plan(&args, false, Some(PathBuf::from("/hq")), None, "300");
     assert_eq!(
       got,
       Invocation {
         program: OsString::from("/hq"),
         args: os(&["run", "--kind", "apalache", "--", "quint", "verify", "--inductive-invariant", "inv", "m.qnt"]),
+        used_timeout: false,
       }
     );
   }
@@ -198,7 +316,10 @@ mod tests {
   #[test]
   fn local_without_heavy_queue_runs_quint_verify_directly() {
     let args = os(&["m.qnt"]);
-    let got = plan(&args, false, None, Some(PathBuf::from("/bin/timeout")));
-    assert_eq!(got, Invocation { program: OsString::from("quint"), args: os(&["verify", "m.qnt"]) });
+    let got = plan(&args, false, None, Some(PathBuf::from("/bin/timeout")), "300");
+    assert_eq!(
+      got,
+      Invocation { program: OsString::from("quint"), args: os(&["verify", "m.qnt"]), used_timeout: false }
+    );
   }
 }

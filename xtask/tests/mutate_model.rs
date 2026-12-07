@@ -205,12 +205,18 @@ fn usage_errors_exit_with_their_codes() {
 #[test]
 fn mutate_model_wraps_quint_verify_with_heavy_queue_when_local() {
   let repo = Repo::new("hq-wrap", SPEC, &definition(&rejected_mutants()));
+  fs::write(repo.dir.join("def2.json"), definition(&rejected_mutants())).expect("second definition is written");
   let log = repo.dir.join("hq.log");
   let hq = repo.dir.join("bin/heavy-queue");
   fs::write(
     &hq,
     "#!/bin/sh\n\
-     printf '%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
+     if [ -n \"${HEAVY_QUEUE_HELD:-}\" ]; then\n\
+       printf 'held:%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
+     else\n\
+       printf 'new:%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
+       export HEAVY_QUEUE_HELD=\"stub-apalache-ticket\"\n\
+     fi\n\
      while [ $# -gt 0 ]; do\n\
        if [ \"$1\" = \"--\" ]; then shift; break; fi\n\
        shift\n\
@@ -219,6 +225,55 @@ fn mutate_model_wraps_quint_verify_with_heavy_queue_when_local() {
   )
   .expect("heavy-queue stub is written");
   fs::set_permissions(&hq, fs::Permissions::from_mode(0o755)).expect("heavy-queue stub is executable");
+  let timeout_stub = repo.dir.join("bin/timeout");
+  fs::write(&timeout_stub, "#!/bin/sh\nshift\nexec \"$@\"\n").expect("timeout stub is written");
+  fs::set_permissions(&timeout_stub, fs::Permissions::from_mode(0o755)).expect("timeout stub is executable");
+
+  // Use relative PATH and relative FRAKTORY_HEAVY_QUEUE to verify resolution before current_dir(copy).
+  let path = format!("bin:{}", env::var("PATH").unwrap_or_default());
+  let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["mutate-model", "def.json", "def2.json"])
+    .current_dir(&repo.dir)
+    .env("PATH", path)
+    .env("FRAKTORY_HEAVY_QUEUE", "bin/heavy-queue")
+    .env("HQ_LOG", &log)
+    .env_remove("CI")
+    .env_remove("HEAVY_QUEUE_HELD")
+    .env_remove("FRAKTORY_APALACHE_SLOT")
+    .output()
+    .expect("xtask runs");
+  assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+  let calls = fs::read_to_string(&log).expect("hq log is written");
+  let new_lines: Vec<&str> = calls.lines().filter(|line| line.starts_with("new:")).collect();
+  let held_lines: Vec<&str> = calls.lines().filter(|line| line.starts_with("held:")).collect();
+  assert_eq!(new_lines.len(), 1, "expected exactly 1 outer apalache ticket:\n{calls}");
+  assert!(new_lines[0].starts_with("new:run --kind apalache -- "), "unexpected outer call: {}", new_lines[0]);
+  assert_eq!(held_lines.len(), 12, "2 definitions x 3 mutants x 2 invariants:\n{calls}");
+  for line in held_lines {
+    assert!(line.starts_with("held:run --kind apalache -- "), "unexpected heavy-queue call: {line}");
+    assert!(line.contains("quint verify --max-steps 5 --invariant "), "missing quint verify: {line}");
+  }
+}
+
+#[test]
+fn mutate_model_reports_timeout_reason_on_exit_code_124() {
+  let repo = Repo::new("timeout-124", SPEC, &definition(&rejected_mutants()));
+  let hq = repo.dir.join("bin/heavy-queue");
+  fs::write(
+    &hq,
+    "#!/bin/sh\n\
+     export HEAVY_QUEUE_HELD=\"stub-apalache-ticket\"\n\
+     while [ $# -gt 0 ]; do\n\
+       if [ \"$1\" = \"--\" ]; then shift; break; fi\n\
+       shift\n\
+     done\n\
+     exec \"$@\"\n",
+  )
+  .expect("heavy-queue stub is written");
+  fs::set_permissions(&hq, fs::Permissions::from_mode(0o755)).expect("heavy-queue stub is executable");
+  let timeout_stub = repo.dir.join("bin/timeout");
+  fs::write(&timeout_stub, "#!/bin/sh\nexit 124\n").expect("timeout stub is written");
+  fs::set_permissions(&timeout_stub, fs::Permissions::from_mode(0o755)).expect("timeout stub is executable");
 
   let path = format!("{}:{}", repo.dir.join("bin").display(), env::var("PATH").unwrap_or_default());
   let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
@@ -226,17 +281,12 @@ fn mutate_model_wraps_quint_verify_with_heavy_queue_when_local() {
     .current_dir(&repo.dir)
     .env("PATH", path)
     .env("FRAKTORY_HEAVY_QUEUE", &hq)
-    .env("HQ_LOG", &log)
     .env_remove("CI")
     .env_remove("HEAVY_QUEUE_HELD")
+    .env_remove("FRAKTORY_APALACHE_SLOT")
     .output()
     .expect("xtask runs");
-  assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-  let calls = fs::read_to_string(&log).expect("hq log is written");
-  let lines: Vec<&str> = calls.lines().collect();
-  assert_eq!(lines.len(), 6, "3 mutants x 2 invariants: {calls}");
-  for line in lines {
-    assert!(line.starts_with("run --kind apalache -- "), "unexpected heavy-queue call: {line}");
-    assert!(line.contains("quint verify --max-steps 5 --invariant "), "missing quint verify: {line}");
-  }
+  assert_eq!(output.status.code(), Some(1));
+  let stderr = text(&output.stderr);
+  assert!(stderr.contains("300 秒の上限で時間切れになった（終了コード 124）"), "stderr: {stderr}");
 }

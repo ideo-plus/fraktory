@@ -1,4 +1,5 @@
-//! Integration tests of `xtask quint-verify` with `heavy-queue`, `timeout`, and `quint` replaced by stubs.
+//! Integration tests of `xtask quint-verify` and `xtask verify-model` with `heavy-queue`, `timeout`, and `quint`
+//! replaced by stubs.
 
 use std::{
   env, fs,
@@ -8,7 +9,12 @@ use std::{
 };
 
 const HEAVY_QUEUE_STUB: &str = r#"#!/bin/sh
-printf 'heavy-queue:%s\n' "$*" > "$LOG_FILE"
+if [ -n "${HEAVY_QUEUE_HELD:-}" ]; then
+  printf 'heavy-queue(held):%s\n' "$*" >> "$LOG_FILE"
+else
+  printf 'heavy-queue(new):%s\n' "$*" >> "$LOG_FILE"
+  export HEAVY_QUEUE_HELD="stub-apalache-ticket"
+fi
 if [ "${STUB_HQ_EXIT:-}" != "" ]; then
   exit "$STUB_HQ_EXIT"
 fi
@@ -24,6 +30,9 @@ exec "$@"
 
 const TIMEOUT_STUB: &str = r#"#!/bin/sh
 printf 'timeout:%s\n' "$*" >> "$LOG_FILE"
+if [ "${STUB_TIMEOUT_EXIT:-}" != "" ]; then
+  exit "$STUB_TIMEOUT_EXIT"
+fi
 shift
 exec "$@"
 "#;
@@ -67,7 +76,10 @@ impl Sandbox {
       .env("PATH", self.dir.join("bin"))
       .env("LOG_FILE", self.log_file())
       .env_remove("CI")
-      .env_remove("HEAVY_QUEUE_HELD");
+      .env_remove("HEAVY_QUEUE_HELD")
+      .env_remove("FRAKTORY_APALACHE_SLOT")
+      .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
+      .env_remove("QUINT_VERIFY_MAX_STEPS");
     cmd
   }
 
@@ -98,7 +110,7 @@ fn local_run_wraps_with_heavy_queue_kind_apalache_and_timeout() {
   assert_eq!(
     log,
     format!(
-      "heavy-queue:run --kind apalache -- {} 300 quint verify --max-steps 5 --invariant inv m.qnt\n\
+      "heavy-queue(new):run --kind apalache -- {} 300 quint verify --max-steps 5 --invariant inv m.qnt\n\
        timeout:300 quint verify --max-steps 5 --invariant inv m.qnt\n\
        quint:verify --max-steps 5 --invariant inv m.qnt\n",
       timeout_path.display()
@@ -126,6 +138,45 @@ fn forwards_exit_codes_from_heavy_queue_and_quint() {
   let mut quint_fail = box_.cmd(&["quint-verify", "m.qnt"]);
   quint_fail.env("FRAKTORY_HEAVY_QUEUE", "").env("STUB_QUINT_EXIT", "1");
   assert_eq!(run(quint_fail).status.code(), Some(1));
+}
+
+#[test]
+fn timeout_exit_code_124_prints_reason_to_stderr() {
+  let box_ = Sandbox::new("timeout");
+  let mut cmd = box_.cmd(&["quint-verify", "m.qnt"]);
+  cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue()).env("STUB_TIMEOUT_EXIT", "124");
+  let out = run(cmd);
+  assert_eq!(out.status.code(), Some(124));
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("300 秒の上限で時間切れになりました（終了コード 124）"), "stderr: {stderr}");
+}
+
+#[test]
+fn verify_model_acquires_a_single_apalache_ticket_for_all_four_checks() {
+  let box_ = Sandbox::new("verify-model");
+  let mut cmd = box_.cmd(&["verify-model"]);
+  cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue());
+  let out = run(cmd);
+  assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+  let log = box_.read_log();
+  let new_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(new):")).count();
+  let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
+  let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
+  assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
+  assert_eq!(held_tickets, 4, "expected 4 nested in-slot calls:\n{log}");
+  assert_eq!(quint_calls, 4, "expected 4 quint verify calls:\n{log}");
+}
+
+#[test]
+fn relative_path_and_heavy_queue_override_resolve_to_absolute_paths() {
+  let box_ = Sandbox::new("relative");
+  let mut cmd = box_.cmd(&["quint-verify", "m.qnt"]);
+  cmd.env("PATH", "bin").env("FRAKTORY_HEAVY_QUEUE", "bin/heavy-queue");
+  let out = run(cmd);
+  assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+  let log = box_.read_log();
+  let abs_timeout = box_.dir.join("bin/timeout");
+  assert!(log.contains(&abs_timeout.display().to_string()), "expected absolute timeout path in:\n{log}");
 }
 
 #[test]
