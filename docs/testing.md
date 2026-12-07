@@ -131,7 +131,7 @@ mise run verify-model
 - マージの前の条件を通り、マージの最後の観測が PR はキューにあると言うなら、PARTIAL_SUCCESS を返す（`queuedIsPartialSuccess`）
 - base にマージキューが無いと読めたときだけ `gh pr merge` を使う（`mergeQueueNeverAutoMerges`）
 - 求めるのはまだ観測していないものだけで、観測の種類の数（10）を超えない（`observationLoopStops`）
-- 再評価の待ちは `timeout / poll + 1` 回以内の読み取りで止まる（`waitStops`）。期限まで読めなかったときだけ RunUnreadable にし（`unreadableOnlyAtDeadline`）、完了を読めばその結論を使う（`completedIsUsed`）
+- 再評価の待ちは `timeout / poll + 2` 回以内の読み取りで止まる（`waitStops`）。期限まで読めなかったときだけ RunUnreadable にし（`unreadableOnlyAtDeadline`）、完了を読めばその結論を使う（`completedIsUsed`）
 
 キューに入ったかと、`gh pr merge` を使ったかの2つの不変条件は、判断の道筋ではなく選んだ答えから決めます。判断を崩す変異が、不変条件の側まで巻き込まないようにするためです。どの手も直前の状態を見ずに結果を決め、2種類の手はそれぞれ別の変数を書くので、2手で到達できる状態がすべての状態です。必須の CI の `--max-steps 5` で足ります。
 

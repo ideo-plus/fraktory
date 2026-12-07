@@ -514,10 +514,11 @@ proptest! {
     }
   }
 
-  // MergePr.lean の RunWait.wait_stops。k 回目の読み取りが k * poll 秒の後なら、timeout / poll + 1 回以内に止まる。
+  // MergePr.lean の RunWait.wait_stops。k 番目（0 から）の読み取りが k * poll 秒の後なら、timeout / poll + 2 回以内に
+  // 止まる。
   #[test]
   fn the_wait_stops(reads in proptest::collection::vec(run_read(), 0..8), poll in 1..=5_u64, timeout in 0..=12_u64) {
-    let bound = timeout / poll + 1;
+    let bound = timeout / poll + 2;
     let mut stopped = false;
     for k in 0..bound {
       let read = reads.get(usize::try_from(k).unwrap()).copied().unwrap_or(RunRead::InProgress);

@@ -194,7 +194,8 @@ module merge_pr {
   // 呼び出し側の待ちのループ。k 回目（0 から）の読み取りは、dispatch から k * poll 秒の後に行う。
   // 読み取りの答えの列が尽きる前に止まることは、不変条件 waitStops が確かめる。
   pure def waitLoop(reads: List[str], poll: int, timeout: int): (str, int, int) =
-    range(0, reads.length()).foldl(("ReadAgain", 0, 0), (acc, k) =>
+    // Apalache は範囲の上限に定数を求めるので、答えの列の長さ（READS_LENGTH）で回す。
+    range(0, READS_LENGTH).foldl(("ReadAgain", 0, 0), (acc, k) =>
       if (acc._1 != "ReadAgain") acc
       else (afterRead(reads[k], k * poll, timeout), k + 1, k * poll))
 
@@ -214,7 +215,7 @@ module merge_pr {
   pure val RUN_READS = Set("Unreadable", "InProgress", "Completed")
   pure val POLLS = Set(1, 2)
   pure val TIMEOUTS = Set(0, 1, 3)
-  // 読み取りの答えの列の長さ。期限 3 秒、間隔 1 秒で、読み取りは最大 3 / 1 + 1 = 4 回。
+  // 読み取りの答えの列の長さ。期限 3 秒、間隔 1 秒で、読み取りは最大 4 回（期限の 3 秒の読み取りで止まる）。
   pure val READS_LENGTH = 5
 
   pure val NEEDS = Set(
@@ -369,11 +370,12 @@ module merge_pr {
     needs.indices().forall(i => needs.indices().forall(j => i != j implies needs[i] != needs[j])),
   }
 
-  // 再評価の待ちは、期限と間隔で決まる回数（timeout / poll + 1）以内の読み取りで止まる（#61）。
+  // 再評価の待ちは、期限と間隔で決まる回数（timeout / poll + 2）以内の読み取りで止まる（#61）。0 から数えて
+  // timeout / poll + 1 番目の読み取りは、期限より後に行うので、何を読んでも読み直さない。
   val waitStops =
     wait_result != "" implies and {
       wait_result != "ReadAgain",
-      wait_count <= wait_timeout / wait_poll + 1,
+      wait_count <= wait_timeout / wait_poll + 2,
     }
 
   // 読み直すのは期限の前だけで、期限まで読めなかったときだけ RunUnreadable（FAIL）にする。完了を読めば、期限に

@@ -354,11 +354,11 @@ theorem RunWait.after_spec (read : RunRead) (elapsed timeout : Std.U64) :
       (w = .Finish .RunUnreadable → read = .Unreadable ∧ timeout.val ≤ elapsed.val) ∧
       (w = .Finish .TimedOut → read = .InProgress ∧ timeout.val ≤ elapsed.val) ⦄ := by
   unfold RunWait.after
-  cases read <;> simp only <;> (try split) <;> simp_all <;> scalar_tac
+  cases read <;> (try simp only []) <;> (try split) <;> simp [WP.spec_ok] <;> scalar_tac
 
-/-- 再評価の待ちは止まる。呼び出し側が k 回目（0 から）の読み取りを dispatch から `k * poll` 秒以上の後に行うなら、
-`timeout / poll + 1` 回目の読み取りでは、何を読んでも読み直さない。時計が進むことは呼び出し側（xtask）が
-`Instant` で守り、ここでは証明しない。
+/-- 再評価の待ちは止まる。呼び出し側が k 番目（0 から）の読み取りを dispatch から `k * poll` 秒以上の後に行うなら、
+`timeout / poll + 1` 番目の読み取りでは、何を読んでも読み直さない。読み取りは `timeout / poll + 2` 回以内で
+終わる。時計が進むことは呼び出し側（xtask）が `Instant` で守り、ここでは証明しない。
 
 Quint: `models/tooling/merge_pr.qnt` の `waitStops` -/
 theorem RunWait.wait_stops (read : RunRead) (elapsed timeout : Std.U64) (poll : Nat) (hpoll : 0 < poll)
