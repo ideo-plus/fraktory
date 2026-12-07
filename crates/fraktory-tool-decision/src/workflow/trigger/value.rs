@@ -29,7 +29,7 @@ impl Value {
       | Self::Undefined | Self::Null => false,
       | Self::Boolean(value) => value,
       | Self::Number(value) => value != 0,
-      | Self::Text(id) => id != 0,
+      | Self::Text(_) => true,
       | Self::Object(_) => true,
     }
   }

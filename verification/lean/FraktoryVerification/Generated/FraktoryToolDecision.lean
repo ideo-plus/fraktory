@@ -5175,7 +5175,7 @@ def workflow.trigger.value.Value.truthy
   | workflow.trigger.value.Value.Null => ok false
   | workflow.trigger.value.Value.Boolean value => ok value
   | workflow.trigger.value.Value.Number value => ok (value != 0#u64)
-  | workflow.trigger.value.Value.Text id => ok (id != 0#u32)
+  | workflow.trigger.value.Value.Text _ => ok true
   | workflow.trigger.value.Value.Object _ => ok true
 
 /-- [fraktory_tool_decision::workflow::trigger::evaluate::CAPACITY]
