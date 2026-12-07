@@ -423,23 +423,41 @@ theorem notIsBool (child : Std.Usize) (values : Array Value 64#usize) (index : S
   unfold value_of
   step*
 
-/-- `&&` の節は、左か右の値そのもので、真になるのは両方が真のとき。
+/-- `&&` の節は、左が真なら右の値、偽なら左の値そのもの。
 
 Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`and`） -/
 theorem andKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
-    value_of (.And l r) values index ⦃ v => (v = At values l index ∨ v = At values r index) ∧
-      (Truthy v ↔ Truthy (At values l index) ∧ Truthy (At values r index)) ⦄ := by
+    value_of (.And l r) values index ⦃ v => (Truthy (At values l index) → v = At values r index) ∧
+      (¬ Truthy (At values l index) → v = At values l index) ⦄ := by
   unfold value_of
-  step*
+  step as ⟨ a, ha ⟩
+  subst ha
+  step as ⟨ b, hb ⟩
+  split
+  · rename_i hbt
+    step as ⟨ c, hc ⟩
+    exact ⟨fun _ => hc, fun hn => absurd (hb.mp hbt) hn⟩
+  · rename_i hbf
+    simp only [WP.spec_ok]
+    exact ⟨fun ht => absurd (hb.mpr ht) hbf, fun _ => rfl⟩
 
-/-- `||` の節は、左か右の値そのもので、真になるのはどちらかが真のとき。
+/-- `||` の節は、左が真なら左の値、偽なら右の値そのもの。
 
 Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`or`） -/
 theorem orKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
-    value_of (.Or l r) values index ⦃ v => (v = At values l index ∨ v = At values r index) ∧
-      (Truthy v ↔ Truthy (At values l index) ∨ Truthy (At values r index)) ⦄ := by
+    value_of (.Or l r) values index ⦃ v => (Truthy (At values l index) → v = At values l index) ∧
+      (¬ Truthy (At values l index) → v = At values r index) ⦄ := by
   unfold value_of
-  step*
+  step as ⟨ a, ha ⟩
+  subst ha
+  step as ⟨ b, hb ⟩
+  split
+  · rename_i hbt
+    simp only [WP.spec_ok]
+    exact ⟨fun _ => rfl, fun hn => absurd (hb.mp hbt) hn⟩
+  · rename_i hbf
+    step as ⟨ c, hc ⟩
+    exact ⟨fun ht => absurd (hb.mpr ht) hbf, fun _ => hc⟩
 
 /-- `==` の節は、左右が同じときだけ真の、真偽値。
 
