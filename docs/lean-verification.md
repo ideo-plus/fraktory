@@ -32,6 +32,9 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `workflow::test_merge`、`workflow::merge_group_head`（CI の checkout が、イベントの名指すコミットか）
 - `workflow::lean_changes::BaseSource::of`、`workflow::lean_changes::decide`、`workflow::lean_changes::Reason::runs`、`workflow::lean_changes::any_relevant`（CI で Lean の検査を走らせるか）
 - `workflow::all_succeeded`、`workflow::queue_pr_number`（`Fraktory CI Gate` の集約と、マージキューの PR 番号。中で呼ぶ `succeeded` も辿られる）
+- `workflow::trivy::Finding::new`、`workflow::trivy::occurrences`、`workflow::trivy::decide`、`workflow::trivy::Verdict::passes`（Trivy の結果を数えるか、ID ごとの件数、失敗にするか。中で呼ぶ `Finding::counted` と `any_counted` も辿られる）
+- `workflow::weekly::decide`、`workflow::weekly::Reason::runs`、`workflow::weekly::failed`（schedule で main が進んだか、issue に載せるジョブ）
+- `workflow::weekly::Durations::of`、`workflow::weekly::checker_ms`、`workflow::weekly::explored_states`、`workflow::weekly::explore_ms`、`workflow::weekly::starts_checker`（Veil の検査の所要時間の分け方と、ログから読む数。中で呼ぶ `last_number` も辿られる）
 
 `crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
@@ -43,7 +46,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
-- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に、workflow の判断の証明を `Workflow.lean` に置きます。`Gate.lean`、`MutateModel.lean`、`Workflow.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`、`models/tooling/workflow.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。`MergePr.lean` の定理は #46 からの名前を保ち、`models/tooling/merge_pr.qnt` の不変条件を各定理の説明の `Quint:` の行で指します。
+- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に、workflow の判断の証明を `Workflow.lean` に、security と週1回の検証の判断の証明を `SecurityWeekly.lean` に置きます。`Gate.lean`、`MutateModel.lean`、`Workflow.lean`、`SecurityWeekly.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`、`models/tooling/workflow.qnt`、`models/tooling/security_weekly.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。`MergePr.lean` の定理は #46 からの名前を保ち、`models/tooling/merge_pr.qnt` の不変条件を各定理の説明の `Quint:` の行で指します。
 - `verification/lean/FraktoryVerification/Quint/` は、Quint のモデルから生成した命題と、その証明です。Aeneas の生成物とは別の仕組みで、生成物は `Quint/Generated/` に置きます。翻訳の表と検査は [quint-lean.md](quint-lean.md) にあります。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
@@ -134,10 +137,17 @@ mise run verify-lean
 | `workflow::lean_changes::decide`、`Reason::runs`、`any_relevant`、`BaseSource::of` | どの入力でも panic せず、まだ観測していない項目だけを求め、base が空か `0` だけ・またはコミットでなければ必ず走らせ、飛ばすのは base がコミットで関係するファイルが変わっていないと観測したときだけで、そのときは必ず飛ばす（Quint の `leanNoBaseRuns`、`leanOtherEventsRun`、`leanSkipNeedsNoRelevantChange`、`leanUnchangedSkips`） | `Workflow.lean` の `lean_decide_observe_spec`、`leanNoBaseRuns`、`leanSkipNeedsNoRelevantChange`、`leanUnchangedSkips`、`lean_any_relevant_no_panic`、`of_no_panic` |
 | `workflow::all_succeeded`、`workflow::succeeded` | `Fraktory CI Gate` を通すのは、5つの結果がどれもちょうど `success` のときだけ。`Check unresolved comments` に success を載せるのは、再評価がちょうど `success` のときだけ（Quint の `gatePassesOnlyWhenAllSucceed`、`statusSuccessOnlyOnSuccess`） | `Workflow.lean` の `gatePassesOnlyWhenAllSucceed`、`statusSuccessOnlyOnSuccess`（補題 `equal_spec`） |
 | `workflow::queue_pr_number` | どの ref でも panic せず、番号を返すなら、番号は空でなく ref の中にある（Quint の `queueNumberNeedsQueueRef` の一部） | `Workflow.lean` の `queueNumberNeedsQueueRef` |
+| `workflow::trivy::Finding::new`、`Finding::counted` | `status_fail` を立てるのは Status がちょうど `FAIL` のときだけ。数えるのは、脆弱性と秘密の全部と、`status_fail` の立った設定の誤り（Quint の `trivyMisconfigurationNeedsFail`） | `SecurityWeekly.lean` の `new_spec`、`counted_spec`、`trivyMisconfigurationNeedsFail` |
+| `workflow::trivy::decide`、`Verdict::passes` | レポートが無いか空なら MissingReport。あれば、数える結果があるときだけ Found、無ければ Clean。失敗にしないのは Clean のときだけ（Quint の `trivyMissingReportFails`、`trivyFoundIffCounted`、`trivyCleanWithoutCounted`） | `SecurityWeekly.lean` の `trivyMissingReportFails`、`trivyFoundIffCounted`、`passes_spec` |
+| `workflow::trivy::occurrences` | どの並びでも panic せず（足し算はあふれない）、その ID の数える結果の数を返す。Found は、ある ID の件数が正であることと同じ（Quint の `trivyCountsAreCountedFindings`、`trivyFoundIffTableHasRows`） | `SecurityWeekly.lean` の `trivyCountsAreCountedFindings`、`trivyFoundIffTableHasRows` |
+| `workflow::weekly::decide`、`Reason::runs` | schedule でなければ NotScheduled。schedule なら、前回の head を読む前は ObservePrevious、読んだ後は必ず終わり、今の main と同じなら Unchanged、違えば Moved。動かさないのは Unchanged のときだけで、Unchanged は schedule で前回の head と今の main が同じときだけ（Quint の `changesOtherEventsRun`、`changesScheduleAsksPrevious`、`changesSameHeadSkips`、`changesMovedRuns`、`changesSkipNeedsSameHead`） | `SecurityWeekly.lean` の `changesOtherEventsRun`、`changesScheduleAsksPrevious`、`changes_observed_finishes`、`changesSameHeadSkips`、`changesSkipNeedsSameHead`、`runs_spec` |
+| `workflow::weekly::checker_ms`、`explored_states`、`explore_ms`、`starts_checker` | どのログでも panic せず、読んだ範囲はログに収まる空でない ASCII の数字の並び（Quint の `veilReadsTheLastNumber` の一部。前後の文字列と、最後の一致であることは MBT と proptest で確かめる） | `SecurityWeekly.lean` の `veilReadsADigitRun`、`checker_ms_spec`、`explored_states_spec`、`explore_ms_spec`、`starts_checker_no_panic` |
+| `workflow::weekly::Durations::of` | どの入力でも panic せず、合計は i64 に収まる限り終了 − 開始で、収まらないときだけ `None`。起動の行が無ければ構築と探索は `None`。あれば、3つとも収まるとき構築 + 探索 = 合計（Quint の `veilTotalIsEndMinusStart`、`veilNoMarkerUnknown`、`veilSplitSumsToTotal`） | `SecurityWeekly.lean` の `veilTotalIsEndMinusStart`、`veilNoMarkerUnknown`、`veilSplitSumsToTotal` |
+| `workflow::weekly::failed` | 結果がちょうど `failure` か `cancelled` のときだけ `true`（Quint の `reportSelectsFailureAndCancelled`） | `SecurityWeekly.lean` の `reportSelectsFailureAndCancelled` |
 
 単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）とキューに入ったこと（`QueuedAfterEveryCheck`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。
 
-証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、`gate` の行は #54、`workflow` の行は #83、それ以外は PR2 で確認）。
+証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、`gate` の行は #54、`workflow` の行は #83、`workflow::trivy` と `workflow::weekly` の行は #86、それ以外は PR2 で確認）。
 
 | 壊し方 | 落ちた証明 |
 | --- | --- |
@@ -155,6 +165,8 @@ mise run verify-lean
 | `mutate_model::Verdict::rejected` の `&&` を `||` に緩める（#73） | `MutateModel.lean` の `rejected_spec`（`false.Matched`、`true.Passed`、`true.Unreadable`、`true.Differs` の 4 ケースで失敗） |
 | `workflow::trigger::Value::truthy` で、空の文字列（`Text(0)`）も真にする（#83） | `Workflow.lean` の `truthy_spec`（`Text` の場合で `¬↑a = 0` を示せない） |
 | `workflow::all_succeeded` で、Lean の結果を見ない（`succeeded(lean) \|\| succeeded(check)`）（#83） | `Workflow.lean` の `gatePassesOnlyWhenAllSucceed` |
+| `workflow::trivy::Finding::counted` で、設定の誤りを Status に関係なく数える（#86） | `SecurityWeekly.lean` の `counted_spec` |
+| `workflow::weekly::decide` で、前回の run が無い（空の）ときも Unchanged にする（#86） | `SecurityWeekly.lean` の `changesSameHeadSkips`、`changesSkipNeedsSameHead` |
 
 ## 導入方式の比較
 

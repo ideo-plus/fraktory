@@ -7,11 +7,17 @@
 //! - [`all_succeeded`]: whether the required check `Fraktory CI Gate` passes (`cargo xtask ci-gate`).
 //! - [`queue_pr_number`] and [`succeeded`]: the pull request of a merge group, and the state of `Check unresolved
 //!   comments` on it (`cargo xtask merge-group-pr` and `cargo xtask merge-group-status`).
+//! - [`trivy`]: the summary of the Trivy scans of `security.yml` (`cargo xtask trivy-summary`).
+//! - [`weekly`]: whether `verification-weekly.yml` goes on, the summary of its Veil check, and the issue of a failed
+//!   scheduled run (`cargo xtask weekly-changes`, `cargo xtask veil-check`, `cargo xtask weekly-issue`).
 //!
-//! The reference model is `models/tooling/workflow.qnt`.
+//! The reference model is `models/tooling/workflow.qnt`, and `models/tooling/security_weekly.qnt` for [`trivy`] and
+//! [`weekly`].
 
 pub mod lean_changes;
 pub mod trigger;
+pub mod trivy;
+pub mod weekly;
 
 mod bytes;
 mod checkout;

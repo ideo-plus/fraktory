@@ -20,17 +20,9 @@
 
 > 手元の Mac で重い処理を流すときは `/Users/j5ik2o/.local/bin/heavy-queue` の列を通します。cargo・aislop・`quint run` は `/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>`、`quint verify`（Apalache）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...`、Lean（`lake build`・`lake env lean`・Charon・Aeneas・`mise run verify-lean`・`mise run lean-build`・`mise run quint-lean itf` 等）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind lean -- <コマンド>`（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの札とは上限まで並んで走る）、計測とベンチは `--exclusive` で包みます。`--kind` と `--priority`・`--exclusive` は併用できません。`mise run verify-model`・`mutate-model`・`verify-lean`・`lean-build`・`quint-lean itf` は入口で全体1枚の種類の札を取るため、外側から包むときも同じ `--kind` を付けてください（通常の枠の中からは終了コード 2 で止まります）。CI（GitHub Actions）では heavy-queue を使わず、自分で起こした処理は PID で止めます。
 
-例外が2つあります。
+Lean は、ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）も含めて、heavy-queue の外では流しません。
 
-1つ目は、ビルドを伴わない Lean の証明ファイル1つの検査（`lake env lean <ファイル>`）です。次の5つの条件を守れば、列の外で流してかまいません。
-
-- 1つのワーカーが同時に流すのは1本までにする。
-- 新しいビルドを起こさない。依存のビルドが始まったら止めて、列に戻す。
-- 最初の1回で所要時間と最大メモリを測り、2分か4GB を超えたら列に戻す。
-- 流す前に、5分の load average が35未満であることを確かめる。
-- 流す前に、`/Users/j5ik2o/.local/bin/heavy-queue status` で `--exclusive`（独占）の札が実行中でないことを確かめる。実行中なら、独占の計測の数字の意味を守るため、終わるまで待つ。
-
-2つ目は、`mise run check`（`cargo xtask check`）、`scripts/takt/merge-pr.sh`、`scripts/takt/gate.sh`、`scripts/mutate-model-changes.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。`gate.sh` 自身は cargo を包まないので、手元で流すときは入口ごと包みます（`quint` と `qnt-mutants` のゲートは `heavy-queue run --kind apalache -- scripts/takt/gate.sh <ゲート>`、`lean` は `heavy-queue run --kind lean -- scripts/takt/gate.sh lean`、そのほかは `heavy-queue run -- scripts/takt/gate.sh <ゲート>`）。理由は [docs/tooling.md](docs/tooling.md) にあります。
+例外は、`mise run check`（`cargo xtask check`）、`scripts/takt/merge-pr.sh`、`scripts/takt/gate.sh`、`scripts/mutate-model-changes.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。`gate.sh` 自身は cargo を包まないので、手元で流すときは入口ごと包みます（`quint` と `qnt-mutants` のゲートは `heavy-queue run --kind apalache -- scripts/takt/gate.sh <ゲート>`、`lean` は `heavy-queue run --kind lean -- scripts/takt/gate.sh lean`、そのほかは `heavy-queue run -- scripts/takt/gate.sh <ゲート>`）。理由は [docs/tooling.md](docs/tooling.md) にあります。
 
 ## ロジックは Rust に寄せる
 
