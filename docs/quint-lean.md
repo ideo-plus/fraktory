@@ -77,13 +77,19 @@ inductive Reachable : State → Prop
 
 ### 集合と写像の表し方
 
-試作で3つの候補を比べ、集合は `Finset`、写像は `Finmap` に決めました。試作では、`value_rules.qnt` の `EDGE_WEIGHTS`（写像の鍵の集合を値に写した集合）の全順序の性質と、`Next` の決定可能性と、`Reachable` の帰納法の証明を、それぞれの表し方で書きました。
+集合は `Finset`、写像は `Finmap` に決めました。試作は次の3つのファイルで、どれも `lake env lean` で通しました。
+
+- `Finset` と、写像を鍵と値の組のリストで表した形で、`EDGE_WEIGHTS`（写像の鍵の集合を値に写した集合）の全順序の性質を `decide` で確かめた。
+- `Finset` と `Finmap` で、同じ全順序の性質と、並びの違う2つの写像が等しいことを `decide` で確かめ、`Finmap` を欄に持つ構造体に `DecidableEq` を導出した。ファイル全体の検査は約10秒だった。
+- 写像を使わない小さなモデルで、`Next`（`∃ x ∈ Finset.filter …` を含む）が `decide` で判定できることと、`Reachable` の帰納法の証明を確かめた。
+
+どの試作でも、公理は Lean の標準の3つだけでした。そのうえで、候補を次のように比べました。集合も写像も `List` の上に自前で作る案は、試作せず、等しさの意味から外しました。
 
 | 候補 | 結果 |
 | --- | --- |
-| 集合も写像も `List` の上に自前で作る | 等しさがリストの並びで決まり、Quint の集合や写像の等しさ（要素の集まりが同じなら等しい）と合わない。等しさを別に定義すると、`decide` と証明の補題を自前で揃えることになる |
-| 集合は `Finset`、写像は鍵と値の組の `List` | 集合は問題ない。写像の等しさが並びで決まるので、状態に写像を持つモデルで `σ'.m = e` が Quint と違う意味になる |
-| 集合は `Finset`、写像は `Finmap`（採用） | どちらも等しさが要素の集まりで決まり、Quint と同じ意味になる。`decide` がカーネルの計算で通り（6要素の写像を使う全順序の検査を含む試作のファイルが、全体で約10秒）、公理は Lean の標準の3つだけで済む。mathlib はすでに Aeneas の依存として入っている |
+| 集合も写像も `List` の上に自前で作る | 等しさが並びで決まり、Quint の集合や写像の等しさ（要素の集まりが同じなら等しい）と合わない。等しさを別に定義すると、`decide` と証明の補題を自前で揃えることになる |
+| 集合は `Finset`、写像は鍵と値の組の `List` | 全順序の性質は `decide` で通った。ただし写像の等しさが並びで決まるので、状態に写像を持つモデルで `σ'.m = e` が Quint と違う意味になる |
+| 集合は `Finset`、写像は `Finmap`（採用） | どちらも等しさが要素の集まりで決まり、Quint と同じ意味になる。`decide` がカーネルの計算で通る。mathlib はすでに Aeneas の依存として入っている |
 
 ### 部分関数と、定義されている条件（`_defined`）
 
@@ -193,7 +199,7 @@ mise run quint-lean itf        # 訳の正しさの検査（先に lean-build �
 
 ## 負の対照
 
-3つの検査が落とすべきものを落とすことは、次で確かめます。リポジトリの写しを1か所ずつ壊し、検査が期待した理由で落ちることを見ます。壊さない写しで3つとも通ることも先に確かめます。
+3つの検査が落とすべきものを落とすことは、次で確かめます。リポジトリの写しを1か所ずつ壊し、検査が期待した理由で落ちることを見ます。issue の完了条件の4つに、Quint の版の食い違いを足しています。壊さない写しで3つとも通ることも先に確かめます。
 
 ```sh
 mise run lean-build        # Lean の依存を用意する
@@ -203,6 +209,7 @@ mise run test-quint-lean   # cargo xtask quint-lean controls
 | 壊し方 | 落ちる検査と理由 |
 | --- | --- |
 | 生成物を手で書き換える（`totalAttempts` の `+ 1` を `+ 2` に） | 同期。「.qnt と同期していない」 |
+| 生成物の `-- quint <版>` の行を別の版にする | 同期。「quint 0.0.1 で生成されているが、今の quint は …」 |
 | 変換器の訳を崩す（`any` を `∧` と訳す） | 訳の正しさ。実行記録の最初の手 `Next t0_s0 t0_s1` が偽になる |
 | 証明の1つ（`namesAreDistinct_holds`）を `sorry` にする | 証明。「決めた公理の外のものに頼る: [sorryAx]」 |
 | `.qnt` に不変条件を1つ足し、証明を書かない | 証明。「`totalAttemptsAreNotZero_stmt` を型に持つ定理がない」 |
@@ -236,7 +243,7 @@ mise run quint-lean-mutants
 
 ## CI
 
-検査は `ci.yml` の `Lean proofs` のジョブで動き、`Fraktory CI Gate` の必須の検査に含まれます。ジョブは、`models/`、`crates/quint-lean/`、`xtask/` などが変わったときにも動くようにしました（ほかの置き場所は [lean-verification.md](lean-verification.md) の「CI」）。順番は、同期の検査、Aeneas の生成物の検査、`lake build`（証明の検査を含む）、訳の正しさの検査です。Quint と Quint の Rust の評価器は、このジョブで入れます。
+検査は `ci.yml` の `Lean proofs` のジョブで動き、`Fraktory CI Gate` の必須の検査に含まれます。ジョブは、`models/`、`crates/quint-lean/`、`xtask/` が変わったときにも動くようにしました（ほかの置き場所は [lean-verification.md](lean-verification.md) の「CI」）。順番は、同期の検査、Aeneas の生成物の検査、`lake build`（証明の検査を含む）、訳の正しさの検査です。Quint と Quint の Rust の評価器は、このジョブで入れます。
 
 負の対照と変異の検査は、時間がかかるので毎回の CI には載せていません。
 

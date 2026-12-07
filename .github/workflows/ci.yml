@@ -246,7 +246,7 @@ jobs:
               crates/fraktory-domain/src crates/fraktory-domain/Cargo.toml \
               crates/fraktory-tool-decision/src crates/fraktory-tool-decision/Cargo.toml \
               verification/lean mise.toml scripts/verify-lean.sh \
-              models crates/quint-lean xtask Cargo.lock \
+              models crates/quint-lean xtask \
               .github/workflows/ci.yml .github/workflows/main-pr-ci.yml)
             printf 'Changed files since %s:\n%s\n' "$base" "${files:-<none>}"
             if [[ -n "$files" ]]; then changed=true; else changed=false; fi

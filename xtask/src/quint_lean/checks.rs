@@ -120,6 +120,14 @@ pub(super) fn controls(root: &Path) -> Result<(), String> {
   replace_once(&edited.join(GENERATED), "  retries + (1 : Int)\n", "  retries + (2 : Int)\n")?;
   expect_failure("sync", ".qnt と同期していない", generate(&edited, true))?;
 
+  println!("== 1b. 生成物の Quint の版が今の quint と違うと、同期の検査が版を名指しして落ちる");
+  let stale = copy("quint-version")?;
+  let generated = stale.join(GENERATED);
+  let text = read(&generated)?;
+  let current = text.lines().find_map(|line| line.strip_prefix("-- quint ")).ok_or("生成物に Quint の版の行がない")?;
+  replace_once(&generated, &format!("-- quint {current}\n"), "-- quint 0.0.1\n")?;
+  expect_failure("quint-version", "quint 0.0.1 で生成されているが", generate(&stale, true))?;
+
   println!("== 2. 変換器の訳を崩す（any を ∧ と訳す）と、訳の正しさの検査が落ちる");
   let broken = copy("translation")?;
   replace_once(&broken.join(ACTION_TRANSLATION), "Ok(disjunction(&parts))", "Ok(conjunction(&parts))")?;
@@ -162,7 +170,7 @@ pub(super) fn controls(root: &Path) -> Result<(), String> {
     lean_result(root, &out.join("Proved.lean")),
   )?;
 
-  println!("4つの負の対照がすべて期待した理由で落ちた");
+  println!("負の対照がすべて期待した理由で落ちた");
   Ok(())
 }
 
