@@ -8,7 +8,7 @@
 - 計測とベンチには `--exclusive` を付けます。ほかに何も走っていないときに単独で動きます。
 - 重い処理を列の外で、裏で流しっぱなしにしません。
 - 列の状態は `/Users/j5ik2o/.local/bin/heavy-queue status` で見ます。同時数の上限の設定ファイルには触りません。
-- 入れ子にしません。`heavy-queue run` の中から `heavy-queue run` や `heavy-queue-remote-check` を呼ぶと、自分が持っている枠が空くのを待って止まります。
+- `heavy-queue run` の中から `heavy-queue run` を呼ぶと、新しく並ばずに親の枠で動きます。ただし、通常の枠の中から `--exclusive` を付けて呼ぶとエラーで終わるので、`--exclusive` が要る処理は外側の `heavy-queue run` に付けます。`env -i` などで環境変数 `HEAVY_QUEUE_HELD` が引き継がれないと、親の枠で動けずに並び直し、枠が埋まっていれば自分の枠が空くのを待って止まります。
 - 自分で起こした処理は、PID を指定して止めます。パターンで止めると、ほかのエージェントの処理まで止めてしまいます。
 - CI（GitHub Actions）の中では heavy-queue を使いません。
 
@@ -28,7 +28,7 @@
 - 中核のロジックは、できるだけ Rust に寄せ、Lean で定理証明できる形にします。プロダクトコードだけでなく、CI やローカルの検証ツールも Rust で書きます。
 - sh、py、mjs は、入口と呼び出しだけの薄いものにします。新しいツールや検査を足すときも、sh や mjs に処理を書きません。
 - 組み方は、[docs/tooling.md](docs/tooling.md) の3つの層（mise のタスク、xtask、判断のライブラリ）に従います。
-- 判断のロジックは、Quint のモデルで不変条件を定めるところから始め、MBT、Lean の証明の順に進めます。手順は [docs/tooling.md](docs/tooling.md) の「新しいツールを足す手順」にあります。
+- 判断のロジックは、Quint のモデルで不変条件を定めるところから始め、MBT、Lean の証明の順に進めます。手順は [docs/tooling.md](docs/tooling.md) の「新しいツールを足す手順」にあります。文字列の構文のように Quint で表せない規則は、PBT と Lean の証明で守ります（[docs/testing.md](docs/testing.md)）。
 
 ## PR の返信
 
@@ -41,7 +41,7 @@ TAKT の工程に渡しているコーディングの規則と設計の知識は
 
 - [prompts/policies/coding.md](prompts/policies/coding.md): crate の構成と、値オブジェクト（Always Valid と Domain Primitive）の規則
 - [prompts/knowledge/architecture.md](prompts/knowledge/architecture.md): crate の役割と、Domain Primitive の形
-- [prompts/rules/fraktory-domain-rules.md](prompts/rules/fraktory-domain-rules.md): `fraktory-domain` の必須の規約
+- [prompts/rules/fraktory-domain-rules.md](prompts/rules/fraktory-domain-rules.md): `fraktory-domain` の必須の規約。「作業の範囲」の節は TAKT のタスクの中だけの規則です
 - [prompts/policies/testing.md](prompts/policies/testing.md): 検証の手段ごとの分担
 
 ## ほかの規則のありか

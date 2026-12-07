@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 入口 | `mise.toml` のタスク、`scripts/` の薄いスクリプト | 入口と順番だけ。中身は `cargo xtask <命令>` の1行 | なし |
 | xtask | `xtask/`（crate 名 `xtask`） | ファイル、git、gh、GitHub の API を触る薄い外側 | 統合テスト（`xtask/tests/`、`gh` のスタブ） |
-| 判断のライブラリ | `crates/fraktory-tool-decision`（crate 名 `fraktory-tool-decision`） | 入出力を持たない純粋な処理だけ | 例のテスト、proptest、Aeneas で Lean に変換して証明 |
+| 判断のライブラリ | `crates/fraktory-tool-decision`（crate 名 `fraktory-tool-decision`） | 入出力を持たない純粋な処理だけ | Quint のモデル（`models/`）と MBT、例のテスト、proptest、Aeneas で Lean に変換して証明 |
 
 cargo-make は使いません。タスクの入口は mise が担っています。
 
