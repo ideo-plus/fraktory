@@ -720,6 +720,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quint-lean"
+version = "0.0.0"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1258,6 +1262,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "fraktory-tool-decision",
+ "quint-lean",
 ]
 
 [[package]]

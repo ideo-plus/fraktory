@@ -1,0 +1,8 @@
+[package]
+name = "quint-lean"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license.workspace = true
+
+# 外部の crate にも fraktory のほかの crate にも依存しない。後で別のリポジトリに切り出すため（docs/quint-lean.md）。

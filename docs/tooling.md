@@ -11,6 +11,7 @@
 | 入口 | `mise.toml` のタスク、`scripts/` の薄いスクリプト | 入口と順番だけ。中身は `cargo xtask <命令>` の1行 | なし |
 | xtask | `xtask/`（crate 名 `xtask`） | ファイル、git、gh、GitHub の API を触る薄い外側 | 統合テスト（`xtask/tests/`、`gh` のスタブ） |
 | 判断のライブラリ | `crates/fraktory-tool-decision`（crate 名 `fraktory-tool-decision`） | 入出力を持たない純粋な処理だけ | Quint のモデル（`models/`）と MBT、例のテスト、proptest、Aeneas で Lean に変換して証明 |
+| 翻訳のライブラリ | `crates/quint-lean`（crate 名 `quint-lean`） | Quint の中間表現を Lean に訳す処理。入出力を持たない | 例のテスト、Quint の実行記録との照合、負の対照（[quint-lean.md](quint-lean.md)） |
 
 cargo-make は使いません。タスクの入口は mise が担っています。
 
@@ -114,10 +115,11 @@ TAKT は `merge` 工程を、ビルドのキャッシュが無い新しい複製
 | 1回目（xtask のビルドを含む） | 3.24 秒 | 48 MB |
 | 2回目（ビルド済み） | 1.82 秒 | 48 MB |
 | 新しい複製での `cargo build -p xtask` だけ | 0.89 秒 | 測っていない |
+| 新しい複製での `cargo build -p xtask` だけ（#52 で `quint-lean` を足した後） | 3.02 秒 | 測っていない |
 
-判断のライブラリと xtask は外部の crate に依存しないので、ビルドは1〜2秒で終わります。期限の 300 秒に対して、再評価を待つ最大の 240 秒を足しても余裕があります。このときの PR は CI の途中だったので、結果はどちらも RETRY で、再評価の待ちは含みません。
+判断のライブラリ、翻訳のライブラリ、xtask は外部の crate に依存しないので、ビルドは数秒で終わります。期限の 300 秒に対して、再評価を待つ最大の 240 秒を足しても余裕があります。このときの PR は CI の途中だったので、結果はどちらも RETRY で、再評価の待ちは含みません。
 
-入口のビルドは heavy-queue で包みません。heavy-queue の待ちは1時間を超えることがあり、工程の期限を確実に超えるためです。ビルドは1〜2秒で、メモリも小さいので、包まないことにしました。
+入口のビルドは heavy-queue で包みません。heavy-queue の待ちは1時間を超えることがあり、工程の期限を確実に超えるためです。ビルドは数秒で、メモリも小さいので、包まないことにしました。
 
 ## 移行の記録（gate）
 

@@ -101,7 +101,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
@@ -122,6 +122,13 @@ jobs:
         run: mise run verify-lean check-generated
       - name: Build the Aeneas library and the proofs without the Lake cache
         run: mise run lean-build --no-cache
+      # .qnt の変異を Lean に訳し直し、不変条件を壊す変異を証明か実行記録の照合で捕まえられるかを確かめる。
+      # 約7分かかるので、毎回の CI には載せない（docs/quint-lean.md の「変異の検査」）。
+      - name: Install Quint
+        run: mise install node npm:@informalsystems/quint
+      - uses: ./.github/actions/quint-evaluator
+      - name: Quint to Lean mutation testing
+        run: mise run quint-lean-mutants
 
   report:
     name: Open an issue on failure
