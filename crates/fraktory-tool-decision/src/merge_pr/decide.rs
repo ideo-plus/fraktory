@@ -97,7 +97,7 @@ pub const fn decide(request: Request, observations: &Observations) -> Step {
   match observations.plain_merge {
     | None => Step::Observe(Need::PlainMerge { head }),
     | Some(PlainMerge::Rejected) => Step::Finish(Reason::MergeRejected),
-    | Some(PlainMerge::Unconfirmed) => Step::Finish(Reason::MergeUnconfirmed),
+    | Some(PlainMerge::Unconfirmed | PlainMerge::Queued) => Step::Finish(Reason::MergeUnconfirmed),
     | Some(PlainMerge::Merged) => Step::Finish(Reason::Merged),
   }
 }
