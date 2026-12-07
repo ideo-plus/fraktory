@@ -5033,7 +5033,7 @@ def workflow.required.succeeded (result : Slice Std.U8) : Result Bool := do
   workflow.bytes.equal result workflow.required.SUCCESS
 
 /-- [fraktory_tool_decision::workflow::required::all_succeeded]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 17:0-19:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 17:0-23:1
     Visibility: public -/
 def workflow.required.all_succeeded
   (ci : Slice Std.U8) (check : Slice Std.U8) (aislop : Slice Std.U8)
@@ -5052,7 +5052,9 @@ def workflow.required.all_succeeded
         let b3 ← workflow.required.succeeded lean
         if b3
         then workflow.required.succeeded qnt_mutants
-        else ok false
+        else if b1
+             then workflow.required.succeeded qnt_mutants
+             else ok false
       else ok false
     else ok false
   else ok false
