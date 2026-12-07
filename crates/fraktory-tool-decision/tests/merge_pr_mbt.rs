@@ -138,9 +138,8 @@ fn answers(p: &Picked) -> Result<Observations> {
       | "RunUnidentified" => Reevaluation::RunUnidentified,
       | "RunUnreadable" => Reevaluation::RunUnreadable,
       | "TimedOut" => Reevaluation::TimedOut,
-      | "Completed" => Reevaluation::Completed {
-        conclusion: conclusion(&p.conclusion)?,
-        created_at_readable: p.created_at_readable,
+      | "Completed" => {
+        Reevaluation::Completed { conclusion: conclusion(&p.conclusion)?, created_at_readable: p.created_at_readable }
       },
       | other => return Err(unknown("runMerge", "reevaluation", other)),
     }),
@@ -166,10 +165,8 @@ fn answers(p: &Picked) -> Result<Observations> {
     }),
     auto_merge: Some(match p.auto_merge.as_str() {
       | "Rejected" => AutoMerge::Rejected,
-      | "Accepted" => AutoMerge::Accepted {
-        merged: p.auto_merged,
-        in_queue: p.auto_in_queue,
-        auto_merge_enabled: p.auto_enabled,
+      | "Accepted" => {
+        AutoMerge::Accepted { merged: p.auto_merged, in_queue: p.auto_in_queue, auto_merge_enabled: p.auto_enabled }
       },
       | other => return Err(unknown("runMerge", "auto merge", other)),
     }),

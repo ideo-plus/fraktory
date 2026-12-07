@@ -57,36 +57,40 @@ description = "gh をスタブに差し替え、マージ工程の merge-pr.sh �
 run = "scripts/takt/test-merge-pr.sh"
 
 [tasks.test-model]
-description = "Attractor の参照モデル（Shape→HandlerType、総実行回数、Timeout のミリ秒、EdgeWeight の比較）と Rust の値オブジェクトを照合し、検査ゲートの参照モデルと gate の判断を照合する"
+description = "Attractor の参照モデル（Shape→HandlerType、総実行回数、Timeout のミリ秒、EdgeWeight の比較）と Rust の値オブジェクトを照合し、検査ゲートとマージ工程の参照モデルを gate と merge_pr の判断と照合する"
 depends = ["check-model"]
 run = [
   "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --nocapture",
   "cargo test -p fraktory-tool-decision --test gate_mbt --locked -- --nocapture",
+  "cargo test -p fraktory-tool-decision --test merge_pr_mbt --locked -- --nocapture",
 ]
 
 [tasks.test-model-random]
-description = "種をランダムにして、参照モデル（Attractor と検査ゲート）と Rust を多くの操作列で照合する（QUINT_SEED で種を固定できる）"
+description = "種をランダムにして、参照モデル（Attractor、検査ゲート、マージ工程）と Rust を多くの操作列で照合する（QUINT_SEED で種を固定できる）"
 depends = ["check-model"]
 run = [
   "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --ignored --nocapture",
   "cargo test -p fraktory-tool-decision --test gate_mbt --locked -- --ignored --nocapture",
+  "cargo test -p fraktory-tool-decision --test merge_pr_mbt --locked -- --ignored --nocapture",
 ]
 
 [tasks.check-model]
-description = "Attractor と検査ゲートの Quint モデルを型検査する"
+description = "Attractor、検査ゲート、マージ工程の Quint モデルを型検査する"
 run = [
   "quint typecheck models/attractor/types.qnt",
   "quint typecheck models/attractor/value_rules.qnt",
   "quint typecheck models/tooling/gate.qnt",
+  "quint typecheck models/tooling/merge_pr.qnt",
 ]
 
 [tasks.verify-model]
-description = "Attractor と検査ゲートの参照モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）。ゲートの不変条件は帰納的な不変条件としても確かめる"
+description = "Attractor、検査ゲート、マージ工程の参照モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）。ゲートの不変条件は帰納的な不変条件としても確かめる"
 depends = ["check-model"]
 run = [
   "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant valueRulesInvariant models/attractor/value_rules.qnt",
   "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant gateInvariant models/tooling/gate.qnt",
   "quint verify --inductive-invariant gateInductive models/tooling/gate.qnt",
+  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant mergePrInvariant models/tooling/merge_pr.qnt",
 ]
 
 [tasks.mutate-model]

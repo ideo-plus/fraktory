@@ -24,7 +24,13 @@ impl RunWait {
       | RunRead::Completed { conclusion, created_at_readable } => {
         Self::Finish(Reevaluation::Completed { conclusion, created_at_readable })
       },
-      | RunRead::Unreadable => Self::Finish(Reevaluation::RunUnreadable),
+      | RunRead::Unreadable => {
+        if elapsed_seconds >= timeout_seconds {
+          Self::Finish(Reevaluation::RunUnreadable)
+        } else {
+          Self::ReadAgain
+        }
+      },
       | RunRead::InProgress => {
         if elapsed_seconds >= timeout_seconds {
           Self::Finish(Reevaluation::TimedOut)

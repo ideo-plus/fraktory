@@ -2,7 +2,7 @@
 //!
 //! The stub prints what the `--jq` filters of `xtask` would produce and logs every call. The full matrix of pull
 //! request states runs through `scripts/takt/test-merge-pr.sh`; these tests pin the hand-over of the head that
-//! `decide` asks to merge to `gh pr merge --match-head-commit`.
+//! `decide` asks to merge to `gh pr merge --match-head-commit` and to `enqueuePullRequest`'s `expectedHeadOid`.
 
 use std::{
   env, fs,
@@ -28,7 +28,12 @@ case "$1 $2" in
   'run view') echo 'completed 2026-12-05T06:00:00Z https://github.com/ideo-plus/fraktory/actions/runs/101 success' ;;
   'api graphql')
     case "$*" in
+      *enqueuePullRequest*) : >"$GH_STUB_DIR/queued"; echo QUEUED ;;
       *reviewThreads*) echo '1 0' ;;
+      *isMergeQueueEnabled*)
+        if [ -f "$GH_STUB_DIR/merge-queue" ]; then echo 'PR_24 true false'; else echo 'PR_24 false false'; fi ;;
+      *autoMergeRequest*)
+        if [ -f "$GH_STUB_DIR/queued" ]; then echo 'OPEN true false'; else echo 'MERGED false false'; fi ;;
       *) echo 0 ;;
     esac ;;
   'api '*) echo 0 ;;
@@ -107,6 +112,22 @@ fn merges_pinned_to_the_head_of_the_pull_request() {
   );
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(stderr.contains(&format!("merge: PR #24 を HEAD {HEAD} に固定してマージした")), "{stderr}");
+}
+
+#[test]
+fn enqueues_pinned_to_the_head_on_a_base_with_a_merge_queue() {
+  let stub = Stub::new("queue");
+  fs::write(stub.dir.join("merge-queue"), "").unwrap();
+  let output = stub.run(&["24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "PARTIAL_SUCCESS");
+  assert!(output.status.success());
+  let calls = stub.calls();
+  assert!(!calls.iter().any(|call| call.starts_with("pr merge ")), "{calls:?}");
+  let enqueues: Vec<&String> = calls.iter().filter(|call| call.contains("pullRequestId=")).collect();
+  assert_eq!(enqueues.len(), 1, "{calls:?}");
+  assert!(enqueues[0].contains(&format!("-f pullRequestId=PR_24 -f expectedHeadOid={HEAD} ")), "{}", enqueues[0]);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains(&format!("merge: PR #24 をマージキューに入れた（HEAD {HEAD}）")), "{stderr}");
 }
 
 #[test]

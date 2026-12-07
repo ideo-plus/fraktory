@@ -1,7 +1,8 @@
 //! What has been observed about the pull request so far.
 
 use super::{
-  Activity, AutoMerge, CommitId, Enqueue, MergeQueue, PlainMerge, PullRequest, Reevaluation, RequiredChecks, ReviewThreads,
+  Activity, AutoMerge, CommitId, Enqueue, MergeQueue, PlainMerge, PullRequest, Reevaluation, RequiredChecks,
+  ReviewThreads,
 };
 
 /// What has been observed about the pull request so far. `None` means not observed yet.

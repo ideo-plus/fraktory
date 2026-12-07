@@ -27,6 +27,7 @@ tool_decision_start_from=(
   "fraktory_tool_decision::merge_pr::decide::decide"
   "fraktory_tool_decision::merge_pr::check_state::CheckState::of"
   "fraktory_tool_decision::merge_pr::reason::Reason::outcome"
+  "fraktory_tool_decision::merge_pr::run_wait::RunWait::after"
   "fraktory_tool_decision::gate::decide::decide"
   "fraktory_tool_decision::gate::reason::Reason::outcome"
   "fraktory_tool_decision::gate::gate_kind::GateKind::target_rule"

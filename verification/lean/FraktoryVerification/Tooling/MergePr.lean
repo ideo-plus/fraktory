@@ -4,8 +4,12 @@ open Aeneas Aeneas.Std Result
 /-!
 マージの判断（`scripts/takt/merge-pr.sh` が呼ぶ `cargo xtask merge-pr` の `merge_pr::decide`）が、
 どの入力でも panic せず、マージに進むのは必須の検査がすべて通ったときだけで、マージは読んだ PR の HEAD に
-固定することを示す。結果の語の表と、マージの前に通るべき条件は、Rust の関数を参照せずにここに直接書く。
+固定することを示す。マージキューのある base では `gh pr merge` を使わずにキューに入れ、PR がキューに入れば
+PARTIAL_SUCCESS を返すこと（#65）と、再評価の実行を読み直すのは期限の前だけであること（#61）も示す。
+結果の語の表と、マージの前に通るべき条件は、Rust の関数を参照せずにここに直接書く。
 Rust の側を壊すと証明が落ちるようにするためである。
+
+参照モデルは `models/tooling/merge_pr.qnt` で、各定理の `Quint:` の行が、同じ性質を表す不変条件を指す。
 -/
 
 namespace fraktory_tool_decision
@@ -16,11 +20,12 @@ open merge_pr.commit_id merge_pr.check_state merge_pr.bucket merge_pr.reason mer
 open merge_pr.step merge_pr.need merge_pr.observations merge_pr.request merge_pr.pull_request
 open merge_pr.required_checks merge_pr.required_check merge_pr.review_threads merge_pr.reevaluation
 open merge_pr.run_conclusion merge_pr.activity merge_pr.auto_merge merge_pr.plain_merge
+open merge_pr.merge_queue merge_pr.enqueue merge_pr.run_read merge_pr.run_wait
 
 /-- 理由ごとの結果の語。`merge-pr.sh` の冒頭の約束（SUCCESS、PARTIAL_SUCCESS、RETRY、FAIL）の表。 -/
 def OutcomeOf : Reason → Outcome
   | .DryRunPassed | .MergedByAutoMerge | .Merged => .Success
-  | .AddedToMergeQueue | .AutoMergeEnabled => .PartialSuccess
+  | .AddedToMergeQueue | .AlreadyInMergeQueue | .AutoMergeEnabled => .PartialSuccess
   | .CheckNotFinished _ | .ReevaluationTimedOut | .ReevaluationNotSuccessful | .ActivityAfterReevaluation => .Retry
   | _ => .Fail
 
@@ -40,6 +45,16 @@ def MergeConfirmed (o : Observations) : Prop :=
   (∃ q e, o.auto_merge = some (.Accepted true q e)) ∨
   (o.auto_merge = some .Rejected ∧ o.plain_merge = some .Merged)
 
+/-- マージの前の条件を通り、`--dry-run` でなく、マージの最後の観測が PR はマージキューにあると言っている。
+すでにキューにあったか、キューに入れたことを確かめたか、`--auto` がマージせずにキューに入れたか、`--auto` を
+拒まれた後の通常のマージがキューに入れた。 -/
+def QueuedAfterEveryCheck (r : Request) (o : Observations) : Prop :=
+  r.dry_run = false ∧ (∃ h, PassesBeforeMerge r o h) ∧
+  (o.merge_queue = some .Queued ∨
+    (o.merge_queue = some .Required ∧ o.enqueue = some .Queued) ∨
+    (o.merge_queue = some .NotRequired ∧ ∃ e, o.auto_merge = some (.Accepted false true e)) ∨
+    (o.merge_queue = some .NotRequired ∧ o.auto_merge = some .Rejected ∧ o.plain_merge = some .Queued))
+
 /-- 求めたものが、まだ観測していないものである。 -/
 def NotObserved (o : Observations) : Need → Prop
   | .PullRequest => o.pull_request = none
@@ -48,6 +63,8 @@ def NotObserved (o : Observations) : Need → Prop
   | .ReviewThreads => o.review_threads = none
   | .Reevaluation => o.reevaluation = none
   | .ActivityAfterReevaluation => o.activity = none
+  | .MergeQueue => o.merge_queue = none
+  | .Enqueue _ => o.enqueue = none
   | .AutoMerge _ => o.auto_merge = none
   | .PlainMerge _ => o.plain_merge = none
 
@@ -215,7 +232,9 @@ theorem decide_no_panic (r : Request) (o : Observations) : merge_pr.decide.decid
   step*
 
 /-- SUCCESS か PARTIAL_SUCCESS を返すのは、マージの前の条件がすべて通ったときだけ。さらに SUCCESS は、
-`--dry-run` か、マージを確かめたときだけ。 -/
+`--dry-run` か、マージを確かめたときだけ。
+
+Quint: `models/tooling/merge_pr.qnt` の `successNeedsEveryCheck` と `successNeedsMergeOrDryRun` -/
 theorem decide_success_spec (r : Request) (o : Observations) :
     merge_pr.decide.decide r o ⦃ s => ∀ reason, s = .Finish reason →
       (OutcomeOf reason = .Success ∨ OutcomeOf reason = .PartialSuccess → ∃ h, PassesBeforeMerge r o h) ∧
@@ -223,24 +242,31 @@ theorem decide_success_spec (r : Request) (o : Observations) :
   unfold merge_pr.decide.decide
   step* <;> simp_all [OutcomeOf, PassesBeforeMerge, MergeConfirmed, merge_pr.decide.MAX_REVIEW_THREADS]
 
-/-- マージ（`--auto` か通常のマージ）を求めるのは、マージの前の条件がすべて通り、`--dry-run` でないときだけ。
-固定する HEAD は、読んだ PR の HEAD と等しい。 -/
+/-- マージ（キューへの投入、`--auto`、通常のマージ）を求めるのは、マージの前の条件がすべて通り、`--dry-run` で
+ないときだけ。固定する HEAD は、読んだ PR の HEAD と等しい。 -/
 theorem decide_merge_spec (r : Request) (o : Observations) :
-    merge_pr.decide.decide r o ⦃ s => ∀ h, (s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
+    merge_pr.decide.decide r o ⦃ s => ∀ h,
+      (s = .Observe (.Enqueue h) ∨ s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
       PassesBeforeMerge r o h ∧ r.dry_run = false ⦄ := by
   unfold merge_pr.decide.decide
   step* <;> simp_all [PassesBeforeMerge, merge_pr.decide.MAX_REVIEW_THREADS]
 
-/-- マージを求めるとき、固定する HEAD は、読んだ PR の HEAD そのもの。 -/
+/-- マージかキューへの投入を求めるとき、固定する HEAD は、読んだ PR の HEAD そのもの。
+
+Quint: `models/tooling/merge_pr.qnt` の `pinnedHeadIsReadHead` -/
 theorem decide_merge_head_spec (r : Request) (o : Observations) :
-    merge_pr.decide.decide r o ⦃ s => ∀ h, (s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
+    merge_pr.decide.decide r o ⦃ s => ∀ h,
+      (s = .Observe (.Enqueue h) ∨ s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
       o.pull_request = some (.Open h) ⦄ :=
   WP.spec_mono (decide_merge_spec r o) (fun _ hs h hm => (hs h hm).1.1)
 
-/-- 未解決のスレッドが1件でもあれば、マージを求めず、SUCCESS も PARTIAL_SUCCESS も返さない。 -/
+/-- 未解決のスレッドが1件でもあれば、マージもキューへの投入も求めず、SUCCESS も PARTIAL_SUCCESS も返さない。
+
+Quint: `models/tooling/merge_pr.qnt` の `unresolvedThreadNeverMerges` -/
 theorem decide_unresolved_spec (r : Request) (o : Observations) (t : ReviewThreads)
     (ht : o.review_threads = some t) (hu : 0 < t.unresolved.val) :
-    merge_pr.decide.decide r o ⦃ s => (∀ h, s ≠ .Observe (.AutoMerge h) ∧ s ≠ .Observe (.PlainMerge h)) ∧
+    merge_pr.decide.decide r o ⦃ s =>
+      (∀ h, s ≠ .Observe (.Enqueue h) ∧ s ≠ .Observe (.AutoMerge h) ∧ s ≠ .Observe (.PlainMerge h)) ∧
       ∀ reason, s = .Finish reason → OutcomeOf reason ≠ .Success ∧ OutcomeOf reason ≠ .PartialSuccess ⦄ := by
   have hno : ∀ h, ¬ PassesBeforeMerge r o h := by
     rintro h ⟨_, _, _, ⟨t', ht', _, hu'⟩, _, _⟩
@@ -250,7 +276,8 @@ theorem decide_unresolved_spec (r : Request) (o : Observations) (t : ReviewThrea
     exact Nat.lt_irrefl 0 hu
   apply WP.spec_mono (WP.spec_and (decide_success_spec r o) (decide_merge_spec r o))
   rintro s ⟨hs, hm⟩
-  refine ⟨fun h => ⟨fun he => hno h (hm h (Or.inl he)).1, fun he => hno h (hm h (Or.inr he)).1⟩, ?_⟩
+  refine ⟨fun h => ⟨fun he => hno h (hm h (Or.inl he)).1, fun he => hno h (hm h (Or.inr (Or.inl he))).1,
+    fun he => hno h (hm h (Or.inr (Or.inr he))).1⟩, ?_⟩
   intro reason he
   exact ⟨fun hS => let ⟨h, hp⟩ := (hs reason he).1 (Or.inl hS); hno h hp,
     fun hP => let ⟨h, hp⟩ := (hs reason he).1 (Or.inr hP); hno h hp⟩
@@ -280,10 +307,68 @@ theorem decide_ci_gate_not_finished_spec (r : Request) (o : Observations) (h : C
   unfold merge_pr.decide.decide
   step*
 
-/-- 求めるのは、まだ観測していないものだけ。呼び出し側は観測を1つずつ埋めるので、ループは止まる。 -/
+/-- 求めるのは、まだ観測していないものだけ。呼び出し側は観測を1つずつ埋めるので、ループは観測の種類の数
+（10）以内で止まる。
+
+Quint: `models/tooling/merge_pr.qnt` の `observationLoopStops` -/
 theorem decide_observe_spec (r : Request) (o : Observations) :
     merge_pr.decide.decide r o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
   unfold merge_pr.decide.decide
   step* <;> simp_all [NotObserved]
+
+/-- base にマージキューが無いと読めたときだけ、`gh pr merge`（`--auto` か通常のマージ）を求める。キューのある
+base では `gh pr merge` は自動マージを頼み、GitHub が PR をマージできないと見ると、自動マージが付いたまま
+キューに入らずに残るため（#65）。
+
+Quint: `models/tooling/merge_pr.qnt` の `mergeQueueNeverAutoMerges` -/
+theorem decide_merge_queue_never_auto_merges (r : Request) (o : Observations) :
+    merge_pr.decide.decide r o ⦃ s => ∀ h, (s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
+      o.merge_queue = some .NotRequired ⦄ := by
+  unfold merge_pr.decide.decide
+  step* <;> simp_all
+
+/-- マージの前の条件を通り、マージの最後の観測が PR はマージキューにあると言うなら、PARTIAL_SUCCESS を返す
+（#65）。
+
+Quint: `models/tooling/merge_pr.qnt` の `queuedIsPartialSuccess` -/
+theorem decide_queued_is_partial_success (r : Request) (o : Observations) (hq : QueuedAfterEveryCheck r o) :
+    merge_pr.decide.decide r o ⦃ s => ∃ reason, s = .Finish reason ∧ OutcomeOf reason = .PartialSuccess ⦄ := by
+  obtain ⟨hdry, ⟨h, hpr, hhead, ⟨c, hc, hcg, hcu⟩, ⟨t, ht, htt, htu⟩, hre, ⟨n, hac, hn⟩⟩, hqueue⟩ := hq
+  rcases c with ⟨g, u⟩
+  rcases t with ⟨tt, tu⟩
+  simp only at hcg hcu htt htu
+  subst hcg hcu
+  unfold merge_pr.decide.decide
+  rcases hqueue with hmq | ⟨hmq, heq⟩ | ⟨hmq, e, ham⟩ | ⟨hmq, ham, hpm⟩ <;>
+    cases hng : r.number_given <;> step* <;> simp_all [OutcomeOf, merge_pr.decide.MAX_REVIEW_THREADS] <;>
+    scalar_tac
+
+/-- 再評価の実行を1回読んだ後の判断。完了を読めば、期限に関係なくその結論で終わる。読み直すのは期限の前だけで、
+期限で読めなかったときだけ RunUnreadable（FAIL）、読めたが終わっていないときだけ TimedOut（RETRY）にする（#61）。
+
+Quint: `models/tooling/merge_pr.qnt` の `completedIsUsed` と `unreadableOnlyAtDeadline` -/
+theorem RunWait.after_spec (read : RunRead) (elapsed timeout : Std.U64) :
+    RunWait.after read elapsed timeout ⦃ w =>
+      (∀ c b, read = .Completed c b → w = .Finish (.Completed c b)) ∧
+      (w = .ReadAgain → elapsed.val < timeout.val) ∧
+      (w = .Finish .RunUnreadable → read = .Unreadable ∧ timeout.val ≤ elapsed.val) ∧
+      (w = .Finish .TimedOut → read = .InProgress ∧ timeout.val ≤ elapsed.val) ⦄ := by
+  unfold RunWait.after
+  cases read <;> simp only <;> (try split) <;> simp_all <;> scalar_tac
+
+/-- 再評価の待ちは止まる。呼び出し側が k 回目（0 から）の読み取りを dispatch から `k * poll` 秒以上の後に行うなら、
+`timeout / poll + 1` 回目の読み取りでは、何を読んでも読み直さない。時計が進むことは呼び出し側（xtask）が
+`Instant` で守り、ここでは証明しない。
+
+Quint: `models/tooling/merge_pr.qnt` の `waitStops` -/
+theorem RunWait.wait_stops (read : RunRead) (elapsed timeout : Std.U64) (poll : Nat) (hpoll : 0 < poll)
+    (helapsed : (timeout.val / poll + 1) * poll ≤ elapsed.val) :
+    RunWait.after read elapsed timeout ⦃ w => w ≠ .ReadAgain ⦄ := by
+  have hlt : timeout.val < (timeout.val / poll + 1) * poll := by
+    rw [Nat.mul_comm]
+    exact Nat.lt_mul_div_succ timeout.val hpoll
+  apply WP.spec_mono (RunWait.after_spec read elapsed timeout)
+  rintro w ⟨_, hagain, _, _⟩ hw
+  exact Nat.lt_asymm (Nat.lt_of_lt_of_le hlt helapsed) (hagain hw)
 
 end fraktory_tool_decision
