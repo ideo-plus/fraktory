@@ -7,3 +7,6 @@ license.workspace = true
 
 [dev-dependencies]
 proptest = "1.5"
+anyhow = "1.0"
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }

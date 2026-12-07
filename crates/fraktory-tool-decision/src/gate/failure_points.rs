@@ -23,7 +23,9 @@ pub const fn failure_points_at_change(log: &[u8], changed: &[u8]) -> bool {
       if log_names_file(log, changed, start, end) {
         return true;
       }
-    } else if ends_with_qnt(changed, start, end) && log_contains(log, changed, base_name_start(changed, start, end), end) {
+    } else if ends_with_qnt(changed, start, end)
+      && log_contains(log, changed, base_name_start(changed, start, end), end)
+    {
       return true;
     }
     if end >= changed.len() {
@@ -155,7 +157,10 @@ const fn location_names(
   end: usize,
 ) -> bool {
   let file_end = find_byte(log, location, location_end, b':');
-  start <= end && file_end >= location && file_end - location == end - start && holds_range_at(log, location, path, start, end)
+  start <= end
+    && file_end >= location
+    && file_end - location == end - start
+    && holds_range_at(log, location, path, start, end)
 }
 
 // The constants are read only in the functions below, outside any loop: Aeneas cannot join loop states that borrow a
