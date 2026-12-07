@@ -406,8 +406,8 @@ fn the_changes_decision_matches_the_former_script() {
 
 // ---------- verification-weekly.yml: veil ----------
 
-/// The summary with each number after the first `: ` of the lines of the seconds replaced by `N`, since the clock
-/// decides them.
+/// The summary with only the wall-clock seconds before the first `s` after `: ` replaced by `N`, since the clock
+/// decides them; deterministic metrics later on the line (`checker_ms`, `explore_ms`) stay unchanged.
 fn without_seconds(text: &str) -> String {
   text
     .lines()
@@ -417,9 +417,12 @@ fn without_seconds(text: &str) -> String {
       else {
         return line.to_owned();
       };
+      let Some((seconds, tail)) = rest.split_once('s') else {
+        return line.to_owned();
+      };
       let mut out = format!("{head}: ");
       let mut in_number = false;
-      for character in rest.chars() {
+      for character in seconds.chars() {
         let numeric = character.is_ascii_digit() || (character == '-' && !in_number);
         if !numeric {
           out.push(character);
@@ -428,6 +431,8 @@ fn without_seconds(text: &str) -> String {
         }
         in_number = numeric;
       }
+      out.push('s');
+      out.push_str(tail);
       out
     })
     .collect::<Vec<_>>()
@@ -486,6 +491,9 @@ fn the_veil_summary_matches_the_former_script() {
       seen.summary = without_seconds(&seen.summary);
     }
     assert_eq!(command, former, "{case}: {stderr}");
+    if case == "a passing check" {
+      assert!(command.summary.contains("Veil 報告: 114986ms、探索本体: 55ms"), "{}", command.summary);
+    }
     assert_eq!(command.code, Some(exit.parse().expect("exit code")), "{case}");
   }
 }
