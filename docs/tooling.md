@@ -153,3 +153,9 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 | `StderrPlan::new` で、理由の行を `STDERR_LIMIT` を超えるときだけ切る | `stderr_stays_within_the_limit`（最小の反例は理由の行が 11,643 バイト）、`stderr_shows_the_last_forty_lines_cut_to_three_hundred_bytes` | `planStderr` で `stderr_bytes` が 9,839 と 9,840 に食い違う | `new_spec` |
 
 `.qnt` を崩したときは、`quint verify` か MBT が落ちます。lean のゲートが対象の無いときに SUCCESS を返すように崩すと、`quint verify --invariant gateInvariant` と `--inductive-invariant gateInductive` がどちらも違反を見つけ、MBT は `runGate` で `outcome` が `SUCCESS` と `SKIPPED` に食い違いました。`mise run mutate-model` の6つの変異は、どれも宣言した不変条件と action、項目で拒否されます（手元で 225 秒）。
+
+### 移行の前と後の Outcome
+
+TAKT と同じ形の複製（`origin` を外し、base を `refs/takt/base/` に置く）で、同じ変更に main の `gate.sh` と移した `gate.sh` を順に流し、標準出力の語と終了コードを比べました（#54）。変更なし、`fraktory-domain` の本番コードと `.qnt` の変更、整形していない失敗するテストの3つの場面で、6つのゲートのどれも同じ Outcome を返しました（red の SUCCESS と RETRY、rust の SUCCESS と FAIL、quint、qnt-mutants、lean、mutants の SUCCESS と SKIPPED）。手順と結果の表は #64 にあります。
+
+流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、同じマシンの別の Apalache とのポート 8822 の取り合いです。ゲートを並行に流すと、`quint verify` は同じポートを取り合って落ちることがあります。
