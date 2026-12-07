@@ -182,7 +182,7 @@ mise run verify-model
 - 比べられる base が無ければ Lean の検査を走らせ（`leanNoBaseRuns`）、pull_request、merge_group、push のほかのイベントでも走らせる（`leanOtherEventsRun`）。飛ばすのは、関係するファイルが1つも変わっていないときだけで（`leanSkipNeedsNoRelevantChange`）、比べられる base があり関係するファイルが変わっていなければ飛ばす（`leanUnchangedSkips`）
 - `Fraktory CI Gate` を通すのは、5つの結果がどれも `success` のときだけ（`gatePassesOnlyWhenAllSucceed`）。マージキューの ref から番号を読めるのは決まった形の ref だけで（`queueNumberNeedsQueueRef`）、`Check unresolved comments` に success を載せるのは再評価が success のときだけ（`statusSuccessOnlyOnSuccess`）
 
-どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、1手で到達できる状態を全部確かめれば、到達できるすべての状態を確かめたことになります。必須の CI（`mise run verify-model`）では `quint verify --max-steps 1` で確かめます（手元で約2分30秒）。2手（手元で約7分40秒）にしても、確かめる状態は増えません。
+どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、1手で到達できる状態を全部確かめれば、到達できるすべての状態を確かめたことになります。必須の CI（`mise run verify-model`）では `quint verify --max-steps 1` で確かめます（手元で約1分40秒から2分30秒、CI の `Quint model type check and invariants` の段は、このモデルを足して約1分30秒から約5分50秒になりました）。2手（手元で約7分40秒）にしても、確かめる状態は増えません。
 
 ## モデルの変異検査
 

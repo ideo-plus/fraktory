@@ -137,7 +137,7 @@ mise run verify-lean
 
 単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）とキューに入ったこと（`QueuedAfterEveryCheck`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。
 
-証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、`gate` の行は #54、それ以外は PR2 で確認）。
+証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、`gate` の行は #54、`workflow` の行は #83、それ以外は PR2 で確認）。
 
 | 壊し方 | 落ちた証明 |
 | --- | --- |
@@ -153,6 +153,8 @@ mise run verify-lean
 | `gate::decide` の rust のゲートで、clippy の失敗を見ない（`Some(Run::Failed)` と `Some(Run::Passed)` の腕を `Some(_) => {}` の1つにまとめる）（#54） | `Gate.lean` の `decide_rust_failed` と `decide_rust_success`（`failedCheckNeverSucceeds` と `successNeedsEveryCheck` の補題） |
 | `gate::StderrPlan::new` で、理由の行を `STDERR_LIMIT` を超えるときだけ切る（#54） | `Gate.lean` の `new_spec`（理由の行が 9,799 バイト以下であることを示せない） |
 | `mutate_model::Verdict::rejected` の `&&` を `||` に緩める（#73） | `MutateModel.lean` の `rejected_spec`（`false.Matched`、`true.Passed`、`true.Unreadable`、`true.Differs` の 4 ケースで失敗） |
+| `workflow::trigger::Value::truthy` で、空の文字列（`Text(0)`）も真にする（#83） | `Workflow.lean` の `truthy_spec`（`Text` の場合で `¬↑a = 0` を示せない） |
+| `workflow::all_succeeded` で、Lean の結果を見ない（`succeeded(lean) \|\| succeeded(check)`）（#83） | `Workflow.lean` の `gatePassesOnlyWhenAllSucceed` |
 
 ## 導入方式の比較
 

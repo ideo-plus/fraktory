@@ -304,3 +304,15 @@ Aeneas の変換を先に小さく試し、次の書き方では止まること�
 - 定数のスライス（`const PARENT: &[u8]`）をループの中で添字で読むか、`len()` を呼ぶと、「Unreachable」か「Nested borrows are not supported yet」で止まります。定数は関数の引数として渡すか（`holds_at(text, start, PARENT)`）、長さを `usize` の定数にしました（`PARENT_LEN`）。
 - 列挙型の構成子に `Bool` と名付けると、変換はできますが、生成した Lean の `Value.same` の戻り値の型 `Result Bool` が、構成子の `Value.Bool` を指してしまい、Lean で型が合いません。構成子は `Boolean` にしました。
 
+### 判断をわざと崩したときの結果
+
+1か所ずつ崩した一時的な PR（#87、#88。確かめた後に閉じた）で、CI と手元の `cargo test --no-fail-fast` の結果を確かめました。
+
+| 崩し方 | proptest と例のテスト | MBT | xtask の検査 | Lean |
+| --- | --- | --- | --- | --- |
+| `Value::truthy` で、空の文字列（`Text(0)`）も真にする（#88、run 47862214527） | `the_arena_evaluates_as_the_tree`（最小の反例は `Or(Not(Leaf(Text(0))), …)`） | `workflow_matches_model` が `Specification and implementation states diverge`（`QUINT_SEED=42`） | `workflow-triggers` の負の対照「ボットの本文の無いレビューを飛ばすと…」が、`ボットの本文が空のレビュー` の違反を出さずに失敗。`xtask/tests/workflow_triggers.rs` の結果の表と式の値の照合も失敗 | `Workflow.lean` の `truthy_spec` の `Text` の場合（`¬↑a = 0` を示せない） |
+| `all_succeeded` で、Lean の結果を見ない（`succeeded(lean) \|\| succeeded(check)`）（#87、run 47862484301） | `the_gate_passes_only_when_every_result_is_success` | `workflow_matches_model` が `Specification and implementation states diverge`（`QUINT_SEED=42`） | `xtask/tests/ci.rs` の `the_gate_decides_and_prints_as_before`（lean だけ failure の組で、前の bash は失敗し、新しい命令は通る） | `Workflow.lean` の `gatePassesOnlyWhenAllSucceed` |
+
+CI は失敗した最初の段で止まるので、#88 の CI では `Review Thread Resolution triggers` の段で止まり、#87 では proptest のテストで止まりました。残りの MBT と xtask のテストの失敗は、手元の `--no-fail-fast` で確かめました。
+
+最初は、ゲートの崩しを proptest も MBT も捕まえませんでした。5つの結果を独立に選んでいたので、「lean だけが success でない」組がほとんど選ばれなかったためです。proptest は各結果を半分の確率で `success` にし、`workflow.qnt` の `decideGate` は「全部が success」「1つだけが success でない」「自由な組」を同じくらい選ぶように直し、崩した版で両方が落ちることを確かめました。
