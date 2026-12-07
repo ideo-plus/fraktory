@@ -125,9 +125,7 @@ theorem mbt_verdict_spec (mbt : Mbt) (e : Expectation) :
   | Diverged m =>
     obtain ⟨a, i⟩ := m
     step*
-    · simp [Declared, *]
-    · agrind [Declared]
-    · agrind [Declared]
+    all_goals agrind [Declared]
 
 /-- `judge` は panic せず、違反の回数が一致することと、MBT が宣言どおりに食い違ったことを、それぞれ報告する。 -/
 @[step]
@@ -493,7 +491,7 @@ theorem names_commit_loop_spec (base : Slice Std.U8) (index : Std.Usize)
       · rename_i heq
         have hb48 : b = 48#u8 := UScalar.eq_of_val_eq (by simpa using heq)
         step as ⟨ i', hi' ⟩
-        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        refine ⟨⟨by scalar_tac, ?_⟩, by scalar_tac⟩
         intro j hj
         by_cases hji : j < i.val
         · exact hipre j hji
