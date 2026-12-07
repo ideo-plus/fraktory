@@ -246,6 +246,7 @@ jobs:
               crates/fraktory-domain/src crates/fraktory-domain/Cargo.toml \
               crates/fraktory-tool-decision/src crates/fraktory-tool-decision/Cargo.toml \
               verification/lean mise.toml scripts/verify-lean.sh \
+              models crates/quint-lean xtask Cargo.lock \
               .github/workflows/ci.yml .github/workflows/main-pr-ci.yml)
             printf 'Changed files since %s:\n%s\n' "$base" "${files:-<none>}"
             if [[ -n "$files" ]]; then changed=true; else changed=false; fi
@@ -272,6 +273,15 @@ jobs:
             ~/.rustup/toolchains/nightly-*
             ~/.rustup/update-hashes/nightly-*
           key: charon-rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}
+      # Quint から生成した Lean の命題の同期の検査（docs/quint-lean.md）。Quint は mise.toml の版を入れる。
+      - name: Install Quint
+        if: steps.changes.outputs.changed == 'true'
+        run: mise install node npm:@informalsystems/quint
+      - uses: ./.github/actions/quint-evaluator
+        if: steps.changes.outputs.changed == 'true'
+      - name: Check the Lean files generated from Quint
+        if: steps.changes.outputs.changed == 'true'
+        run: mise run quint-lean check
       - name: Check the generated Lean files
         if: steps.changes.outputs.changed == 'true'
         run: mise run verify-lean check-generated
@@ -313,6 +323,11 @@ jobs:
           fi
           mise run lean-build
           df -h /
+      # 実行記録の照合（訳の正しさの検査）。lean-build がビルドした生成物の定義を使う。
+      - name: Check the translation against Quint traces
+        id: quint_itf
+        if: steps.changes.outputs.changed == 'true'
+        run: mise run quint-lean itf
       - name: Drop the expanded mathlib files from the dependency cache
         if: steps.changes.outputs.changed == 'true' && steps.deps_cache.outputs.cache-hit != 'true'
         run: |
