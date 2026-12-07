@@ -8,9 +8,10 @@
  * ready_for_review は HEAD を変えないので、status を付け直す run は要らない。
  * base を main に付け替えると HEAD は変わらず edited だけが届くので、edited は購読して評価する。
  * 本文やタイトルだけの edited は base が変わらないので、refresh の if でジョブを作らない。
+ * マージキューのコミットにも status を載せるため、merge_group（checks_requested）を購読して評価する。
  * ボットの本文の無いレビューも評価する。スレッドへの返信か、本文を省いて新しい指摘を付けた
  * レビューかは、イベントの中身では区別できない（ペイロードが同じ）。
- * 直す前の定義、edited を購読しない定義、本文の無いボットのレビューを飛ばす条件を、負の対照として再生する。
+ * 直す前の定義、edited を購読しない定義、merge_group を購読しない定義、本文の無いボットのレビューを飛ばす条件を、負の対照として再生する。
  *
  * j5ik2o/dotfiles の tests/workflow_triggers_test.py を写した。このリポジトリのスクリプトに合わせて
  * Node で書き（Python を足すと aislop の検査に ruff が要る）、pull_request の types と branches も読む。
@@ -199,27 +200,34 @@ function flowList(block, key) {
 }
 
 // ワークフローの on: の購読（イベントの名前から types と branches へ。書いていなければ null）と、
-// refresh ジョブの if を取り出す。
+// 入口ジョブ（needs を持たないジョブ）の if を取り出す。
+function readJobIf(block) {
+  const folded = block.match(/^ {4}if: >-\n((?: {6}.*\n)+)/m);
+  const inline = block.match(/^ {4}if: (?!>-)(.+)$/m);
+  if (folded) {
+    return folded[1]
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join(' ');
+  }
+  return inline ? inline[1] : '${{ true }}';
+}
+
 function readDefinition(text) {
   const onBlock = text.match(/^on:\n((?:[ #].*\n|\n)*)/m)[1];
   const triggers = new Map();
   for (const [, name, block] of onBlock.matchAll(/^ {2}([a-z_]+):\n((?: {4}.*\n)*)/gm)) {
     triggers.set(name, { types: flowList(block, 'types'), branches: flowList(block, 'branches') });
   }
-  const job = text.match(/^ {2}refresh:\n((?: {4}.*\n)*)/m)[1];
-  const folded = job.match(/^ {4}if: >-\n((?: {6}.*\n)+)/m);
-  const inline = job.match(/^ {4}if: (?!>-)(.+)$/m);
-  let jobIf = '${{ true }}';
-  if (folded) {
-    jobIf = folded[1]
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .join(' ');
-  } else if (inline) {
-    jobIf = inline[1];
+  const jobsBlock = text.match(/^jobs:\n([\s\S]*)$/m)[1];
+  const entryJobIfs = [];
+  for (const [, block] of jobsBlock.matchAll(/^ {2}[a-z0-9_-]+:\n((?: {4}.*\n|\n)*)/gm)) {
+    if (!/^ {4}needs:/m.test(block)) {
+      entryJobIfs.push(readJobIf(block));
+    }
   }
-  return { triggers, jobIf };
+  return { triggers, entryJobIfs };
 }
 
 function sender(login) {
@@ -251,6 +259,10 @@ function comment(action, login, body) {
       comment: { user: { login }, body },
     },
   ];
+}
+
+function mergeGroup(action) {
+  return ['merge_group', { action, sender: sender('github-merge-queue[bot]') }];
 }
 
 function other(eventName, login) {
@@ -286,6 +298,7 @@ const EVENTS = [
   ['人のトップレベルの対応済み', comment('created', 'j5ik2o', '対応済み：直した'), 'no run'],
   ['CodeRabbit の要約の編集', comment('edited', 'coderabbitai[bot]', SUMMARY), 'no run'],
   ['Codex のトップレベルのコメント', comment('created', 'chatgpt-codex-connector[bot]', 'Codex Review'), 'no run'],
+  ['マージキューの検査', mergeGroup('checks_requested'), 'evaluated'],
   ['毎日の再評価', other('schedule', 'j5ik2o'), 'evaluated'],
   ['手で流す評価', other('workflow_dispatch', 'j5ik2o'), 'evaluated'],
 ];
@@ -301,18 +314,18 @@ function subscribed(triggers, [eventName, payload]) {
   return !filter.branches || filter.branches.includes(payload.pull_request.base.ref);
 }
 
-function outcome(triggers, jobIf, event) {
+function outcome(triggers, entryJobIfs, event) {
   if (!subscribed(triggers, event)) {
     return 'no run';
   }
   const [eventName, payload] = event;
   const context = { github: { event_name: eventName, event: payload }, inputs: {} };
-  return truthy(evaluate(jobIf, context)) ? 'evaluated' : 'skipped';
+  return entryJobIfs.some((jobIf) => truthy(evaluate(jobIf, context))) ? 'evaluated' : 'skipped';
 }
 
-function violations({ triggers, jobIf }) {
+function violations({ triggers, entryJobIfs }) {
   return EVENTS.flatMap(([name, event, expected]) => {
-    const actual = outcome(triggers, jobIf, event);
+    const actual = outcome(triggers, entryJobIfs, event);
     return actual === expected ? [] : [`${name}: ${actual}（期待は ${expected}）`];
   });
 }
@@ -320,11 +333,11 @@ function violations({ triggers, jobIf }) {
 const currentText = () => readFileSync(WORKFLOW, 'utf8');
 const current = () => readDefinition(currentText());
 
-test('PR のイベントだけで run を作り、レビューはすべて評価する', () => {
+test('PR のイベントだけで run を作り、レビューと merge_group を評価する', () => {
   assert.deepEqual(violations(current()), []);
 });
 
-test('直す前の定義では、コメントと ready_for_review で run ができ、base の付け替えで run ができなかった', () => {
+test('直す前の定義では、コメントと ready_for_review で run ができ、base の付け替えと merge_group で run ができなかった', () => {
   assert.deepEqual(violations(readDefinition(BEFORE)), [
     'draft を ready にする: evaluated（期待は no run）',
     'PR の本文の編集: no run（期待は skipped）',
@@ -335,6 +348,7 @@ test('直す前の定義では、コメントと ready_for_review で run がで
     '人のトップレベルの対応済み: evaluated（期待は no run）',
     'CodeRabbit の要約の編集: evaluated（期待は no run）',
     'Codex のトップレベルのコメント: evaluated（期待は no run）',
+    'マージキューの検査: no run（期待は evaluated）',
   ]);
 });
 
@@ -349,11 +363,23 @@ test('edited を購読しないと、base を main に付け替えた PR に sta
   ]);
 });
 
-test('ボットの本文の無いレビューを飛ばすと、新しいスレッドを取りこぼす', () => {
-  const { triggers, jobIf } = current();
-  assert.deepEqual(violations({ triggers, jobIf: `(${unwrap(jobIf)}) && ${SKIP_BOT_NO_BODY}` }), [
-    'ボットのスレッドへの返信: skipped（期待は evaluated）',
-    'ボットの本文を省いた新しい指摘のレビュー: skipped（期待は evaluated）',
-    'ボットの本文が空のレビュー: skipped（期待は evaluated）',
+test('merge_group を購読しないと、マージキューのコミットに status が付かない', () => {
+  const text = currentText();
+  const withoutMergeGroup = text.replace('  merge_group:\n    types: [checks_requested]\n', '');
+  assert.notEqual(withoutMergeGroup, text);
+  assert.deepEqual(violations(readDefinition(withoutMergeGroup)), [
+    'マージキューの検査: no run（期待は evaluated）',
   ]);
+});
+
+test('ボットの本文の無いレビューを飛ばすと、新しいスレッドを取りこぼす', () => {
+  const { triggers, entryJobIfs } = current();
+  assert.deepEqual(
+    violations({ triggers, entryJobIfs: entryJobIfs.map((jobIf) => `(${unwrap(jobIf)}) && ${SKIP_BOT_NO_BODY}`) }),
+    [
+      'ボットのスレッドへの返信: skipped（期待は evaluated）',
+      'ボットの本文を省いた新しい指摘のレビュー: skipped（期待は evaluated）',
+      'ボットの本文が空のレビュー: skipped（期待は evaluated）',
+    ],
+  );
 });
