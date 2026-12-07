@@ -55,7 +55,7 @@ pub const fn any_relevant(changed: &[u8]) -> bool {
 }
 
 /// The end of the path that starts at `start`: the index of the next NUL byte, or the length of `changed`.
-const fn path_end(changed: &[u8], start: usize) -> usize {
+pub(crate) const fn path_end(changed: &[u8], start: usize) -> usize {
   let mut index = start;
   while index < changed.len() {
     if changed[index] == 0 {
@@ -67,7 +67,7 @@ const fn path_end(changed: &[u8], start: usize) -> usize {
 }
 
 /// Whether `path[start..end]` is `prefix` or lies under it.
-const fn under(path: &[u8], start: usize, end: usize, prefix: &[u8]) -> bool {
+pub(crate) const fn under(path: &[u8], start: usize, end: usize, prefix: &[u8]) -> bool {
   if start > end || end - start < prefix.len() || !holds_at(path, start, prefix) {
     return false;
   }

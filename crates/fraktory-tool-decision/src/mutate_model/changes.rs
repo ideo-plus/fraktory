@@ -13,9 +13,12 @@ mod relevant;
 mod step;
 
 pub use decide::decide;
+pub(crate) use decide::names_commit;
 pub use need::Need;
 pub use observations::Observations;
 pub use reason::Reason;
 pub use relevant::any_relevant;
 pub use relevant::relevant;
+pub(crate) use relevant::path_end;
+pub(crate) use relevant::under;
 pub use step::Step;
