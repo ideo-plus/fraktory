@@ -52,6 +52,7 @@ loop {
 
 | 性質 | 守っている場所 |
 | --- | --- |
+| PR がキューにあると読むのは、GraphQL の `headRefOid` が読んだ PR の HEAD と同じときだけ。GitHub は新しいコミットが来た PR をキューから外すので、そのときキューにあるのは確かめた版である | xtask と GitHub。統合テストで、HEAD が変わった PR をキューにあるとは読まないことを確かめる |
 | `decide` が求めた HEAD を、そのまま `gh pr merge --match-head-commit` と `enqueuePullRequest` の `expectedHeadOid` に渡す | xtask。統合テストで、`gh pr merge` とキューへの投入に渡った SHA が PR の HEAD であることを確かめる |
 | `--match-head-commit` と `expectedHeadOid` で固定した HEAD と違う HEAD を GitHub がマージしない、キューに入れない | GitHub |
 | 再評価の実行を読み直す間に時計が進むこと。`RunWait::after` に渡す経過の秒数は、dispatch の前に取った `Instant` からの経過である | xtask。Lean は「期限を過ぎた読み取りでは読み直さない」までを示し、時計が進むことは示さない |
@@ -142,7 +143,7 @@ PR #55 では、`--auto` が自動マージの設定として通り、PARTIAL_SU
 
 `gh workflow run` の直後の `gh run view` は、GitHub がまだ実行を返さず 404 になることがあります。直す前は、1回読めなければすぐに FAIL でした。今は、読み取りのたびに `RunWait::after`（判断のライブラリ）が、完了なら終わり、それ以外は期限の前なら読み直し、期限で読めなければ RunUnreadable（FAIL）、読めたが終わっていなければ TimedOut（RETRY）を返します。期限で読めないときを FAIL のままにしたのは、240 秒読めない実行は消えたか、認証が切れたなど、待っても直らない見込みが高いためです。
 
-期限は、`MERGE_PR_REEVAL_TIMEOUT_SECONDS`（既定 240 秒）を dispatch の前から測る1つの期限です。404 の読み直しと、終わるのを待つ間を足しても、この期限を超えません。`merge` 工程の期限は 300 秒なので、xtask のビルド（数秒）とマージの呼び出しを足しても収まります。
+期限は、`MERGE_PR_REEVAL_TIMEOUT_SECONDS`（既定 240 秒）を dispatch の前から測る1つの期限です。404 の読み直しも、終わるのを待つ間も、この期限で数えます。読み直す前に待つのは期限までの残りまでなので、期限を過ぎてから読み始めることはありません。最後の `gh run view` にかかる時間だけは、期限の外にはみ出しえます。`merge` 工程の期限は 300 秒なので、xtask のビルド（数秒）と、その1回の読み取り、マージの呼び出しを足しても収まる見込みです。
 
 ## 移行の記録（gate）
 

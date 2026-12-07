@@ -55,20 +55,21 @@ const REVIEWS_QUERY: &str = "
 const AFTER_MERGE_QUERY: &str = "
     query($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) {
-        pullRequest(number: $number) { state isInMergeQueue autoMergeRequest { enabledAt } }
+        pullRequest(number: $number) { state isInMergeQueue autoMergeRequest { enabledAt } headRefOid }
       }
     }";
 const AFTER_MERGE_JQ: &str =
-  r#".data.repository.pullRequest | "\(.state) \(.isInMergeQueue) \(.autoMergeRequest != null)""#;
+  r#".data.repository.pullRequest | "\(.state) \(.isInMergeQueue) \(.autoMergeRequest != null) \(.headRefOid)""#;
 
 // gh pr view --json は isMergeQueueEnabled と isInMergeQueue を受け付けない（gh 2.106.0）ので、GraphQL で読む。
 const MERGE_QUEUE_QUERY: &str = "
     query($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) {
-        pullRequest(number: $number) { id isMergeQueueEnabled isInMergeQueue }
+        pullRequest(number: $number) { id isMergeQueueEnabled isInMergeQueue headRefOid }
       }
     }";
-const MERGE_QUEUE_JQ: &str = r#".data.repository.pullRequest | "\(.id) \(.isMergeQueueEnabled) \(.isInMergeQueue)""#;
+const MERGE_QUEUE_JQ: &str =
+  r#".data.repository.pullRequest | "\(.id) \(.isMergeQueueEnabled) \(.isInMergeQueue) \(.headRefOid)""#;
 
 const ENQUEUE_MUTATION: &str = "
     mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
@@ -354,7 +355,11 @@ impl Merge {
     loop {
       let read = self.read_run();
       match RunWait::after(read, started.elapsed().as_secs(), self.timeout_seconds) {
-        | RunWait::ReadAgain => thread::sleep(poll),
+        // 期限を過ぎてから読まないように、待つのは期限までの残りまでにする。最後の gh run view にかかる時間は
+        // この期限の外にはみ出しうる。
+        | RunWait::ReadAgain => {
+          thread::sleep(poll.min(Duration::from_secs(self.timeout_seconds).saturating_sub(started.elapsed())));
+        },
         | RunWait::Finish(reevaluation) => return Ok(reevaluation),
       }
     }
@@ -449,12 +454,16 @@ impl Merge {
       MERGE_QUEUE_JQ,
     ]);
     let mut fields = output.text.split_whitespace();
-    let (true, Some(node_id), Some(enabled), Some(in_queue)) =
-      (output.success, fields.next(), fields.next(), fields.next())
+    let (true, Some(node_id), Some(enabled), Some(in_queue), Some(head)) =
+      (output.success, fields.next(), fields.next(), fields.next(), fields.next())
     else {
       return Ok(MergeQueue::Unreadable);
     };
     node_id.clone_into(&mut self.node_id);
+    // キューにあっても、HEAD が読んだものと違えば、確かめた版がキューにあるとは言えない。GitHub は新しいコミットが
+    // 来た PR をキューから外すので、HEAD が同じならキューにあるのは確かめた版である。違うときは、HEAD に固定した
+    // enqueuePullRequest を GitHub が拒む。
+    let in_queue = if head == self.head { in_queue } else { "false" };
     Ok(match (enabled, in_queue) {
       | (_, "true") => MergeQueue::Queued,
       | ("true", "false") => MergeQueue::Required,
@@ -488,6 +497,9 @@ impl Merge {
       self.merge_error = one_line(&output.error);
     }
     let (_, in_queue, _) = self.read_after_merge();
+    if !output.success && self.after_merge.is_empty() {
+      self.merge_error.push_str("（その後の PR の状態も読めず、キューに入ったかは分からない）");
+    }
     match (in_queue, output.success) {
       | (true, _) => Enqueue::Queued,
       | (false, false) => Enqueue::Rejected,
@@ -531,8 +543,8 @@ impl Merge {
     })
   }
 
-  /// Reads whether the pull request is merged, is in the merge queue, and has auto-merge. A failed read leaves
-  /// `after_merge` empty and reads as none of them.
+  /// Reads whether the pull request is merged, is in the merge queue at the head that was read, and has auto-merge.
+  /// A failed read leaves `after_merge` empty and reads as none of them.
   fn read_after_merge(&mut self) -> (bool, bool, bool) {
     self.after_merge.clear();
     let Ok((owner, name)) = self.repository() else {
@@ -556,7 +568,9 @@ impl Merge {
     }
     self.after_merge = after.text;
     let mut fields = self.after_merge.split_whitespace();
-    (fields.next() == Some("MERGED"), fields.next() == Some("true"), fields.next() == Some("true"))
+    let (merged, in_queue, auto_merge) = (fields.next(), fields.next(), fields.next());
+    let same_head = fields.next() == Some(self.head.as_str());
+    (merged == Some("MERGED"), in_queue == Some("true") && same_head, auto_merge == Some("true"))
   }
 
   fn describe(&self, reason: Reason) -> String {

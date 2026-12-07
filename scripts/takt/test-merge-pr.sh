@@ -172,7 +172,7 @@ case "${args[0]} ${args[1]}" in
         reviews=$(jq 'map({submittedAt: .submitted_at, updatedAt: (.updated_at // .submitted_at)})' "$d/reviews-$gql_number.json")
       pr='{}'
       [[ -n $gql_number && -f $d/pr-$gql_number.json ]] &&
-        pr=$(jq --argjson q "$queue_enabled" '{id: "PR_\(.number)", state, isMergeQueueEnabled: $q,
+        pr=$(jq --argjson q "$queue_enabled" '{id: "PR_\(.number)", state, headRefOid, isMergeQueueEnabled: $q,
           isInMergeQueue: (.isInMergeQueue // false), autoMergeRequest: (.autoMergeRequest // null)}' "$d/pr-$gql_number.json")
       jq -n --argjson u "$unresolved" --argjson r "$reviews" --argjson pr "$pr" \
         '{data:{repository:{pullRequest:($pr + {

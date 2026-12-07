@@ -15,6 +15,8 @@ const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 
 const STUB: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >>"$GH_STUB_LOG"
+# moved-head があれば、gh pr view で読んだ後に PR へ新しいコミットが来たものとして、GraphQL は別の HEAD を返す。
+stub_head() { if [ -f "$GH_STUB_DIR/moved-head" ]; then cat "$GH_STUB_DIR/moved-head"; else echo "$GH_STUB_HEAD"; fi; }
 case "$1 $2" in
   'pr view')
     [ -f "$GH_STUB_DIR/pr-missing" ] && { echo 'no pull request' >&2; exit 1; }
@@ -28,12 +30,18 @@ case "$1 $2" in
   'run view') echo 'completed 2026-12-05T06:00:00Z https://github.com/ideo-plus/fraktory/actions/runs/101 success' ;;
   'api graphql')
     case "$*" in
-      *enqueuePullRequest*) : >"$GH_STUB_DIR/queued"; echo QUEUED ;;
+      *enqueuePullRequest*)
+        case "$*" in
+          *"expectedHeadOid=$(stub_head) "*) : >"$GH_STUB_DIR/queued"; echo QUEUED ;;
+          *) echo 'GraphQL: Head branch was modified. Review and try the merge again. (enqueuePullRequest)' >&2; exit 1 ;;
+        esac ;;
       *reviewThreads*) echo '1 0' ;;
       *isMergeQueueEnabled*)
-        if [ -f "$GH_STUB_DIR/merge-queue" ]; then echo 'PR_24 true false'; else echo 'PR_24 false false'; fi ;;
+        if [ -f "$GH_STUB_DIR/merge-queue" ]; then enabled=true; else enabled=false; fi
+        if [ -f "$GH_STUB_DIR/queued" ]; then queued=true; else queued=false; fi
+        echo "PR_24 $enabled $queued $(stub_head)" ;;
       *autoMergeRequest*)
-        if [ -f "$GH_STUB_DIR/queued" ]; then echo 'OPEN true false'; else echo 'MERGED false false'; fi ;;
+        if [ -f "$GH_STUB_DIR/queued" ]; then echo "OPEN true false $(stub_head)"; else echo "MERGED false false $(stub_head)"; fi ;;
       *) echo 0 ;;
     esac ;;
   'api '*) echo 0 ;;
@@ -128,6 +136,18 @@ fn enqueues_pinned_to_the_head_on_a_base_with_a_merge_queue() {
   assert!(enqueues[0].contains(&format!("-f pullRequestId=PR_24 -f expectedHeadOid={HEAD} ")), "{}", enqueues[0]);
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(stderr.contains(&format!("merge: PR #24 をマージキューに入れた（HEAD {HEAD}）")), "{stderr}");
+}
+
+#[test]
+fn a_queue_entry_at_another_head_is_not_reported_as_queued() {
+  let stub = Stub::new("queue-moved");
+  fs::write(stub.dir.join("merge-queue"), "").unwrap();
+  fs::write(stub.dir.join("queued"), "").unwrap();
+  fs::write(stub.dir.join("moved-head"), "1111111111111111111111111111111111111111").unwrap();
+  let output = stub.run(&["24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "FAIL");
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("merge: PR #24 をマージキューに入れられない: GraphQL: Head branch was modified"), "{stderr}");
 }
 
 #[test]
