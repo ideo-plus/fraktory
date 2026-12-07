@@ -83,7 +83,7 @@ description = ".qnt の変異を、モデル検査と MBT の再生で、宣言�
 depends = ["check-model"]
 run = "node scripts/mutate-model.mjs models/attractor/value_rules.mutants.json"
 
-# 次の2つのタスクの道具は、必須の検査の mise install に含めないよう、タスクだけが使う道具として固定する。
+# 次の2つのタスク（と quint-lean タスク）の道具は、必須の検査の mise install に含めないよう、タスクだけが使う道具として固定する。
 # Lean の版を変えるときは、両方のタスクと verification/lean/lean-toolchain を揃える。揃っていなければスクリプトが止める。
 [tasks.verify-lean]
 description = "Rust を Charon と Aeneas で Lean に変換し、Lean の証明を検査する"
@@ -94,6 +94,22 @@ run = "scripts/verify-lean.sh"
 description = "コミット済みの生成ファイルと証明を Lean で検査する"
 tools = { "github:leanprover/lean4" = "4.36.0" }
 run = "scripts/verify-lean.sh build"
+
+[tasks.quint-lean]
+description = "Quint のモデルを Lean に訳す（generate は書き出す、check は同期を確かめる、itf は実行記録で訳の正しさを確かめる）。説明は docs/quint-lean.md"
+# itf は lake env lean で照合するので、Lean を lean-build タスクと同じ版で使う。
+tools = { "github:leanprover/lean4" = "4.36.0" }
+run = "cargo xtask quint-lean"
+
+[tasks.test-quint-lean]
+description = "生成物の手書き換え、訳の崩し、sorry、証明のない不変条件の4つで、Quint から Lean への翻訳の検査が落ちることを確かめる"
+tools = { "github:leanprover/lean4" = "4.36.0" }
+run = "cargo xtask quint-lean controls"
+
+[tasks.quint-lean-mutants]
+description = ".qnt の変異を Lean に訳し、不変条件を壊す変異を Lean の証明か実行記録の照合で捕まえられるかを確かめる"
+tools = { "github:leanprover/lean4" = "4.36.0" }
+run = "cargo xtask quint-lean mutants models/attractor/value_rules.mutants.json"
 
 [tasks.mutants-diff]
 description = "差分に当たる変異だけで cargo-mutants を流す（TAKT の検査ゲートが使う。差分のファイルは --in-diff で渡す）"

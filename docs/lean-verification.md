@@ -32,6 +32,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
 - `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に置きます。
+- `verification/lean/FraktoryVerification/Quint/` は、Quint のモデルから生成した命題と、その証明です。Aeneas の生成物とは別の仕組みで、生成物は `Quint/Generated/` に置きます。翻訳の表と検査は [quint-lean.md](quint-lean.md) にあります。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
 ## 準備と実行
@@ -138,10 +139,11 @@ Actions の利用時間（非公開組織の Free プランでは月2000分）�
 - `verification/lean/`（証明、`lean-toolchain`、`lakefile.toml`、`lake-manifest.json`）
 - `mise.toml`（Charon、Aeneas、Lean の版）
 - `scripts/verify-lean.sh`、`.github/workflows/ci.yml`、`.github/workflows/main-pr-ci.yml`
+- `models/`、`crates/quint-lean/`、`xtask/`、`.github/actions/quint-evaluator/`（Quint から Lean への翻訳。[quint-lean.md](quint-lean.md)）
 
 変更の判定はトリガーの `paths` ではなくジョブの中で行います。トリガーで絞ると、スキップされたジョブが必須の検査を満たしたことになるためです。
 
-含まれていれば、生成し直したファイルがコミット済みのものと一致するかを確かめてから、証明を検査します。時間を縮めるために次をキャッシュします。
+含まれていれば、Quint と Aeneas から生成し直したファイルがコミット済みのものと一致するかを確かめてから、証明を検査し、最後に Quint の実行記録で翻訳を照合します（[quint-lean.md](quint-lean.md)）。時間を縮めるために次をキャッシュします。
 
 | キャッシュ | キー | 内容 |
 | --- | --- | --- |

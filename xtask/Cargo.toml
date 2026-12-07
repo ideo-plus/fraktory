@@ -7,3 +7,4 @@ license.workspace = true
 
 [dependencies]
 fraktory-tool-decision = { path = "../crates/fraktory-tool-decision" }
+quint-lean = { path = "../crates/quint-lean" }
