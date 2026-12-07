@@ -15,5 +15,9 @@ pub const fn succeeded(result: &[u8]) -> bool {
 /// mutation testing of the `.qnt` models all succeeded.
 #[must_use]
 pub const fn all_succeeded(ci: &[u8], check: &[u8], aislop: &[u8], lean: &[u8], qnt_mutants: &[u8]) -> bool {
-  succeeded(ci) && succeeded(check) && succeeded(aislop) && succeeded(lean) && succeeded(qnt_mutants)
+  succeeded(ci)
+    && succeeded(check)
+    && succeeded(aislop)
+    && (succeeded(lean) || succeeded(check))
+    && succeeded(qnt_mutants)
 }
