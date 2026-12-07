@@ -57,7 +57,7 @@ fn is_commit(base: &str) -> bool {
 /// out of a relevant directory still shows its old path, as the pathspecs of the former script showed it.
 fn changed_paths(base: &str) -> Option<Vec<u8>> {
   let output = match Command::new("git")
-    .args(["diff", "--name-only", "--no-renames", "-z", base, "HEAD"])
+    .args(["diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"])
     .stderr(Stdio::inherit())
     .output()
   {

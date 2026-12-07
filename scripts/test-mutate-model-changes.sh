@@ -21,7 +21,8 @@ for file in docs/testing.md README.md models/attractor/value_rules.qnt models/at
   crates/fraktory-tool-decision/src/gate/decide.rs crates/fraktory-tool-decision/src/merge_pr.rs \
   crates/fraktory-tool-decision/src/mutate_model.rs crates/fraktory-tool-decision/src/mutate_model/judge.rs \
   crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs crates/fraktory-tool-decision/tests/mutate_model_mbt.rs \
-  xtask/src/mutate_model.rs xtask/src/mutate_model/changes.rs xtask/src/merge_pr.rs \
+  crates/quint-lean/src/json.rs \
+  xtask/src/mutate_model.rs xtask/src/mutate_model/changes.rs xtask/src/quint_lean.rs xtask/src/main.rs xtask/src/merge_pr.rs \
   .github/workflows/ci.yml .github/workflows/main-pr-ci.yml .github/actions/quint-evaluator/action.yml mise.toml; do
   mkdir -p "$(dirname "$file")"
   printf 'base\n' >"$file"
@@ -63,6 +64,9 @@ expect true pull_request '変異検査の判断' crates/fraktory-tool-decision/s
 expect true pull_request 'この判定の判断' crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs
 expect true pull_request '変異検査の命令' xtask/src/mutate_model.rs
 expect true pull_request 'この判定の命令' xtask/src/mutate_model/changes.rs
+expect true pull_request '変異検査が使うリポジトリのルート解決' xtask/src/quint_lean.rs
+expect true pull_request 'xtask のサブコマンドの分岐' xtask/src/main.rs
+expect true pull_request '変異検査が使う JSON の読み取り' crates/quint-lean/src/json.rs
 expect true pull_request 'この判定のスクリプト' scripts/mutate-model-changes.sh
 expect true pull_request 'MBT の driver' crates/fraktory-domain/tests/value_rules_mbt.rs
 expect true pull_request 'attractor のモジュール' crates/fraktory-domain/src/attractor.rs

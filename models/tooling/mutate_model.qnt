@@ -196,6 +196,9 @@ module mutate_model {
       -> { parts: ["crates", "fraktory-tool-decision", "src", "merge_pr.rs"], mutants_json: false },
     "xtask/src/mutate_model.rs" -> { parts: ["xtask", "src", "mutate_model.rs"], mutants_json: false },
     "xtask/src/mutate_model/changes.rs" -> { parts: ["xtask", "src", "mutate_model", "changes.rs"], mutants_json: false },
+    "xtask/src/quint_lean.rs" -> { parts: ["xtask", "src", "quint_lean.rs"], mutants_json: false },
+    "xtask/src/main.rs" -> { parts: ["xtask", "src", "main.rs"], mutants_json: false },
+    "crates/quint-lean/src/json.rs" -> { parts: ["crates", "quint-lean", "src", "json.rs"], mutants_json: false },
     "crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs"
       -> { parts: ["crates", "fraktory-tool-decision", "src", "mutate_model", "changes", "decide.rs"], mutants_json: false },
     "xtask/src/merge_pr.rs" -> { parts: ["xtask", "src", "merge_pr.rs"], mutants_json: false },
@@ -218,6 +221,9 @@ module mutate_model {
     ["crates", "fraktory-tool-decision", "src", "mutate_model"],
     ["xtask", "src", "mutate_model.rs"],
     ["xtask", "src", "mutate_model"],
+    ["xtask", "src", "quint_lean.rs"],
+    ["xtask", "src", "main.rs"],
+    ["crates", "quint-lean", "src", "json.rs"],
     [".github", "workflows", "ci.yml"],
     [".github", "actions", "quint-evaluator"],
     ["mise.toml"],
@@ -238,6 +244,9 @@ module mutate_model {
     Set("crates/fraktory-tool-decision/src/mutate_model/judge.rs"),
     Set("xtask/src/mutate_model.rs", "docs/testing.md"),
     Set("xtask/src/mutate_model/changes.rs"),
+    Set("xtask/src/quint_lean.rs"),
+    Set("xtask/src/main.rs"),
+    Set("crates/quint-lean/src/json.rs"),
     Set("crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs"),
     Set(".github/workflows/ci.yml"),
     Set("mise.toml"),
@@ -448,8 +457,8 @@ module mutate_model {
   // pull_request と merge_group で、比べられる base があり、関係するファイルが変わっていなければ飛ばす。
   // 判定が「いつも走らせる」に退化していない。
   val unchangedPullRequestSkips =
-    (changes_reason != "" and not(alwaysRuns(changes_event)) and changes_base_named and changes_base_is_commit and
-      not(changes_relevant)) implies not(changes_run)
+    (changes_reason != "" and (changes_event == "pull_request" or changes_event == "merge_group") and
+      changes_base_named and changes_base_is_commit and not(changes_relevant)) implies not(changes_run)
 
   val mutateModelInvariant = and {
     rejectedNeedsSameInvariants,

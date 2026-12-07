@@ -22,7 +22,7 @@
 - 流す前に、5分の load average が35未満であることを確かめる。
 - 流す前に、`/Users/j5ik2o/.local/bin/heavy-queue status` で `--exclusive`（独占）の札が実行中でないことを確かめる。実行中なら、独占の計測の数字の意味を守るため、終わるまで待つ。
 
-2つ目は、`scripts/takt/merge-pr.sh` と `scripts/takt/gate.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。`gate.sh` は、中で動かす cargo、Quint、Lean も包まないので、手元で流すときは `heavy-queue run -- scripts/takt/gate.sh <ゲート>` と入口ごと包みます。理由は [docs/tooling.md](docs/tooling.md) にあります。
+2つ目は、`scripts/takt/merge-pr.sh`、`scripts/takt/gate.sh`、`scripts/mutate-model-changes.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。`gate.sh` は、中で動かす cargo、Quint、Lean も包まないので、手元で流すときは `heavy-queue run -- scripts/takt/gate.sh <ゲート>` と入口ごと包みます。理由は [docs/tooling.md](docs/tooling.md) にあります。
 
 ## ロジックは Rust に寄せる
 

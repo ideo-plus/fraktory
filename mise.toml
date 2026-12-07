@@ -90,7 +90,6 @@ run = [
   "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant valueRulesInvariant models/attractor/value_rules.qnt",
   "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant gateInvariant models/tooling/gate.qnt",
   "quint verify --inductive-invariant gateInductive models/tooling/gate.qnt",
-  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant mutateModelInvariant models/tooling/mutate_model.qnt",
   "quint verify --inductive-invariant mutateModelInductive models/tooling/mutate_model.qnt",
 ]
 

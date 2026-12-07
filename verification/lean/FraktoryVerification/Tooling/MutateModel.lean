@@ -15,7 +15,8 @@ open Aeneas Aeneas.Std Result
 | `rejectedNeedsMbtMismatch` | `rejectedNeedsMbtMismatch` |
 | `matchingMutantIsRejected` | `matchingMutantIsRejected` |
 | `controlsAreNotRejected` | `controlsAreNotRejected`、`selfCheckCatchesAnyFailureJudge` |
-| `noBaseRuns`、`skipNeedsNoRelevantChange` | `skipNeedsComparableBaseAndNoRelevantChange` |
+| `noBaseRuns` | `noBaseRuns` |
+| `skipNeedsNoRelevantChange` | `skipNeedsNoRelevantChange` |
 | `otherEventsAlwaysRun`、`unchangedPullRequestSkips` | 証明しない（イベントの名前のバイトの中身を見るので、MBT と proptest で確かめる） |
 | `replacementHitsExactlyOnce` | 証明しない（`Occurrence::of` の数え方は MBT と proptest で確かめる。ここでは panic しないことだけ） |
 
@@ -124,7 +125,9 @@ theorem mbt_verdict_spec (mbt : Mbt) (e : Expectation) :
   | Diverged m =>
     obtain ⟨a, i⟩ := m
     step*
-    all_goals simp_all [Declared]
+    · simp [Declared, *]
+    · simp [Declared, *]
+    · simp [Declared, *]
 
 /-- `judge` は panic せず、違反の回数が一致することと、MBT が宣言どおりに食い違ったことを、それぞれ報告する。 -/
 @[step]
@@ -462,15 +465,53 @@ theorem read_no_panic (output : Slice Std.U8) : MismatchAt.read output ⦃ _ => 
 open mutate_model.changes.decide mutate_model.changes.observations mutate_model.changes.reason
 open mutate_model.changes.step mutate_model.changes.need mutate_model.changes.relevant
 
-/-- `names_commit` と `same` は panic しない。 -/
-@[step]
-theorem names_commit_spec (base : Slice Std.U8) : names_commit base ⦃ _ => True ⦄ := by
-  unfold names_commit names_commit_loop
-  apply loop.spec_decr_nat (fun (i : Std.Usize) => base.length - i.val) (fun (_ : Std.Usize) => True)
-  · intro i _
+/-- `base` が空か `0`（ASCII 48）だけからなる。 -/
+def EmptyOrZeros (base : Slice Std.U8) : Prop :=
+  ∀ i : Nat, (h : i < base.length) → base.val[i] = 48#u8
+
+/-- `names_commit_loop` は panic せず、`base` が空か `0` だけのときだけ `false` を返す。 -/
+theorem names_commit_loop_spec (base : Slice Std.U8) (index : Std.Usize)
+    (h : index.val ≤ base.length)
+    (hpre : ∀ j : Nat, (hj : j < index.val) → base.val[j]'(by scalar_tac) = 48#u8) :
+    names_commit_loop base index ⦃ r => r = false ↔ EmptyOrZeros base ⦄ := by
+  unfold names_commit_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => base.length - i.val)
+    (fun (i : Std.Usize) => i.val ≤ base.length ∧ ∀ j : Nat, (hj : j < i.val) → base.val[j]'(by scalar_tac) = 48#u8)
+  · rintro i ⟨hi, hipre⟩
     unfold names_commit_loop.body
-    step*
-  · trivial
+    dsimp only
+    split
+    · rename_i hlt
+      step as ⟨ b, hb ⟩
+      split
+      · rename_i hne
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro hall
+        have h48 := hall i.val (by scalar_tac)
+        have hb48 : b = 48#u8 := by simpa [hb] using h48
+        simp [hb48] at hne
+      · rename_i heq
+        have hb48 : b = 48#u8 := UScalar.eq_of_val_eq (by simpa using heq)
+        step as ⟨ i', hi' ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro j hj
+        by_cases hji : j < i.val
+        · exact hipre j hji
+        · have hjeq : j = i.val := by scalar_tac
+          subst hjeq
+          simpa [hb] using hb48
+    · rename_i hge
+      have hil : i.val = base.length := by scalar_tac
+      simp only [WP.spec_ok, true_iff]
+      intro j hj
+      exact hipre j (by scalar_tac)
+  · exact ⟨h, hpre⟩
+
+/-- `names_commit` は panic せず、`base` が空か `0` だけのときだけ `false` を返す。 -/
+@[step]
+theorem names_commit_spec (base : Slice Std.U8) :
+    names_commit base ⦃ r => r = false ↔ EmptyOrZeros base ⦄ :=
+  names_commit_loop_spec base 0#usize (by simp) (by intro j hj; scalar_tac)
 
 @[step]
 theorem same_spec (text expected : Slice Std.U8) : same text expected ⦃ _ => True ⦄ := by
@@ -489,18 +530,34 @@ theorem decide_observe_spec (event base : Slice Std.U8) (o : Observations) :
   unfold mutate_model.changes.decide.decide
   obtain ⟨c, r⟩ := o
   step*
-  all_goals (cases c <;> cases r <;> simp_all [NotObserved])
+  all_goals (cases c <;> cases r <;> simp [NotObserved, *])
 
-/-- 飛ばすのは、base がコミットであることを観測し、関係するファイルが変わっていないことを観測したときだけ。
+/-- 比べられる base が無い（`base` が空か `0` だけ、または `base_is_commit = some false`）なら、
+追加の観測を求めずに終了し、`Reason.runs` は `ok true` を返す。
 
-Quint: `models/tooling/mutate_model.qnt` の `noBaseRuns` と `skipNeedsNoRelevantChange` -/
-theorem skipNeedsComparableBaseAndNoRelevantChange (event base : Slice Std.U8) (o : Observations) :
-    mutate_model.changes.decide.decide event base o ⦃ s => ∀ r, s = .Finish r → Reason.runs r = ok false →
-      o.base_is_commit = some true ∧ o.relevant_change = some false ⦄ := by
+Quint: `models/tooling/mutate_model.qnt` の `noBaseRuns` -/
+theorem noBaseRuns (event base : Slice Std.U8) (o : Observations)
+    (h : EmptyOrZeros base ∨ o.base_is_commit = some false) :
+    mutate_model.changes.decide.decide event base o ⦃ s => ∃ r, s = .Finish r ∧ Reason.runs r = ok true ⦄ := by
   unfold mutate_model.changes.decide.decide
   obtain ⟨c, r⟩ := o
   step*
-  all_goals (cases c <;> cases r <;> simp_all [Reason.runs])
+  all_goals (
+    rcases h with hzero | hnot
+    · simp [Reason.runs, hzero, *]
+    · cases c <;> simp [Reason.runs, hnot, *]
+  )
+
+/-- 飛ばすのは、`base` が空でも `0` だけでもなく、コミットであることを観測し、関係するファイルが変わっていないことを観測したときだけ。
+
+Quint: `models/tooling/mutate_model.qnt` の `skipNeedsNoRelevantChange` -/
+theorem skipNeedsNoRelevantChange (event base : Slice Std.U8) (o : Observations) :
+    mutate_model.changes.decide.decide event base o ⦃ s => ∀ r, s = .Finish r → Reason.runs r = ok false →
+      ¬ EmptyOrZeros base ∧ o.base_is_commit = some true ∧ o.relevant_change = some false ⦄ := by
+  unfold mutate_model.changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  step*
+  all_goals (cases c <;> cases r <;> simp [Reason.runs, *])
 
 /-- `relevant` と `any_relevant` は panic しない。 -/
 @[step]

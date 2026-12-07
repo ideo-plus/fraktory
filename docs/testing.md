@@ -135,11 +135,11 @@ mise run verify-model
 - 飛ばすのは、関係するファイルが1つも変わっていないときだけであること（`skipNeedsNoRelevantChange`）
 - pull_request と merge_group で、比べられる base があり、関係するファイルが変わっていなければ飛ばすこと（`unchangedPullRequestSkips`）
 
-`gate.qnt` と同じく、どの手も直前の状態を見ずに結果を決めるので、`mutateModelInvariant` は帰納的です。`mise run verify-model` は、変数の範囲との論理積（`mutateModelInductive`）を `quint verify --inductive-invariant` でも確かめます。
+`gate.qnt` と同じく、どの手も直前の状態を見ずに結果を決めるので、`mutateModelInvariant` は帰納的です。必須の CI（`mise run verify-model`）では、変数の範囲との論理積（`mutateModelInductive`）を `quint verify --inductive-invariant` で確かめます（手数に関係なく到達可能なすべての状態で `mutateModelInvariant` が成り立つことを示す）。5手の有界検査（`quint verify --max-steps 5 --invariant mutateModelInvariant`）は10分以上かかるため、週1回の検査（`verification-weekly.yml`）に置いています。
 
 ## モデルの変異検査
 
-`mise run mutate-model` は、`models/attractor/value_rules.mutants.json` と `models/tooling/gate.mutants.json` に定義した変異を参照モデルの写しに1つずつ当て、モデル検査と照合のテストで捕まえられるかを確かめます。定義の `package` は照合のテストを持つ crate で、省略すると `fraktory-domain` です。値の規則の変異は CI で約25分、検査ゲートの変異は手元で約4分かかるので、必須の CI では `Quint model mutations` のジョブで、関係するファイルが変わったときだけ実行します。関係するファイルは、`models/`、変異の定義（`*.mutants.json`）、変異検査の判断（`crates/fraktory-tool-decision/src/mutate_model`）と命令（`xtask/src/mutate_model`）、MBT の driver（`crates/fraktory-domain/tests/value_rules_mbt.rs` と `crates/fraktory-tool-decision/tests/gate_mbt.rs`）、照合する値オブジェクト（`crates/fraktory-domain/src/attractor`）とゲートの判断（`crates/fraktory-tool-decision/src/gate`）、`ci.yml`、Quint の評価器の準備、`mise.toml` と、判定の入口の `scripts/mutate-model-changes.sh` です。関係するパスの一覧は `mutate_model::changes` の `RELEVANT` にあります。main への push と週1回の検査では、変更に関係なく実行します。判定は `mise run test-mutate-model-changes` で確かめられます。
+`mise run mutate-model` は、`models/attractor/value_rules.mutants.json` と `models/tooling/gate.mutants.json` に定義した変異を参照モデルの写しに1つずつ当て、モデル検査と照合のテストで捕まえられるかを確かめます。定義の `package` は照合のテストを持つ crate で、省略すると `fraktory-domain` です。値の規則の変異は CI で約25分、検査ゲートの変異は手元で約4分かかるので、必須の CI では `Quint model mutations` のジョブで、関係するファイルが変わったときだけ実行します。関係するファイルは、`models/`、変異の定義（`*.mutants.json`）、変異検査の判断（`crates/fraktory-tool-decision/src/mutate_model`）と命令（`xtask/src/mutate_model`、`xtask/src/quint_lean.rs`、`xtask/src/main.rs`、`crates/quint-lean/src/json.rs`）、MBT の driver（`crates/fraktory-domain/tests/value_rules_mbt.rs` と `crates/fraktory-tool-decision/tests/gate_mbt.rs`）、照合する値オブジェクト（`crates/fraktory-domain/src/attractor`）とゲートの判断（`crates/fraktory-tool-decision/src/gate`）、`ci.yml`、Quint の評価器の準備、`mise.toml` と、判定の入口の `scripts/mutate-model-changes.sh` です。関係するパスの一覧は `mutate_model::changes` の `RELEVANT` にあります。main への push と週1回の検査では、変更に関係なく実行します。判定は `mise run test-mutate-model-changes` で確かめられます。
 
 ```sh
 mise run mutate-model

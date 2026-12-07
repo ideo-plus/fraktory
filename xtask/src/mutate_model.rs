@@ -14,12 +14,19 @@ mod changes;
 
 pub(crate) use changes::run as run_changes;
 
+#[cfg(unix)]
+use std::os::unix::fs::DirBuilderExt;
 use std::{
   collections::HashSet,
-  fs,
+  fs::{self, DirBuilder},
+  io::{self, Read},
   path::{Component, Path, PathBuf},
-  process::{self, Command, ExitCode},
-  sync::atomic::{AtomicUsize, Ordering},
+  process::{self, Command, ExitCode, Stdio},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+  },
+  thread,
 };
 
 use fraktory_tool_decision::mutate_model::{
@@ -35,6 +42,7 @@ const DEFAULT_PACKAGE: &str = "fraktory-domain";
 const MBT_SEED: &str = "42";
 const MBT_MAX_SAMPLES: &str = "32";
 const MBT_MAX_STEPS: &str = "16";
+const MAX_TOOL_OUTPUT: usize = 64 * 1024 * 1024;
 const VERIFY_MAX_STEPS: &str = "5";
 
 /// Why the command stopped before judging every mutant. A wrong definition gets the prefix `変異の定義の誤り: `.
@@ -352,6 +360,9 @@ fn load_definition(root: &Path, path: &str) -> Result<Definition, Stop> {
   let state_fields = lists.pop().unwrap_or_default();
   let invariants = lists.pop().unwrap_or_default();
   let actions = lists.pop().unwrap_or_default();
+  if state_fields.iter().any(|field| field == PARSE_ITEM) {
+    return Err(Stop::Definition(format!("state_fields に予約名の {PARSE_ITEM} は置けない")));
+  }
   let mut items: Vec<String> = Vec::new();
   for item in state_fields.iter().map(String::as_str).chain([PARSE_ITEM]) {
     if !items.iter().any(|known| known == item) {
@@ -403,12 +414,89 @@ struct Ran {
   output: String,
 }
 
+fn read_bounded<R: Read>(mut reader: R, limit: usize) -> Result<Vec<u8>, Option<io::Error>> {
+  let mut buffer = Vec::new();
+  let mut chunk = [0u8; 8192];
+  loop {
+    match reader.read(&mut chunk) {
+      | Ok(0) => return Ok(buffer),
+      | Ok(count) => {
+        if buffer.len().saturating_add(count) > limit {
+          return Err(None);
+        }
+        buffer.extend_from_slice(&chunk[..count]);
+      },
+      | Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+      | Err(error) => return Err(Some(error)),
+    }
+  }
+}
+
 fn run_tool(command: &mut Command) -> Result<Ran, Stop> {
   let program = command.get_program().to_string_lossy().into_owned();
-  let output = command.output().map_err(|error| Stop::Tool(format!("{program}: {error}")))?;
-  let mut bytes = output.stdout;
-  bytes.extend_from_slice(&output.stderr);
-  Ok(Ran { success: output.status.success(), output: String::from_utf8_lossy(&bytes).into_owned() })
+  let mut child = command
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .map_err(|error| Stop::Tool(format!("{program}: {error}")))?;
+  let Some(stdout) = child.stdout.take() else {
+    let _ = child.kill();
+    let _ = child.wait();
+    return Err(Stop::Tool(format!("{program}: stdout のパイプを開けなかった")));
+  };
+  let Some(stderr) = child.stderr.take() else {
+    let _ = child.kill();
+    let _ = child.wait();
+    return Err(Stop::Tool(format!("{program}: stderr のパイプを開けなかった")));
+  };
+  let (tx, rx) = mpsc::channel();
+  let tx_out = tx.clone();
+  let out_handle = thread::spawn(move || {
+    let _ = tx_out.send((true, read_bounded(stdout, MAX_TOOL_OUTPUT)));
+  });
+  let err_handle = thread::spawn(move || {
+    let _ = tx.send((false, read_bounded(stderr, MAX_TOOL_OUTPUT)));
+  });
+  let mut out_bytes = None;
+  let mut err_bytes = None;
+  for _ in 0..2 {
+    match rx.recv() {
+      | Ok((is_stdout, Ok(bytes))) => {
+        if is_stdout {
+          out_bytes = Some(bytes);
+        } else {
+          err_bytes = Some(bytes);
+        }
+      },
+      | Ok((_, Err(None))) => {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = out_handle.join();
+        let _ = err_handle.join();
+        return Err(Stop::Tool(format!("{program}: 出力が上限（{MAX_TOOL_OUTPUT} バイト）を超えた")));
+      },
+      | Ok((_, Err(Some(error)))) => {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = out_handle.join();
+        let _ = err_handle.join();
+        return Err(Stop::Tool(format!("{program}: {error}")));
+      },
+      | Err(_) => {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = out_handle.join();
+        let _ = err_handle.join();
+        return Err(Stop::Tool(format!("{program}: 出力の読み取りスレッドが途中で終了した")));
+      },
+    }
+  }
+  let _ = out_handle.join();
+  let _ = err_handle.join();
+  let status = child.wait().map_err(|error| Stop::Tool(format!("{program}: {error}")))?;
+  let mut bytes = out_bytes.unwrap_or_default();
+  bytes.extend_from_slice(&err_bytes.unwrap_or_default());
+  Ok(Ran { success: status.success(), output: String::from_utf8_lossy(&bytes).into_owned() })
 }
 
 /// A temporary directory that is removed when dropped, as `mkdtemp` in the OS temporary directory.
@@ -419,7 +507,10 @@ impl Scratch {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let name = format!("{prefix}{}-{}", process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let dir = std::env::temp_dir().join(name);
-    fs::create_dir(&dir).map_err(|error| Stop::Tool(format!("{}: {error}", dir.display())))?;
+    let mut builder = DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(&dir).map_err(|error| Stop::Tool(format!("{}: {error}", dir.display())))?;
     Ok(Self(dir))
   }
 }
