@@ -19,6 +19,7 @@
 # 再評価の実行を読む間隔は MERGE_PR_REEVAL_POLL_SECONDS（既定 5）、待つ期限は MERGE_PR_REEVAL_TIMEOUT_SECONDS
 # （既定 240）で変えられる。どちらも単位を付けない秒数で渡す（間隔は 0.5 のような小数でもよい。期限は整数）。
 # 期限は dispatch の前から測る。dispatch の直後に GitHub がまだ実行を返さない（404）ときも、この期限の中で読み直す。
+# 期限に上限は設けていない。TAKT の merge 工程は 300 秒で止まるので、TAKT では既定のまま使う。
 #
 # Check unresolved comments は次に review-thread-resolution が走るまで前の結果のまま残るので、success でも
 # その後に付いたコメントを見ていないことがある。そこでマージの直前に review-thread-resolution.yml を
