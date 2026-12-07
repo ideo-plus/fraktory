@@ -126,8 +126,8 @@ theorem mbt_verdict_spec (mbt : Mbt) (e : Expectation) :
     obtain ⟨a, i⟩ := m
     step*
     · simp [Declared, *]
-    · simp [Declared, *]
-    · simp [Declared, *]
+    · agrind [Declared]
+    · agrind [Declared]
 
 /-- `judge` は panic せず、違反の回数が一致することと、MBT が宣言どおりに食い違ったことを、それぞれ報告する。 -/
 @[step]
@@ -476,7 +476,7 @@ theorem names_commit_loop_spec (base : Slice Std.U8) (index : Std.Usize)
     names_commit_loop base index ⦃ r => r = false ↔ EmptyOrZeros base ⦄ := by
   unfold names_commit_loop
   apply loop.spec_decr_nat (fun (i : Std.Usize) => base.length - i.val)
-    (fun (i : Std.Usize) => i.val ≤ base.length ∧ ∀ j : Nat, (hj : j < i.val) → base.val[j]'(by scalar_tac) = 48#u8)
+    (fun (i : Std.Usize) => ∃ (hi : i.val ≤ base.length), ∀ j : Nat, (hj : j < i.val) → base.val[j]'(by scalar_tac) = 48#u8)
   · rintro i ⟨hi, hipre⟩
     unfold names_commit_loop.body
     dsimp only
@@ -544,8 +544,8 @@ theorem noBaseRuns (event base : Slice Std.U8) (o : Observations)
   step*
   all_goals (
     rcases h with hzero | hnot
-    · simp [Reason.runs, hzero, *]
-    · cases c <;> simp [Reason.runs, hnot, *]
+    · simp [Reason.runs, *]
+    · cases c <;> simp [Reason.runs, *]
   )
 
 /-- 飛ばすのは、`base` が空でも `0` だけでもなく、コミットであることを観測し、関係するファイルが変わっていないことを観測したときだけ。

@@ -200,13 +200,15 @@ TAKT と同じ形の複製（`origin` を外し、base を `refs/takt/base/` に
 
 ### 判断をわざと崩したときの結果
 
-`Verdict::rejected` の条件を `self.invariants_match && matches!(self.mbt, MbtVerdict::Matched)` から `||` に緩め、対応する生成ファイルも更新した一時ブランチで CI（run `47816290380`）を流しました。
+2 通りの崩し方を一時ブランチで試し、CI で proptest、MBT、Lean のカーネルが確かめた証明、および変異検査の自己検査が落ちることを確かめました（一時ブランチは検証後に削除済み）。
 
-| 検査 | 結果 |
-| --- | --- |
-| proptest（`crates/fraktory-tool-decision/tests/mutate_model.rs`） | `controls_catch_a_judge_that_ignores_the_declaration`、`other_divergences_are_never_rejected`、`other_invariants_are_never_rejected`、`rejected_exactly_when_the_invariants_and_the_divergence_match` の 4 件が失敗（`cargo test --workspace` はここで止まったため、同 run 内の `mutate_model_mbt` は未実行） |
-| Lean のカーネルが確かめた証明（`MutateModel.lean`） | 生成ファイルの一致検査を通過したうえで、`MutateModel.lean:140` の `rejected_spec` が `false.Matched`、`true.Passed`、`true.Unreadable`、`true.Differs` の 4 ケースで失敗 |
-| 変異検査の自己検査（`Quint model mutations`） | 対照 1（項目だけを替える）、対照 1b（`parse` を状態の項目に替える）、対照 2（違反する不変条件を 1 つ抜く）の 3 つが「宣言を替えても『拒否できた』と判定された」として失敗 |
+1. `Verdict::rejected` の条件を `self.invariants_match && matches!(self.mbt, MbtVerdict::Matched)` から `||` に緩めた版（対応する生成ファイルも更新、run `47816290380`）:
+   - proptest（`crates/fraktory-tool-decision/tests/mutate_model.rs`）: `controls_catch_a_judge_that_ignores_the_declaration`、`other_divergences_are_never_rejected`、`other_invariants_are_never_rejected`、`rejected_exactly_when_the_invariants_and_the_divergence_match` の 4 件が失敗。
+   - Lean のカーネルが確かめた証明（`MutateModel.lean`）: 生成ファイルの一致検査を通過したうえで、`MutateModel.lean:140` の `rejected_spec` が `false.Matched`、`true.Passed`、`true.Unreadable`、`true.Differs` の 4 ケースで失敗。
+   - 変異検査の自己検査（`Quint model mutations`）: 対照 1（項目だけを替える）、対照 1b（`parse` を状態の項目に替える）、対照 2（違反する不変条件を 1 つ抜く）の 3 つが「宣言を替えても『拒否できた』と判定された」として失敗。
+2. `judge.rs` の `same_counts` を「1 つでも違反があれば `true`」に緩めた版（`--no-fail-fast` で proptest と MBT を両方実行、run `47827151087`）:
+   - proptest（`crates/fraktory-tool-decision/tests/mutate_model.rs`）: `controls_catch_a_judge_that_ignores_the_declaration`、`other_invariants_are_never_rejected`、`rejected_exactly_when_the_invariants_and_the_divergence_match` の 3 件が失敗。
+   - MBT（`crates/fraktory-tool-decision/tests/mutate_model_mbt.rs`）: `mutate_model_matches_model` が `Specification and implementation states diverge`（`QUINT_SEED=42`）で失敗。
 
 ### 移行の前後の判定と所要時間の比較
 
