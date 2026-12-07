@@ -297,8 +297,13 @@ proptest! {
   // gate.qnt の stderrWithinLimit。Lean の stderrWithinLimit。
   #[test]
   fn stderr_stays_within_the_limit(
-    header_len in prop_oneof![0usize..20_000, any::<usize>()],
-    log in proptest::collection::vec(prop_oneof![Just(b'\n'), any::<u8>()], 0..12_000),
+    header_len in prop_oneof![0usize..20_000, (HEADER_LIMIT - 10)..=(STDERR_LIMIT + 10), any::<usize>()],
+    log in prop_oneof![
+      proptest::collection::vec(prop_oneof![Just(b'\n'), any::<u8>()], 0..12_000),
+      // 長い行ばかりのログ。切る前の行が 300 バイトを超え、末尾の 40 行で上限に近づく。
+      proptest::collection::vec(proptest::collection::vec(any::<u8>().prop_filter("one line", |b| *b != b'\n'), 250..400), 0..60)
+        .prop_map(|lines| lines.join(&b'\n')),
+    ],
   ) {
     let plan = StderrPlan::new(header_len, &log);
     prop_assert!(plan.written() <= STDERR_LIMIT);
