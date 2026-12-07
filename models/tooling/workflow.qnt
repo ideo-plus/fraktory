@@ -232,7 +232,7 @@ module workflow {
     ["tree T", "parent B", "author A", ""] -> ["B"],
     ["tree T", "parent B", "parent H", "parent X", ""] -> ["B", "H", "X"],
     ["tree T", "", "parent B", "parent H"] -> [],
-    ["tree T", "parent  B", "parent\tH", ""] -> ["B", "H"],
+    ["tree T", "parent  B", "parent H  ", ""] -> ["B", "H"],
     ["parent B", "parent H"] -> ["B", "H"],
     ["parent B H", "parent H"] -> ["B", "H"],
     ["parentB", "parent H"] -> ["H"],

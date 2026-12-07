@@ -4,6 +4,9 @@ use super::equal;
 use crate::gate::holds_at;
 
 const PARENT: &[u8] = b"parent ";
+/// The length of [`PARENT`]. The loop reads this number instead of the constant slice, which Aeneas cannot borrow in
+/// a loop.
+const PARENT_LEN: usize = 7;
 
 /// Whether the commit is the test merge of a pull request: `base` and `head` are not empty, and the parents in the
 /// header of the commit (`git cat-file commit`) are exactly `base` and then `head`.
@@ -29,7 +32,7 @@ const fn parent_count(header: &[u8], base: &[u8], head: &[u8]) -> usize {
       return parents;
     }
     if starts_with_parent(header, start, end) {
-      parents = next_count(header, start + PARENT.len(), end, parents, base, head);
+      parents = next_count(header, start + PARENT_LEN, end, parents, base, head);
     }
     start = end + 1;
   }
@@ -75,7 +78,7 @@ const fn line_end(text: &[u8], start: usize) -> usize {
 }
 
 const fn starts_with_parent(text: &[u8], start: usize, end: usize) -> bool {
-  start <= end && end - start >= PARENT.len() && holds_at(text, start, PARENT)
+  start <= end && end - start >= PARENT_LEN && holds_at(text, start, PARENT)
 }
 
 const fn blank(byte: u8) -> bool {

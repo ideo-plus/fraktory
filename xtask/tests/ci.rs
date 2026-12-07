@@ -1,0 +1,393 @@
+//! Compares the commands that the `run:` steps call with the `run:` scripts they replaced (main at 444fa33).
+//!
+//! Each test runs the former script with `bash --noprofile --norc -eo pipefail`, as GitHub Actions runs a `run:`
+//! step, and the command on the same inputs, and compares what they print, write to `$GITHUB_OUTPUT`, and exit with.
+//! The failure branches, which a green run of CI never takes, are among the inputs.
+
+use std::{
+  fs,
+  os::unix::fs::PermissionsExt,
+  path::{Path, PathBuf},
+  process::{Command, Output},
+};
+
+/// `ci.yml`, step `Verify pull request test merge parents`.
+const TEST_MERGE: &str = r#"checkout_sha=$(git rev-parse --verify HEAD)
+# The commit header still contains both parent IDs in a shallow checkout.
+parents=$(git cat-file commit "$checkout_sha" | awk '
+  /^$/ { body = 1 }
+  !body && /^parent / { print $2 }
+')
+printf 'Checkout SHA: %s\nCheckout parents:\n%s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
+  "$checkout_sha" "$parents" "$BASE_SHA" "$HEAD_SHA"
+if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$parents" != "$BASE_SHA"$'\n'"$HEAD_SHA" ]]; then
+  echo '::error::The checkout is not a test merge of the event base and head.'
+  exit 1
+fi
+"#;
+
+/// `ci.yml`, step `Verify merge group head`.
+const GROUP_HEAD: &str = r#"checkout_sha=$(git rev-parse --verify HEAD)
+# Parents depend on the merge method and on queue grouping, so only log them.
+parents=$(git cat-file commit "$checkout_sha" | awk '
+  /^$/ { body = 1 }
+  !body && /^parent / { print $2 }
+')
+printf 'Checkout SHA: %s\nCheckout parents:\n%s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
+  "$checkout_sha" "$parents" "$BASE_SHA" "$HEAD_SHA"
+if [[ -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
+  echo '::error::The checkout is not the merge group head.'
+  exit 1
+fi
+"#;
+
+/// `ci.yml`, step `Detect changes to the verified code and tools`.
+const LEAN_CHANGES: &str = r#"case "$EVENT_NAME" in
+  pull_request) base=$PR_BASE ;;
+  merge_group) base=$MERGE_GROUP_BASE ;;
+  push) base=$PUSH_BEFORE ;;
+  *) base= ;;
+esac
+if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+  echo "No comparable base for $EVENT_NAME; running the Lean checks."
+  changed=true
+else
+  files=$(git diff --name-only "$base" HEAD -- \
+    crates/fraktory-domain/src crates/fraktory-domain/Cargo.toml \
+    crates/fraktory-tool-decision/src crates/fraktory-tool-decision/Cargo.toml \
+    verification/lean mise.toml scripts/verify-lean.sh \
+    models crates/quint-lean xtask .github/actions/quint-evaluator \
+    .github/workflows/ci.yml .github/workflows/main-pr-ci.yml)
+  printf 'Changed files since %s:\n%s\n' "$base" "${files:-<none>}"
+  if [[ -n "$files" ]]; then changed=true; else changed=false; fi
+fi
+printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
+"#;
+
+/// `main-pr-ci.yml`, step `Require CI success`.
+const GATE: &str = r#"if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$AISLOP_RESULT" != success \
+  || "$LEAN_RESULT" != success || "$QNT_MUTANTS_RESULT" != success ]]; then
+  printf 'Required CI returned workflow=%s, tests=%s, aislop=%s, lean=%s, qnt-mutants=%s\n' \
+    "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" "${AISLOP_RESULT:-<missing>}" \
+    "${LEAN_RESULT:-<missing>}" "${QNT_MUTANTS_RESULT:-<missing>}" >&2
+  exit 1
+fi
+"#;
+
+/// `review-thread-resolution.yml`, step `Parse PR number from the merge group ref`.
+const QUEUE_PR: &str = r#"if [[ ! "$HEAD_REF" =~ ^refs/heads/gh-readonly-queue/main/pr-([0-9]+)-[0-9a-f]+$ ]]; then
+  printf '::error::Unexpected merge group ref: %s\n' "$HEAD_REF"
+  exit 1
+fi
+echo "number=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+"#;
+
+/// `review-thread-resolution.yml`, step `Publish Check unresolved comments on the merge group head`.
+const STATUS: &str = r#"if [[ "$REVIEW_RESULT" == success ]]; then
+  state=success
+  description="PR #${PR_NUMBER} has no unresolved review state."
+else
+  state=failure
+  description="PR #${PR_NUMBER:-?} review-state check returned ${REVIEW_RESULT:-<missing>}."
+fi
+gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+  -f state="$state" \
+  -f context='Check unresolved comments' \
+  -f description="$description" \
+  -f target_url="$RUN_URL" >/dev/null
+printf 'Published %s on %s\n' "$state" "$HEAD_SHA"
+"#;
+
+/// A `gh` that records its arguments, one per line, and fails when `GH_FAIL` is set.
+const GH: &str = "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$GH_LOG\"\n[ -z \"$GH_FAIL\" ]\n";
+
+struct Dir(PathBuf);
+
+impl Dir {
+  fn new(name: &str) -> Self {
+    let dir = std::env::temp_dir().join(format!("xtask-ci-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temporary directory");
+    Self(dir)
+  }
+}
+
+impl Drop for Dir {
+  fn drop(&mut self) {
+    let _ = fs::remove_dir_all(&self.0);
+  }
+}
+
+/// What a run printed and wrote: standard output, standard error, `$GITHUB_OUTPUT`, the arguments of `gh`, and
+/// whether it succeeded.
+#[derive(Debug, PartialEq, Eq)]
+struct Seen {
+  stdout: String,
+  stderr: String,
+  github_output: String,
+  gh: String,
+  success: bool,
+}
+
+fn seen(dir: &Path, output: &Output) -> Seen {
+  let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
+  let seen = Seen {
+    stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+    stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    github_output: read("github_output"),
+    gh: read("gh.log"),
+    success: output.status.success(),
+  };
+  let _ = fs::remove_file(dir.join("github_output"));
+  let _ = fs::remove_file(dir.join("gh.log"));
+  seen
+}
+
+fn prepare(command: &mut Command, dir: &Path, work: &Path, env: &[(&str, &str)]) {
+  let bin = dir.join("bin");
+  command
+    .current_dir(work)
+    .env("GITHUB_OUTPUT", dir.join("github_output"))
+    .env("GH_LOG", dir.join("gh.log"))
+    .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default()));
+  for (key, value) in env {
+    command.env(key, value);
+  }
+}
+
+fn old(dir: &Path, work: &Path, script: &str, env: &[(&str, &str)]) -> Seen {
+  let mut command = Command::new("bash");
+  command.args(["--noprofile", "--norc", "-eo", "pipefail", "-c", script]);
+  prepare(&mut command, dir, work, env);
+  let output = command.output().expect("bash runs");
+  seen(dir, &output)
+}
+
+fn new(dir: &Path, work: &Path, args: &[&str], env: &[(&str, &str)]) -> Seen {
+  let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+  command.args(args);
+  prepare(&mut command, dir, work, env);
+  let output = command.output().expect("xtask runs");
+  seen(dir, &output)
+}
+
+fn install_gh(dir: &Path) {
+  let bin = dir.join("bin");
+  fs::create_dir_all(&bin).expect("bin");
+  fs::write(bin.join("gh"), GH).expect("gh is written");
+  fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).expect("gh is executable");
+}
+
+fn git(work: &Path, args: &[&str]) -> String {
+  let output = Command::new("git").args(args).current_dir(work).output().expect("git runs");
+  assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  String::from_utf8_lossy(&output.stdout).trim_end().to_owned()
+}
+
+fn repository(dir: &Path) -> PathBuf {
+  let work = dir.join("work");
+  fs::create_dir_all(&work).expect("work");
+  git(&work, &["init", "-q", "-b", "main"]);
+  git(&work, &["config", "user.email", "test@example.com"]);
+  git(&work, &["config", "user.name", "test"]);
+  git(&work, &["config", "commit.gpgsign", "false"]);
+  work
+}
+
+fn commit_file(work: &Path, path: &str, text: &str) -> String {
+  let file = work.join(path);
+  fs::create_dir_all(file.parent().expect("parent")).expect("directories");
+  fs::write(&file, text).expect("file is written");
+  git(work, &["add", "-A"]);
+  git(work, &["commit", "-q", "-m", path]);
+  git(work, &["rev-parse", "HEAD"])
+}
+
+/// A commit with the given parents and the tree of the first.
+fn commit_with(work: &Path, parents: &[&str]) -> String {
+  let mut args = vec!["commit-tree".to_owned(), format!("{}^{{tree}}", parents[0])];
+  for parent in parents {
+    args.extend(["-p".to_owned(), (*parent).to_owned()]);
+  }
+  args.extend(["-m".to_owned(), "merge\n\nparent X".to_owned()]);
+  git(work, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+#[test]
+fn the_checkout_checks_decide_and_print_as_before() {
+  let dir = Dir::new("checkout");
+  let work = repository(&dir.0);
+  let base = commit_file(&work, "a.txt", "a");
+  git(&work, &["checkout", "-q", "-b", "topic"]);
+  let head = commit_file(&work, "b.txt", "b");
+  let merge = commit_with(&work, &[&base, &head]);
+  let swapped = commit_with(&work, &[&head, &base]);
+  let octopus = commit_with(&work, &[&base, &head, &merge]);
+  let commits = [merge.as_str(), swapped.as_str(), octopus.as_str(), head.as_str(), base.as_str()];
+  let shas = ["", base.as_str(), head.as_str(), merge.as_str()];
+  let mut compared = 0;
+  for checkout in commits {
+    git(&work, &["checkout", "-q", "--detach", checkout]);
+    for event_base in shas {
+      for event_head in shas {
+        let env = [("BASE_SHA", event_base), ("HEAD_SHA", event_head)];
+        assert_eq!(
+          new(&dir.0, &work, &["ci-checkout", "pull-request", event_base, event_head], &env),
+          old(&dir.0, &work, TEST_MERGE, &env),
+          "pull request: checkout {checkout} base {event_base:?} head {event_head:?}"
+        );
+        assert_eq!(
+          new(&dir.0, &work, &["ci-checkout", "merge-group", event_base, event_head], &env),
+          old(&dir.0, &work, GROUP_HEAD, &env),
+          "merge group: checkout {checkout} base {event_base:?} head {event_head:?}"
+        );
+        compared += 2;
+      }
+    }
+  }
+  assert_eq!(compared, 160);
+}
+
+#[test]
+fn the_lean_change_detection_decides_and_prints_as_before() {
+  let dir = Dir::new("lean");
+  let work = repository(&dir.0);
+  for path in ["docs/a.md", "crates/fraktory-domain/src/lib.rs", "crates/fraktory-domain/tests/t.rs", "models/m.qnt"] {
+    commit_file(&work, path, "base");
+  }
+  let base = git(&work, &["rev-parse", "HEAD"]);
+  let changes: [&[&str]; 5] = [
+    &[],
+    &["docs/a.md", "crates/fraktory-domain/tests/t.rs", "verification/leanx/a.lean", "mise.tomlx"],
+    &["crates/fraktory-domain/src/lib.rs"],
+    &["xtask/src/main.rs", "docs/b.md", ".github/workflows/main-pr-ci.yml"],
+    &["verification/lean/A.lean"],
+  ];
+  let zeros = "0000000000000000000000000000000000000000";
+  let missing = "1111111111111111111111111111111111111111";
+  let mut compared = 0;
+  for change in changes {
+    git(&work, &["checkout", "-q", "--detach", &base]);
+    for path in change {
+      commit_file(&work, path, "changed");
+    }
+    for event in ["pull_request", "merge_group", "push", "schedule", "workflow_dispatch"] {
+      for event_base in ["", zeros, missing, base.as_str()] {
+        let env = [
+          ("EVENT_NAME", event),
+          ("PR_BASE", if event == "pull_request" { event_base } else { "" }),
+          ("MERGE_GROUP_BASE", if event == "merge_group" { event_base } else { "" }),
+          ("PUSH_BEFORE", if event == "push" { event_base } else { "" }),
+        ];
+        let args = ["lean-changes", env[0].1, env[1].1, env[2].1, env[3].1];
+        assert_eq!(
+          new(&dir.0, &work, &args, &env),
+          old(&dir.0, &work, LEAN_CHANGES, &env),
+          "{event} base {event_base:?} changes {change:?}"
+        );
+        compared += 1;
+      }
+    }
+  }
+  assert_eq!(compared, 100);
+}
+
+#[test]
+fn a_file_moved_out_of_a_relevant_directory_still_runs_the_lean_checks() {
+  let dir = Dir::new("rename");
+  let work = repository(&dir.0);
+  commit_file(&work, "docs/a.md", "a");
+  let base = commit_file(&work, "models/m.qnt", "base");
+  git(&work, &["mv", "models/m.qnt", "docs/m.qnt"]);
+  git(&work, &["commit", "-q", "-m", "move"]);
+  let env = [("EVENT_NAME", "pull_request"), ("PR_BASE", base.as_str()), ("MERGE_GROUP_BASE", ""), ("PUSH_BEFORE", "")];
+  let before = old(&dir.0, &work, LEAN_CHANGES, &env);
+  let after = new(&dir.0, &work, &["lean-changes", "pull_request", &base, "", ""], &env);
+  assert_eq!(before.github_output, "changed=true\n");
+  assert_eq!(after, before);
+}
+
+#[test]
+fn the_gate_decides_and_prints_as_before() {
+  let dir = Dir::new("gate");
+  let results = ["success", "failure", "cancelled", "skipped", ""];
+  let mut compared = 0;
+  for (index, ci) in results.iter().enumerate() {
+    for check in results {
+      for aislop in results {
+        // 5^5 組のうち、lean と qnt-mutants は ci の添字でずらして選び、組の数を抑える。
+        let lean = results[(index + 1) % results.len()];
+        for qnt_mutants in ["success", results[index]] {
+          let env = [
+            ("CI_RESULT", *ci),
+            ("CHECK_RESULT", check),
+            ("AISLOP_RESULT", aislop),
+            ("LEAN_RESULT", lean),
+            ("QNT_MUTANTS_RESULT", qnt_mutants),
+          ];
+          let args = ["ci-gate", ci, check, aislop, lean, qnt_mutants];
+          assert_eq!(new(&dir.0, &dir.0, &args, &env), old(&dir.0, &dir.0, GATE, &env), "{env:?}");
+          compared += 1;
+        }
+      }
+    }
+  }
+  let all = [("CI_RESULT", "success"), ("CHECK_RESULT", "success"), ("AISLOP_RESULT", "success"), ("LEAN_RESULT", "success"), ("QNT_MUTANTS_RESULT", "success")];
+  let passed = new(&dir.0, &dir.0, &["ci-gate", "success", "success", "success", "success", "success"], &all);
+  assert_eq!(passed, old(&dir.0, &dir.0, GATE, &all));
+  assert!(passed.success);
+  assert_eq!(compared, 250);
+}
+
+#[test]
+fn the_merge_group_ref_is_read_as_before() {
+  let dir = Dir::new("queue");
+  for head_ref in [
+    "refs/heads/gh-readonly-queue/main/pr-85-0123abcdef",
+    "refs/heads/gh-readonly-queue/main/pr-007-f",
+    "refs/heads/gh-readonly-queue/main/pr-85-0123ABCD",
+    "refs/heads/gh-readonly-queue/main/pr--abc",
+    "refs/heads/gh-readonly-queue/main/pr-85-",
+    "refs/heads/gh-readonly-queue/main/pr-85",
+    "refs/heads/gh-readonly-queue/main/pr-1-2-3",
+    "refs/heads/gh-readonly-queue/dev/pr-85-abc",
+    "xrefs/heads/gh-readonly-queue/main/pr-85-abc",
+    "refs/heads/gh-readonly-queue/main/pr-85-abc ",
+    "",
+  ] {
+    let env = [("HEAD_REF", head_ref)];
+    assert_eq!(
+      new(&dir.0, &dir.0, &["merge-group-pr", head_ref], &env),
+      old(&dir.0, &dir.0, QUEUE_PR, &env),
+      "{head_ref:?}"
+    );
+  }
+}
+
+#[test]
+fn the_merge_group_status_is_published_as_before() {
+  let dir = Dir::new("status");
+  install_gh(&dir.0);
+  for result in ["success", "failure", "skipped", "cancelled", ""] {
+    for number in ["85", ""] {
+      for fail in ["", "1"] {
+        let env = [
+          ("REVIEW_RESULT", result),
+          ("PR_NUMBER", number),
+          ("HEAD_SHA", "abc123"),
+          ("RUN_URL", "https://github.com/o/r/actions/runs/1"),
+          ("GITHUB_REPOSITORY", "o/r"),
+          ("GH_FAIL", fail),
+        ];
+        let mut after =
+          new(&dir.0, &dir.0, &["merge-group-status", result, number, "abc123", "https://github.com/o/r/actions/runs/1"], &env);
+        let before = old(&dir.0, &dir.0, STATUS, &env);
+        // 新しい命令は、GitHub が受け取った後に published=true を書く（失敗のときだけ動く段が上書きしないため）。
+        let published = if fail.is_empty() { "published=true\n" } else { "" };
+        assert_eq!(after.github_output, published, "{env:?}");
+        after.github_output.clear();
+        assert_eq!(after, before, "{env:?}");
+      }
+    }
+  }
+}

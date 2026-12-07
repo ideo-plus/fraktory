@@ -1,0 +1,322 @@
+//! Checks the rules of the reference model `models/tooling/workflow.qnt` against the decisions of the workflows.
+//!
+//! - Whether an event makes a run and a job: `trigger::subscribed`, `trigger::evaluate`, `trigger::decide`
+//! - Whether the checkout of CI is the commit that the event names: `test_merge`, `merge_group_head`
+//! - Whether CI runs the Lean checks: `lean_changes::BaseSource::of`, `lean_changes::decide`, `any_relevant`
+//! - Whether `Fraktory CI Gate` passes: `all_succeeded`
+//! - The pull request of a merge group and the state of `Check unresolved comments`: `queue_pr_number`, `succeeded`
+//!
+//! The model also sends events to its own copy of Review Thread Resolution (`fireReviewThreadResolution`). The driver
+//! does not compare it: `cargo xtask workflow-triggers` checks the same rules on the real workflow for every
+//! combination of the events.
+
+use fraktory_tool_decision::workflow::{
+  all_succeeded,
+  lean_changes::{self, any_relevant, BaseSource, Need, Observations, Reason, Step},
+  merge_group_head, queue_pr_number, succeeded, test_merge,
+  trigger::{decide, evaluate, subscribed, Node, Outcome, Value},
+};
+use quint_connect::{quint_run, switch, Driver, Result, State, Step as QuintStep};
+use serde::Deserialize;
+
+/// A value of the model (`Val`).
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+struct Val {
+  kind: Kind,
+  id: i64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+  Undefined,
+  Null,
+  Bool,
+  Number,
+  Text,
+  Object,
+}
+
+/// A node of the model (`Node`).
+#[derive(Debug, Clone, Deserialize)]
+struct ModelNode {
+  op: String,
+  leaf: Val,
+  left: i64,
+  right: i64,
+}
+
+/// A list of names of the model (`NameList`).
+#[derive(Debug, Clone, Deserialize)]
+struct NameList {
+  listed: bool,
+  names: Vec<i64>,
+}
+
+/// A name of the model (`Name`).
+#[derive(Debug, Clone, Copy, Deserialize)]
+struct Name {
+  present: bool,
+  id: i64,
+}
+
+/// The model state that the driver reproduces. The model also holds the inputs of the last decisions
+/// (`trigger_nodes`, `checkout_parents`, `lean_event`, ...) for its invariants, and the outcomes of its copy of Review
+/// Thread Resolution; they are not compared.
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+struct WorkflowState {
+  trigger_subscribed: bool,
+  trigger_values: Vec<Val>,
+  trigger_outcome: String,
+  test_merge_ok: bool,
+  group_head_ok: bool,
+  lean_source: String,
+  lean_relevant: bool,
+  lean_run: bool,
+  lean_reason: String,
+  gate_passes: bool,
+  queue_number: String,
+  status_success: bool,
+}
+
+#[derive(Default)]
+struct WorkflowDriver {
+  trigger_subscribed: bool,
+  trigger_values: Vec<Val>,
+  trigger_outcome: String,
+  test_merge_ok: bool,
+  group_head_ok: bool,
+  lean_source: String,
+  lean_relevant: bool,
+  lean_run: bool,
+  lean_reason: String,
+  gate_passes: bool,
+  queue_number: String,
+  status_success: bool,
+}
+
+impl State<WorkflowDriver> for WorkflowState {
+  fn from_driver(driver: &WorkflowDriver) -> Result<Self> {
+    Ok(Self {
+      trigger_subscribed: driver.trigger_subscribed,
+      trigger_values: driver.trigger_values.clone(),
+      trigger_outcome: driver.trigger_outcome.clone(),
+      test_merge_ok: driver.test_merge_ok,
+      group_head_ok: driver.group_head_ok,
+      lean_source: driver.lean_source.clone(),
+      lean_relevant: driver.lean_relevant,
+      lean_run: driver.lean_run,
+      lean_reason: driver.lean_reason.clone(),
+      gate_passes: driver.gate_passes,
+      queue_number: driver.queue_number.clone(),
+      status_success: driver.status_success,
+    })
+  }
+}
+
+fn value_of(val: Val) -> Result<Value> {
+  Ok(match val.kind {
+    | Kind::Undefined => Value::Undefined,
+    | Kind::Null => Value::Null,
+    | Kind::Bool => Value::Bool(val.id != 0),
+    | Kind::Number => Value::Number(u64::try_from(val.id)?),
+    | Kind::Text => Value::Text(u32::try_from(val.id)?),
+    | Kind::Object => Value::Object(u32::try_from(val.id)?),
+  })
+}
+
+fn val_of(value: Value) -> Val {
+  match value {
+    | Value::Undefined => Val { kind: Kind::Undefined, id: 0 },
+    | Value::Null => Val { kind: Kind::Null, id: 0 },
+    | Value::Bool(value) => Val { kind: Kind::Bool, id: i64::from(value) },
+    | Value::Number(value) => Val { kind: Kind::Number, id: i64::try_from(value).expect("the model's numbers fit") },
+    | Value::Text(id) => Val { kind: Kind::Text, id: i64::from(id) },
+    | Value::Object(id) => Val { kind: Kind::Object, id: i64::from(id) },
+  }
+}
+
+fn index(value: i64) -> Result<usize> {
+  Ok(usize::try_from(value)?)
+}
+
+/// The nodes of the shape with its slots filled, as `fill` of the model makes them.
+fn nodes(shape: &[ModelNode], slots: [Val; 3]) -> Result<Vec<Node>> {
+  shape
+    .iter()
+    .map(|node| {
+      Ok(match node.op.as_str() {
+        | "slot" => Node::Leaf(value_of(slots[index(node.left)?])?),
+        | "leaf" => Node::Leaf(value_of(node.leaf)?),
+        | "not" => Node::Not(index(node.left)?),
+        | "and" => Node::And(index(node.left)?, index(node.right)?),
+        | "or" => Node::Or(index(node.left)?, index(node.right)?),
+        | "eq" => Node::Equal(index(node.left)?, index(node.right)?),
+        | "ne" => Node::NotEqual(index(node.left)?, index(node.right)?),
+        | other => return Err(anyhow::anyhow!("unknown op {other:?}")),
+      })
+    })
+    .collect()
+}
+
+/// The entries of `entriesOf`. The model's `-1` (the last node of an empty arena) is no node of the arena.
+fn entries(kind: &str, len: usize) -> Result<Vec<usize>> {
+  Ok(match kind {
+    | "last" => vec![len.checked_sub(1).unwrap_or(usize::MAX)],
+    | "first-and-last" => vec![0, len.checked_sub(1).unwrap_or(usize::MAX)],
+    | "none" => vec![],
+    | "outside" => vec![len],
+    | other => return Err(anyhow::anyhow!("unknown entry kind {other:?}")),
+  })
+}
+
+fn names(list: &NameList) -> Result<Option<Vec<u32>>> {
+  if !list.listed {
+    return Ok(None);
+  }
+  Ok(Some(list.names.iter().map(|name| u32::try_from(*name)).collect::<core::result::Result<_, _>>()?))
+}
+
+fn name(name: Name) -> Result<Option<u32>> {
+  Ok(if name.present { Some(u32::try_from(name.id)?) } else { None })
+}
+
+const fn outcome_name(outcome: Option<Outcome>) -> &'static str {
+  match outcome {
+    | Some(Outcome::NoRun) => "NoRun",
+    | Some(Outcome::Skipped) => "Skipped",
+    | Some(Outcome::Evaluated) => "Evaluated",
+    | None => "Invalid",
+  }
+}
+
+const fn source_name(source: BaseSource) -> &'static str {
+  match source {
+    | BaseSource::PullRequest => "PullRequest",
+    | BaseSource::MergeGroup => "MergeGroup",
+    | BaseSource::Push => "Push",
+    | BaseSource::None => "None",
+  }
+}
+
+const fn reason_name(reason: Reason) -> &'static str {
+  match reason {
+    | Reason::NoBase => "NoBase",
+    | Reason::Changed => "Changed",
+    | Reason::Unchanged => "Unchanged",
+  }
+}
+
+/// The event that the model sent: the shape and the values of the `if:` expressions, the entries, and the
+/// subscription.
+struct Fired {
+  shape: Vec<ModelNode>,
+  slots: [Val; 3],
+  entry_kind: String,
+  listed: bool,
+  types: NameList,
+  action: Name,
+  branches: NameList,
+  base: Name,
+}
+
+impl WorkflowDriver {
+  fn fire_trigger(&mut self, fired: &Fired) -> Result {
+    let nodes = nodes(&fired.shape, fired.slots)?;
+    let entries = entries(&fired.entry_kind, nodes.len())?;
+    let types = names(&fired.types)?;
+    let branches = names(&fired.branches)?;
+    self.trigger_subscribed =
+      subscribed(fired.listed, types.as_deref(), name(fired.action)?, branches.as_deref(), name(fired.base)?);
+    self.trigger_values = match evaluate(&nodes) {
+      | Some(values) => values[..nodes.len()].iter().copied().map(val_of).collect(),
+      | None => Vec::new(),
+    };
+    self.trigger_outcome = outcome_name(decide(self.trigger_subscribed, &nodes, &entries)).to_owned();
+    Ok(())
+  }
+
+  fn check_checkout(&mut self, header: &[String], base: &str, head: &str, commit: &str) {
+    let header = header.join("\n");
+    self.test_merge_ok = test_merge(header.as_bytes(), base.as_bytes(), head.as_bytes());
+    self.group_head_ok = merge_group_head(commit.as_bytes(), head.as_bytes());
+  }
+
+  fn decide_lean(&mut self, event: &str, base: &str, base_is_commit: bool, changed: &[String]) -> Result {
+    let source = BaseSource::of(event.as_bytes());
+    let chosen = if source == BaseSource::None { "" } else { base };
+    let listing: Vec<u8> = changed.iter().flat_map(|path| path.bytes().chain([0])).collect();
+    self.lean_source = source_name(source).to_owned();
+    self.lean_relevant = any_relevant(&listing);
+    let mut observations = Observations::NONE;
+    // 観測の項目は2つなので、それより多く求められたら判断が止まっていない。
+    for _ in 0..4 {
+      match lean_changes::decide(chosen.as_bytes(), &observations) {
+        | Step::Finish(reason) => {
+          self.lean_run = reason.runs();
+          self.lean_reason = reason_name(reason).to_owned();
+          return Ok(());
+        },
+        | Step::Observe(Need::BaseIsCommit) => observations.base_is_commit = Some(base_is_commit),
+        | Step::Observe(Need::RelevantChange) => observations.relevant_change = Some(self.lean_relevant),
+      }
+    }
+    Err(anyhow::anyhow!("decide did not finish for {event:?} {base:?}"))
+  }
+
+  fn read_queue(&mut self, head_ref: &str, result: &str) {
+    self.queue_number = queue_pr_number(head_ref.as_bytes())
+      .and_then(|(start, end)| head_ref.get(start..end))
+      .unwrap_or_default()
+      .to_owned();
+    self.status_success = succeeded(result.as_bytes());
+  }
+}
+
+impl Driver for WorkflowDriver {
+  type State = WorkflowState;
+
+  fn step(&mut self, step: &QuintStep) -> Result {
+    switch!(step {
+      init => *self = Self { lean_source: "None".to_owned(), lean_run: true, ..Self::default() },
+      fireTrigger(
+        shape: Vec<ModelNode>,
+        v0: Val,
+        v1: Val,
+        v2: Val,
+        entry_kind: String,
+        listed: bool,
+        types: NameList,
+        event_action: Name,
+        branches: NameList,
+        base: Name
+      ) => {
+        let fired = Fired { shape, slots: [v0, v1, v2], entry_kind, listed, types, action: event_action, branches, base };
+        self.fire_trigger(&fired)?;
+      },
+      fireReviewThreadResolution => {},
+      checkCheckout(header: Vec<String>, base: String, head_sha: String, commit: String) => {
+        self.check_checkout(&header, &base, &head_sha, &commit);
+      },
+      decideLean(event: String, base: String, base_is_commit: bool, changed: Vec<String>) => {
+        self.decide_lean(&event, &base, base_is_commit, &changed)?;
+      },
+      decideGate(ci: String, check: String, aislop: String, lean: String, qnt_mutants: String) => {
+        self.gate_passes = all_succeeded(ci.as_bytes(), check.as_bytes(), aislop.as_bytes(), lean.as_bytes(), qnt_mutants.as_bytes());
+      },
+      readQueue(head_ref: String, result: String) => self.read_queue(&head_ref, &result),
+    })
+  }
+}
+
+#[quint_run(spec = "../../models/tooling/workflow.qnt", max_samples = 32, max_steps = 32, seed = "42")]
+fn workflow_matches_model() -> impl Driver {
+  WorkflowDriver::default()
+}
+
+// 週1回の検査で、種をランダムにして多くの操作列を照合する。種は QUINT_SEED で固定できる。
+#[quint_run(spec = "../../models/tooling/workflow.qnt", max_samples = 200, max_steps = 32)]
+#[ignore = "週1回の検査（mise run test-model-random）で実行する"]
+fn workflow_matches_model_with_random_seed() -> impl Driver {
+  WorkflowDriver::default()
+}
