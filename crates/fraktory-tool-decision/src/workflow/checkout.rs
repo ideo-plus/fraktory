@@ -15,28 +15,44 @@ pub const fn test_merge(header: &[u8], base: &[u8], head: &[u8]) -> bool {
   if base.is_empty() || head.is_empty() {
     return false;
   }
+  parent_count(header, base, head) == 2
+}
+
+/// How many parents the header names, as long as the first is `base` and the second is `head`; 3 once a parent does
+/// not match or there are more than two.
+const fn parent_count(header: &[u8], base: &[u8], head: &[u8]) -> usize {
   let mut parents = 0;
   let mut start = 0;
-  while start < header.len() {
+  while start < header.len() && parents < 3 {
     let end = line_end(header, start);
     if end == start {
-      return parents == 2;
+      return parents;
     }
     if starts_with_parent(header, start, end) {
-      let (field_start, field_end) = second_field(header, start + PARENT.len(), end);
-      let matches = if parents == 0 {
-        equal_range(header, field_start, field_end, base)
-      } else {
-        equal_range(header, field_start, field_end, head)
-      };
-      if parents >= 2 || !matches {
-        return false;
-      }
-      parents += 1;
+      parents = next_count(header, start + PARENT.len(), end, parents, base, head);
     }
     start = end + 1;
   }
-  parents == 2
+  parents
+}
+
+/// The count after the parent line whose fields start at `start`: one more when the parent is the expected one, 3
+/// when it is not or when two parents were already counted.
+const fn next_count(header: &[u8], start: usize, end: usize, parents: usize, base: &[u8], head: &[u8]) -> usize {
+  let field_start = skip_blanks(header, start, end);
+  let field_end = field_end(header, field_start, end);
+  let matches = if parents == 0 {
+    equal_range(header, field_start, field_end, base)
+  } else if parents == 1 {
+    equal_range(header, field_start, field_end, head)
+  } else {
+    false
+  };
+  if matches {
+    parents + 1
+  } else {
+    3
+  }
 }
 
 /// Whether the checkout is the head of the merge group: `head` is not empty and equals `checkout` (`git rev-parse
@@ -66,17 +82,22 @@ const fn blank(byte: u8) -> bool {
   byte == b' ' || byte == b'\t'
 }
 
-/// The range of the first field of `text[start..end]` after the blanks (the field after `parent `).
-const fn second_field(text: &[u8], start: usize, end: usize) -> (usize, usize) {
-  let mut field_start = start;
-  while field_start < end && field_start < text.len() && blank(text[field_start]) {
-    field_start += 1;
+/// The first index from `start` that is not a blank, at most `end`.
+const fn skip_blanks(text: &[u8], start: usize, end: usize) -> usize {
+  let mut index = start;
+  while index < end && index < text.len() && blank(text[index]) {
+    index += 1;
   }
-  let mut field_end = field_start;
-  while field_end < end && field_end < text.len() && !blank(text[field_end]) {
-    field_end += 1;
+  index
+}
+
+/// The end of the field that starts at `start`: the first blank, at most `end`.
+const fn field_end(text: &[u8], start: usize, end: usize) -> usize {
+  let mut index = start;
+  while index < end && index < text.len() && !blank(text[index]) {
+    index += 1;
   }
-  (field_start, field_end)
+  index
 }
 
 /// Whether `text[start..end]` holds the bytes of `expected`.

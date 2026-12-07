@@ -11,8 +11,8 @@
 //! `fraktory-tool-decision` makes the decision (`workflow::trigger`). This file reads the workflow and the `if:`
 //! expressions, reads the properties of the events, and renders the results.
 //!
-//! `--matrix` prints the outcome of every event of the table for each definition, `--eval <expression>` prints the
-//! value of an expression for every event of the table, and `--read <workflow>` prints what the reader takes from a
+//! `--matrix` prints the outcome of every event of the table for each definition, `--eval <expression>...` prints the
+//! value of each expression for every event of the table, and `--read <workflow>` prints what the reader takes from a
 //! workflow. The tests compare them with the mjs.
 
 mod definition;
@@ -32,7 +32,7 @@ use self::{
 };
 use crate::quint_lean::repository_root;
 
-const USAGE: &str = "使い方: cargo xtask workflow-triggers [--matrix | --eval <式> | --read <workflow>]";
+const USAGE: &str = "使い方: cargo xtask workflow-triggers [--matrix | --eval <式>... | --read <workflow>]";
 const WORKFLOW: &str = ".github/workflows/review-thread-resolution.yml";
 const TYPES_WITH_EDITED: &str = "types: [opened, synchronize, reopened, edited]";
 const TYPES_WITHOUT_EDITED: &str = "types: [opened, synchronize, reopened]";
@@ -43,8 +43,10 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
   let result = match args {
     | [] => checks(),
     | [flag] if flag == "--matrix" => matrix(),
-    | [flag, expression] if flag == "--eval" => {
-      eval_table(expression);
+    | [flag, expressions @ ..] if flag == "--eval" => {
+      for (index, expression) in expressions.iter().enumerate() {
+        eval_table(index, expression);
+      }
       Ok(true)
     },
     | [flag, path] if flag == "--read" => fs::read_to_string(path).map_err(|error| format!("{path}: {error}")).map(|text| {
@@ -343,7 +345,7 @@ fn matrix() -> Result<bool, String> {
 }
 
 /// Prints the value of the expression for each event of the table, one line each.
-fn eval_table(expression: &str) {
+fn eval_table(index: usize, expression: &str) {
   let parsed = parse(expression);
   for (name, event, _) in events::table() {
     let line = match &parsed {
@@ -359,7 +361,7 @@ fn eval_table(expression: &str) {
         }
       },
     };
-    println!("{name}\t{line}");
+    println!("{index}\t{name}\t{line}");
   }
 }
 

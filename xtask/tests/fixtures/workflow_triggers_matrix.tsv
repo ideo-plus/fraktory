@@ -1,0 +1,125 @@
+current	人の push	evaluated	evaluated
+current	ボットの push	evaluated	evaluated
+current	PR を開く	evaluated	evaluated
+current	PR を再び開く	evaluated	evaluated
+current	draft を ready にする	no run	no run
+current	PR の本文の編集	skipped	skipped
+current	PR のタイトルの編集	skipped	skipped
+current	base を main に付け替える	evaluated	evaluated
+current	main 以外へ向けた PR への push	no run	no run
+current	ボットの本文のあるレビュー	evaluated	evaluated
+current	ボットのスレッドへの返信	evaluated	evaluated
+current	ボットの本文を省いた新しい指摘のレビュー	evaluated	evaluated
+current	ボットの本文が空のレビュー	evaluated	evaluated
+current	ボットのスレッドへの返信のコメント	no run	no run
+current	人のスレッドへの返信のコメント	no run	no run
+current	ボットのレビューの編集	evaluated	evaluated
+current	ボットの本文の無いレビューの却下	evaluated	evaluated
+current	人のスレッドへの返信	evaluated	evaluated
+current	人のレビューでの対応済み	evaluated	evaluated
+current	人のトップレベルの対応済み	no run	no run
+current	CodeRabbit の要約の編集	no run	no run
+current	Codex のトップレベルのコメント	no run	no run
+current	マージキューの検査	evaluated	evaluated
+current	毎日の再評価	evaluated	evaluated
+current	手で流す評価	evaluated	evaluated
+before	人の push	evaluated	evaluated
+before	ボットの push	evaluated	evaluated
+before	PR を開く	evaluated	evaluated
+before	PR を再び開く	evaluated	evaluated
+before	draft を ready にする	evaluated	no run
+before	PR の本文の編集	no run	skipped
+before	PR のタイトルの編集	no run	skipped
+before	base を main に付け替える	no run	evaluated
+before	main 以外へ向けた PR への push	no run	no run
+before	ボットの本文のあるレビュー	evaluated	evaluated
+before	ボットのスレッドへの返信	evaluated	evaluated
+before	ボットの本文を省いた新しい指摘のレビュー	evaluated	evaluated
+before	ボットの本文が空のレビュー	evaluated	evaluated
+before	ボットのスレッドへの返信のコメント	evaluated	no run
+before	人のスレッドへの返信のコメント	evaluated	no run
+before	ボットのレビューの編集	evaluated	evaluated
+before	ボットの本文の無いレビューの却下	evaluated	evaluated
+before	人のスレッドへの返信	evaluated	evaluated
+before	人のレビューでの対応済み	evaluated	evaluated
+before	人のトップレベルの対応済み	evaluated	no run
+before	CodeRabbit の要約の編集	evaluated	no run
+before	Codex のトップレベルのコメント	evaluated	no run
+before	マージキューの検査	no run	evaluated
+before	毎日の再評価	evaluated	evaluated
+before	手で流す評価	evaluated	evaluated
+without-edited	人の push	evaluated	evaluated
+without-edited	ボットの push	evaluated	evaluated
+without-edited	PR を開く	evaluated	evaluated
+without-edited	PR を再び開く	evaluated	evaluated
+without-edited	draft を ready にする	no run	no run
+without-edited	PR の本文の編集	no run	skipped
+without-edited	PR のタイトルの編集	no run	skipped
+without-edited	base を main に付け替える	no run	evaluated
+without-edited	main 以外へ向けた PR への push	no run	no run
+without-edited	ボットの本文のあるレビュー	evaluated	evaluated
+without-edited	ボットのスレッドへの返信	evaluated	evaluated
+without-edited	ボットの本文を省いた新しい指摘のレビュー	evaluated	evaluated
+without-edited	ボットの本文が空のレビュー	evaluated	evaluated
+without-edited	ボットのスレッドへの返信のコメント	no run	no run
+without-edited	人のスレッドへの返信のコメント	no run	no run
+without-edited	ボットのレビューの編集	evaluated	evaluated
+without-edited	ボットの本文の無いレビューの却下	evaluated	evaluated
+without-edited	人のスレッドへの返信	evaluated	evaluated
+without-edited	人のレビューでの対応済み	evaluated	evaluated
+without-edited	人のトップレベルの対応済み	no run	no run
+without-edited	CodeRabbit の要約の編集	no run	no run
+without-edited	Codex のトップレベルのコメント	no run	no run
+without-edited	マージキューの検査	evaluated	evaluated
+without-edited	毎日の再評価	evaluated	evaluated
+without-edited	手で流す評価	evaluated	evaluated
+without-merge-group	人の push	evaluated	evaluated
+without-merge-group	ボットの push	evaluated	evaluated
+without-merge-group	PR を開く	evaluated	evaluated
+without-merge-group	PR を再び開く	evaluated	evaluated
+without-merge-group	draft を ready にする	no run	no run
+without-merge-group	PR の本文の編集	skipped	skipped
+without-merge-group	PR のタイトルの編集	skipped	skipped
+without-merge-group	base を main に付け替える	evaluated	evaluated
+without-merge-group	main 以外へ向けた PR への push	no run	no run
+without-merge-group	ボットの本文のあるレビュー	evaluated	evaluated
+without-merge-group	ボットのスレッドへの返信	evaluated	evaluated
+without-merge-group	ボットの本文を省いた新しい指摘のレビュー	evaluated	evaluated
+without-merge-group	ボットの本文が空のレビュー	evaluated	evaluated
+without-merge-group	ボットのスレッドへの返信のコメント	no run	no run
+without-merge-group	人のスレッドへの返信のコメント	no run	no run
+without-merge-group	ボットのレビューの編集	evaluated	evaluated
+without-merge-group	ボットの本文の無いレビューの却下	evaluated	evaluated
+without-merge-group	人のスレッドへの返信	evaluated	evaluated
+without-merge-group	人のレビューでの対応済み	evaluated	evaluated
+without-merge-group	人のトップレベルの対応済み	no run	no run
+without-merge-group	CodeRabbit の要約の編集	no run	no run
+without-merge-group	Codex のトップレベルのコメント	no run	no run
+without-merge-group	マージキューの検査	no run	evaluated
+without-merge-group	毎日の再評価	evaluated	evaluated
+without-merge-group	手で流す評価	evaluated	evaluated
+skip-bot-no-body	人の push	evaluated	evaluated
+skip-bot-no-body	ボットの push	evaluated	evaluated
+skip-bot-no-body	PR を開く	evaluated	evaluated
+skip-bot-no-body	PR を再び開く	evaluated	evaluated
+skip-bot-no-body	draft を ready にする	no run	no run
+skip-bot-no-body	PR の本文の編集	skipped	skipped
+skip-bot-no-body	PR のタイトルの編集	skipped	skipped
+skip-bot-no-body	base を main に付け替える	evaluated	evaluated
+skip-bot-no-body	main 以外へ向けた PR への push	no run	no run
+skip-bot-no-body	ボットの本文のあるレビュー	evaluated	evaluated
+skip-bot-no-body	ボットのスレッドへの返信	skipped	evaluated
+skip-bot-no-body	ボットの本文を省いた新しい指摘のレビュー	skipped	evaluated
+skip-bot-no-body	ボットの本文が空のレビュー	skipped	evaluated
+skip-bot-no-body	ボットのスレッドへの返信のコメント	no run	no run
+skip-bot-no-body	人のスレッドへの返信のコメント	no run	no run
+skip-bot-no-body	ボットのレビューの編集	evaluated	evaluated
+skip-bot-no-body	ボットの本文の無いレビューの却下	evaluated	evaluated
+skip-bot-no-body	人のスレッドへの返信	evaluated	evaluated
+skip-bot-no-body	人のレビューでの対応済み	evaluated	evaluated
+skip-bot-no-body	人のトップレベルの対応済み	no run	no run
+skip-bot-no-body	CodeRabbit の要約の編集	no run	no run
+skip-bot-no-body	Codex のトップレベルのコメント	no run	no run
+skip-bot-no-body	マージキューの検査	evaluated	evaluated
+skip-bot-no-body	毎日の再評価	evaluated	evaluated
+skip-bot-no-body	手で流す評価	evaluated	evaluated
