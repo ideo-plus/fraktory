@@ -327,7 +327,7 @@ theorem decide_merge_queue_never_auto_merges (r : Request) (o : Observations) :
   -- 筋: `AutoMerge` と `PlainMerge` を求める枝は、`merge_queue` の `match` で `NotRequired` に入った後にしかない。
   -- その枝では、場合分けの仮定がそのまま結論になる。ほかの枝は、求めるものの構成子が違うので前提が偽になる。
   unfold merge_pr.decide.decide
-  step* <;> first | (simp [*]; done) | agrind
+  step* <;> simp [*]
 
 /-- マージの前の条件を通り、マージの最後の観測が PR はマージキューにあると言うなら、PARTIAL_SUCCESS を返す
 （#65）。
@@ -340,7 +340,8 @@ theorem decide_queued_is_partial_success (r : Request) (o : Observations) (hq : 
   -- 仮定（観測の値、スレッドの数の比較、`CommitId.same` の結果）が前提と矛盾する。
   obtain ⟨hdry, ⟨h, hpr, hhead, ⟨c, hc, hcg, hcu⟩, ⟨t, ht, htt, htu⟩, hre, ⟨n, hac, hn⟩⟩, hqueue⟩ := hq
   unfold merge_pr.decide.decide merge_pr.decide.MAX_REVIEW_THREADS
-  step* <;> first | (simp [OutcomeOf]; done) | agrind
+  rcases hqueue with hmq | ⟨hmq, heq⟩ | ⟨hmq, e, ham⟩ | ⟨hmq, ham, hpm⟩ <;>
+    step* <;> first | (simp [OutcomeOf]; done) | agrind
 
 /-- 再評価の実行を1回読んだ後の判断。完了を読めば、期限に関係なくその結論で終わる。404 以外の失敗で読めなければ、
 待たずに RunUnreadable（FAIL）で終わる。読み直すのは、404 か終わっていない実行の、期限の前だけである。期限で 404
