@@ -20,6 +20,10 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `merge_pr::decide`（マージの判断。中で呼ぶ `CommitId::same` も辿られる）
 - `merge_pr::CheckState::of`（必須のチェックの実行ごとの bucket の要約）
 - `merge_pr::Reason::outcome`（理由ごとの結果の語）
+- `gate::decide`、`gate::Reason::outcome`、`gate::GateKind::target_rule`（検査ゲートの Outcome の判断）
+- `gate::TargetRule::any`、`gate::TranslateDir::readable`（差分から対象を決める処理と、`verify-lean.sh` の translate の行の読み方）
+- `gate::StderrPlan::new` と `written`（標準エラーに出す量）
+- `gate::failure_points_at_change`、`gate::BaseChoice::of`（red の失敗の場所の読み方と、base の候補の選び方）
 
 `crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
@@ -31,7 +35,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
-- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に置きます。
+- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に置きます。`Gate.lean` の定理は `models/tooling/gate.qnt` の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
 ## 準備と実行
@@ -97,8 +101,15 @@ mise run verify-lean
 | `merge_pr::decide` | 未解決のスレッドが1件でもあれば、マージを求めず、SUCCESS も PARTIAL_SUCCESS も返さない | `MergePr.lean` の `decide_unresolved_spec` |
 | `merge_pr::decide` | PR が OPEN で HEAD の確認を通り、必須のチェックのどれかが終わっておらず、失敗したチェックが無ければ RETRY。Fraktory CI Gate が終わっていなければ、Check unresolved comments に関係なく RETRY | `MergePr.lean` の `decide_not_finished_spec`、`decide_ci_gate_not_finished_spec` |
 | `merge_pr::decide` | 求めるのは、まだ観測していないものだけ（呼び出し側のループが止まる） | `MergePr.lean` の `decide_observe_spec` |
+| `gate::Reason::outcome` | 理由ごとの結果の語は、証明の側に書いた表（`GateOutcomeOf`）と一致する | `Gate.lean` の `Reason.outcome_spec` |
+| `gate::decide` | どの入力でも panic しない | `Gate.lean` の `decide_no_panic` |
+| `gate::decide` | 対象のファイルが1つも無いゲートは、red なら RETRY、rust 以外のほかのゲートなら SKIPPED で終わり、SUCCESS にならない（Quint の `noTargetIsSkipped`） | `Gate.lean` の `noTargetIsSkipped` |
+| `gate::decide` | 検査が1つでも失敗したら、SUCCESS も PARTIAL_SUCCESS も返さない（Quint の `failedCheckNeverSucceeds`） | `Gate.lean` の `failedCheckNeverSucceeds` |
+| `gate::decide` | SUCCESS は、ゲートのすべての検査が通ったときだけ返す（Quint の `successNeedsEveryCheck`） | `Gate.lean` の `successNeedsEveryCheck` |
+| `gate::StderrPlan::new` と `written` | どの理由の行の長さとログでも panic せず、書く量は 21,840 バイト以下で、その3倍に標準出力の語を足しても 65,536 バイトを超えない（Quint の `stderrWithinLimit`） | `Gate.lean` の `stderrWithinLimit`（補題 `new_spec`、`written_spec`、`tail_start_spec`、`line_end_spec`） |
+| `gate::TargetRule::any`、`gate::TranslateDir::find` と `readable`、`gate::failure_points_at_change`、`gate::BaseChoice::of`、`gate::GateKind::target_rule` | どの入力（変更したファイルの一覧、`verify-lean.sh`、ログ、ref の候補の数）でも panic しない | `Gate.lean` の `any_no_panic`、`find_spec`、`readable_no_panic`、`failure_points_no_panic`、`base_choice_no_panic`、`target_rule_spec` |
 
-単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。Rust の側を壊すと証明が落ちるようにするためです。
+単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。
 
 証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、それ以外は PR2 で確認）。
 
