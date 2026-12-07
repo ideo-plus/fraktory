@@ -55,7 +55,7 @@ loop {
 | `--match-head-commit` で固定した HEAD と違う HEAD を GitHub がマージしない | GitHub |
 | 観測の読み方（`gh pr checks` の bucket の集め方、スレッドの数え方、再評価の実行の特定と待ち方、再評価の後のコメントとレビューの数え方、マージの後の状態の読み方） | xtask。統合テスト |
 | 必須のチェックの名前（`Fraktory CI Gate`、`Check unresolved comments`）と、それが GitHub の上で正しい検査を表すこと | xtask とリポジトリの設定 |
-| 問い合わせるリポジトリが、`GH_REPO`（あれば）か作業ツリーの remote のものであること | xtask と `RepositorySource::of`。統合テストで、remote の無い複製と、remote が別のリポジトリを指す複製を確かめる |
+| 問い合わせるリポジトリが、`GH_REPO`（あれば）か作業ツリーの remote のものであること。`GH_REPO` がホストを名指すとき、`gh api` も同じホストに問い合わせること | xtask と `RepositorySource::of`。統合テストで、remote の無い複製、remote が別のリポジトリを指す複製、ホストつきの `GH_REPO` を確かめる |
 | 利用者に見せる理由の文と、標準出力の語、終了コード | xtask。統合テスト |
 
 ツールの判断は、要求の追跡（[requirements/README.md](requirements/README.md)）にはまだ載せていません。要求の追跡は、要求の出典を版を固定した仕様の節（`§2.6` など）に結ぶ形で、ツールの判断には結ぶ仕様の節がないためです。ツールの要求の出典の書き方を決めてから載せます。
@@ -69,12 +69,15 @@ loop {
 | `GH_REPO` | 結果 | xtask の動き |
 | --- | --- | --- |
 | 無いか空 | `Remote` | 今までどおり `gh repo view` で決める（gh も空の `GH_REPO` を無いものとして扱う） |
-| `OWNER/REPO` か `HOST/OWNER/REPO` | `GhRepo` | 値の中の owner と name を使い、`gh repo view` を呼ばない |
+| `OWNER/REPO` | `GhRepo` | 値の中の owner と name を使い、`gh repo view` を呼ばない |
+| `HOST/OWNER/REPO`（ホストは `github.com` かその下） | `GhRepo` | 同じ。加えて `gh api` に `--hostname github.com` を渡す |
 | それ以外 | `Malformed` | 理由を書いて FAIL を返す。remote には落とさない |
 
-崩れた値として扱うのは、`/` で区切った部分が2つか3つでないもの、空の部分があるもの、英数字と `-` `_` `.`（ホストでは `:` も）のほかの文字を含む部分か `.` や `..` の部分があるものです。gh は `https://github.com/OWNER/REPO` のような URL の形も受け付けますが、マージ工程では受け付けません。TAKT が渡すのは `HOST/OWNER/REPO` の形で、URL の形を使う場面がないためです。
+崩れた値として扱うのは、`/` で区切った部分が2つか3つでないもの、空の部分があるもの、英数字と `-` `_` `.` のほかの文字を含む部分か `.` や `..` の部分があるもの、ホストが `github.com` でもその下（`*.github.com`）でもないものです。gh は `https://github.com/OWNER/REPO` のような URL の形も受け付けますが、マージ工程では受け付けません。TAKT が渡すのは `HOST/OWNER/REPO` の形で、URL の形を使う場面がないためです。
 
-ホストは使いません。`gh api` は `GH_REPO` のホストに関係なく gh の既定のホストへ問い合わせます。gh は `j5ik2o.github.com` のような `*.github.com` のホスト（TAKT が `origin` の SSH の別名から作る値）を `github.com` と読みますが、`gh api --hostname j5ik2o.github.com` は `api.j5ik2o.github.com` へ繋ぎに行って失敗します。
+ホストを `github.com` とその下に限るのは、`gh pr` と `gh api` を同じホストに向けるためです。`gh pr view` や `gh pr merge` は `GH_REPO` のホストへ問い合わせますが、`gh api` は `GH_REPO` のホストを見ず、gh の既定のホストへ問い合わせます。ほかのホストを許すと、マージする PR と、未解決のスレッドやレビューを数えるリポジトリが別のホストのものになりえます。gh は `j5ik2o.github.com` のような `*.github.com` のホスト（TAKT が `origin` の SSH の別名から作る値）を `github.com` と読むので、`gh api` には `--hostname github.com` を渡して揃えます。`--hostname j5ik2o.github.com` をそのまま渡すと、`api.j5ik2o.github.com` へ繋ぎに行って失敗します。
+
+owner と name は、`gh api` に `-f`（文字列のまま渡す形）で渡します。`-F` は `true`、`null`、数字だけの値を JSON の真偽値、null、数に変えるので、そういう名前のリポジトリで GraphQL の `String!` の変数が合わなくなるためです。
 
 `RepositorySource::of` は、標準ライブラリで書いた模型と同じ答えを返すことを proptest（`crates/fraktory-tool-decision/tests/repository_source.rs`）で確かめています。Aeneas の変換の対象（`scripts/verify-lean.sh` の `tool_decision_start_from`）には入れておらず、Lean の証明はありません。`decide` は変えていないので、Lean の証明もそのままです。
 

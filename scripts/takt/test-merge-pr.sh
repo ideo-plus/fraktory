@@ -90,9 +90,14 @@ case "${args[0]} ${args[1]}" in
     since=
     gql_number=
     gql_repository=
+    hostname=
     for ((i = 1; i < ${#args[@]}; i++)); do
       case "${args[i]}" in
         -X | --method | -H | --header) i=$((i + 1)) ;;
+        --hostname)
+          hostname=${args[i + 1]:-}
+          i=$((i + 1))
+          ;;
         -f | -F | --field | --raw-field)
           case "${args[i + 1]:-}" in
             number=*) gql_number=${args[i + 1]#number=} ;;
@@ -107,6 +112,13 @@ case "${args[0]} ${args[1]}" in
       esac
     done
     endpoint=${endpoint#/}
+    # gh api は GH_REPO のホストを見ない。GH_REPO がホストを名指すなら、同じホスト（github.com）を名指していなければならない。
+    want_hostname=
+    [[ ${GH_REPO:-} == */*/* ]] && want_hostname=github.com
+    if [[ $hostname != "$want_hostname" ]]; then
+      printf 'gh api の --hostname が「%s」で、GH_REPO（%s）と合わない\n' "$hostname" "${GH_REPO:-}" >&2
+      exit 1
+    fi
     if [[ $endpoint == graphql ]]; then
       if [[ $gql_repository != ideo-plus/fraktory ]]; then
         printf "GraphQL: Could not resolve to a Repository with the name '%s'. (repository)\n" "$gql_repository" >&2
@@ -424,7 +436,8 @@ git remote add origin https://github.com/someone/fraktory-fork.git
 setup gh-repo-over-remote main pass pass 0
 GH_REPO=ideo-plus/fraktory expect SUCCESS "$(merged 24 "$pr24_head")" '作業ツリーの remote が別のリポジトリでも、GH_REPO のリポジトリを使う' -- 24
 
-for value in https://github.com/ideo-plus/fraktory ideo-plus ideo-plus/fraktory/ github.com/ideo-plus/fraktory/x 'ideo-plus/frak tory' ideo-plus/..; do
+for value in https://github.com/ideo-plus/fraktory ideo-plus ideo-plus/fraktory/ github.com/ideo-plus/fraktory/x 'ideo-plus/frak tory' \
+  ideo-plus/.. ghe.example.com/ideo-plus/fraktory; do
   setup gh-repo-malformed main pass pass 0
   label="GH_REPO が「$value」なら、remote に落ちずに FAIL を返し、gh を呼ばない"
   GH_REPO=$value expect FAIL - "$label" -- 24

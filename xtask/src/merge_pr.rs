@@ -68,19 +68,21 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     return ExitCode::from(2);
   };
   let gh_repo = env::var_os("GH_REPO").unwrap_or_default().into_encoded_bytes();
-  let repository = match RepositorySource::of(&gh_repo) {
-    | RepositorySource::Remote => None,
-    | RepositorySource::GhRepo { owner, name } => Some((segment_text(&gh_repo, owner), segment_text(&gh_repo, name))),
+  let (repository, on_github_com) = match RepositorySource::of(&gh_repo) {
+    | RepositorySource::Remote => (None, false),
+    | RepositorySource::GhRepo { owner, name, on_github_com } => {
+      (Some((segment_text(&gh_repo, owner), segment_text(&gh_repo, name))), on_github_com)
+    },
     | RepositorySource::Malformed(malformation) => {
       let message = format!(
-        "GH_REPO（{}）が [HOST/]OWNER/REPO の形でない（{}）。作業ツリーの remote には落とさない",
+        "GH_REPO（{}）からリポジトリを決められない（{}）。作業ツリーの remote には落とさない",
         String::from_utf8_lossy(&gh_repo),
         describe_malformation(malformation)
       );
       return finish(&message, Outcome::Fail);
     },
   };
-  let mut merge = Merge::new(given_number, repository);
+  let mut merge = Merge::new(given_number, repository, on_github_com);
   let mut observations = Observations::NONE;
   loop {
     match decide(request, &observations) {
@@ -139,7 +141,8 @@ const fn describe_malformation(malformation: RepositoryMalformation) -> &'static
   match malformation {
     | RepositoryMalformation::SegmentCount => "/ で区切った部分が2つか3つでない",
     | RepositoryMalformation::EmptySegment => "空の部分がある",
-    | RepositoryMalformation::InvalidSegment => "英数字と - _ .（ホストでは : も）のほかの文字を含む部分か、. や .. の部分がある",
+    | RepositoryMalformation::InvalidSegment => "英数字と - _ . のほかの文字を含む部分か、. や .. の部分がある",
+    | RepositoryMalformation::UnsupportedHost => "ホストが github.com でも、その下のホストでもない",
   }
 }
 
@@ -161,6 +164,7 @@ struct Merge {
   ci_gate_buckets: Vec<String>,
   unresolved_comments_buckets: Vec<String>,
   repository: Option<(String, String)>,
+  on_github_com: bool,
   threads: (u64, u64),
   dispatch_output: String,
   run_id: String,
@@ -174,9 +178,9 @@ struct Merge {
 }
 
 impl Merge {
-  fn new(given_number: Option<String>, repository: Option<(String, String)>) -> Self {
+  fn new(given_number: Option<String>, repository: Option<(String, String)>, on_github_com: bool) -> Self {
     let number = given_number.clone().unwrap_or_default();
-    Self { given_number, number, repository, ..Self::default() }
+    Self { given_number, number, repository, on_github_com, ..Self::default() }
   }
 
   fn observe(&mut self, need: Need, observations: &mut Observations) -> Result<(), String> {
@@ -247,6 +251,16 @@ impl Merge {
   }
 
   // GH_REPO が無ければ、作業ツリーの remote から決める。引数のない gh repo view は GH_REPO を見ない。
+  // GH_REPO がホストを名指すときは github.com で、gh pr もそこへ問い合わせる。gh api は GH_REPO のホストを見ないので、
+  // 同じホストを名指す。
+  fn gh_api(&self, args: &[&str]) -> command::Output {
+    let mut args = [&["api"][..], args].concat();
+    if self.on_github_com {
+      args.extend(["--hostname", "github.com"]);
+    }
+    command::stdout("gh", &args)
+  }
+
   fn repository(&mut self) -> Result<(String, String), String> {
     if let Some(repository) = &self.repository {
       return Ok(repository.clone());
@@ -263,23 +277,19 @@ impl Merge {
 
   fn count_threads(&mut self) -> Result<ReviewThreads, String> {
     let (owner, name) = self.repository()?;
-    let output = command::stdout(
-      "gh",
-      &[
-        "api",
-        "graphql",
-        "-F",
-        &format!("owner={owner}"),
-        "-F",
-        &format!("name={name}"),
-        "-F",
-        &format!("number={}", self.number),
-        "-f",
-        &format!("query={THREADS_QUERY}"),
-        "--jq",
-        THREADS_JQ,
-      ],
-    );
+    let output = self.gh_api(&[
+      "graphql",
+      "-f",
+      &format!("owner={owner}"),
+      "-f",
+      &format!("name={name}"),
+      "-F",
+      &format!("number={}", self.number),
+      "-f",
+      &format!("query={THREADS_QUERY}"),
+      "--jq",
+      THREADS_JQ,
+    ]);
     let counts =
       output.text.split_once(' ').and_then(|(total, unresolved)| Some((total.parse().ok()?, unresolved.parse().ok()?)));
     let (true, Some((total, unresolved))) = (output.success, counts) else {
@@ -359,7 +369,7 @@ impl Merge {
     let mut total: u64 = 0;
     for (kind, source) in [("issues", ActivitySource::IssueComments), ("pulls", ActivitySource::ReviewComments)] {
       let endpoint = format!("repos/{owner}/{name}/{kind}/{}/comments?since={}", self.number, self.run_created);
-      let output = command::stdout("gh", &["api", &endpoint, "--paginate", "--jq", "length"]);
+      let output = self.gh_api(&[&endpoint, "--paginate", "--jq", "length"]);
       if !output.success {
         return Ok(Activity::Unreadable(source));
       }
@@ -369,24 +379,20 @@ impl Merge {
       r#"[.data.repository.pullRequest.reviews.nodes[] | select(.submittedAt != null and .updatedAt >= "{}")] | length"#,
       self.run_created
     );
-    let output = command::stdout(
-      "gh",
-      &[
-        "api",
-        "graphql",
-        "--paginate",
-        "-F",
-        &format!("owner={owner}"),
-        "-F",
-        &format!("name={name}"),
-        "-F",
-        &format!("number={}", self.number),
-        "-f",
-        &format!("query={REVIEWS_QUERY}"),
-        "--jq",
-        &reviews_jq,
-      ],
-    );
+    let output = self.gh_api(&[
+      "graphql",
+      "--paginate",
+      "-f",
+      &format!("owner={owner}"),
+      "-f",
+      &format!("name={name}"),
+      "-F",
+      &format!("number={}", self.number),
+      "-f",
+      &format!("query={REVIEWS_QUERY}"),
+      "--jq",
+      &reviews_jq,
+    ]);
     if !output.success {
       return Ok(Activity::Unreadable(ActivitySource::Reviews));
     }
@@ -404,23 +410,19 @@ impl Merge {
       return Ok(AutoMerge::Rejected);
     }
     let (owner, name) = self.repository()?;
-    let after = command::stdout(
-      "gh",
-      &[
-        "api",
-        "graphql",
-        "-F",
-        &format!("owner={owner}"),
-        "-F",
-        &format!("name={name}"),
-        "-F",
-        &format!("number={}", self.number),
-        "-f",
-        &format!("query={AFTER_MERGE_QUERY}"),
-        "--jq",
-        AFTER_MERGE_JQ,
-      ],
-    );
+    let after = self.gh_api(&[
+      "graphql",
+      "-f",
+      &format!("owner={owner}"),
+      "-f",
+      &format!("name={name}"),
+      "-F",
+      &format!("number={}", self.number),
+      "-f",
+      &format!("query={AFTER_MERGE_QUERY}"),
+      "--jq",
+      AFTER_MERGE_JQ,
+    ]);
     if !after.success {
       return Err(format!("PR #{} の --auto の後の状態を読めない", self.number));
     }

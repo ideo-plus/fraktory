@@ -2,13 +2,13 @@
 //! written with the standard library, which the decision library cannot use.
 
 use fraktory_tool_decision::merge_pr::{RepositoryMalformation, RepositorySource, Segment};
-use proptest::{collection::vec, option, prelude::*};
+use proptest::{collection::vec, prelude::*};
 
 /// The reading of `GH_REPO` that `RepositorySource::of` must agree with, as owner and name instead of segments.
 #[derive(Debug, PartialEq, Eq)]
 enum Model {
   Remote,
-  GhRepo { owner: Vec<u8>, name: Vec<u8> },
+  GhRepo { owner: Vec<u8>, name: Vec<u8>, on_github_com: bool },
   Malformed(RepositoryMalformation),
 }
 
@@ -25,24 +25,30 @@ fn model(value: &[u8]) -> Model {
   if host.is_some_and(<[u8]>::is_empty) || owner.is_empty() || name.is_empty() {
     return Model::Malformed(RepositoryMalformation::EmptySegment);
   }
-  let valid = |segment: &[u8], host: bool| {
-    segment != b"." && segment != b".." && segment.iter().all(|&byte| allowed(byte) || (host && byte == b':'))
+  let valid = |segment: &[u8]| {
+    segment != b"."
+      && segment != b".."
+      && segment.iter().all(|&byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
   };
-  if !host.is_none_or(|host| valid(host, true)) || !valid(owner, false) || !valid(name, false) {
+  if !host.is_none_or(valid) || !valid(owner) || !valid(name) {
     return Model::Malformed(RepositoryMalformation::InvalidSegment);
   }
-  Model::GhRepo { owner: owner.to_vec(), name: name.to_vec() }
-}
-
-fn allowed(byte: u8) -> bool {
-  byte.is_ascii_alphanumeric() || b"-_.".contains(&byte)
+  if let Some(host) = host {
+    let host = host.to_ascii_lowercase();
+    if host != b"github.com" && !host.ends_with(b".github.com") {
+      return Model::Malformed(RepositoryMalformation::UnsupportedHost);
+    }
+  }
+  Model::GhRepo { owner: owner.to_vec(), name: name.to_vec(), on_github_com: host.is_some() }
 }
 
 fn read(value: &[u8]) -> Model {
   let slice = |segment: Segment| value[segment.start..segment.end].to_vec();
   match RepositorySource::of(value) {
     | RepositorySource::Remote => Model::Remote,
-    | RepositorySource::GhRepo { owner, name } => Model::GhRepo { owner: slice(owner), name: slice(name) },
+    | RepositorySource::GhRepo { owner, name, on_github_com } => {
+      Model::GhRepo { owner: slice(owner), name: slice(name), on_github_com }
+    },
     | RepositorySource::Malformed(malformation) => Model::Malformed(malformation),
   }
 }
@@ -59,6 +65,24 @@ fn value() -> impl Strategy<Value = Vec<u8>> {
     1 => any::<u8>(),
   ];
   vec(byte, 0..12)
+}
+
+/// Hosts around `github.com`: itself, subdomains, other cases, and names that only look like it.
+fn host() -> impl Strategy<Value = Vec<u8>> {
+  prop::sample::select(vec![
+    &b"github.com"[..],
+    b"j5ik2o.github.com",
+    b"GitHub.COM",
+    b"a.b.github.com",
+    b".github.com",
+    b"evilgithub.com",
+    b"github.com.evil",
+    b"ithub.com",
+    b"github.co",
+    b"ghe.example.com",
+    b"github.com:443",
+  ])
+  .prop_map(<[u8]>::to_vec)
 }
 
 fn segment() -> impl Strategy<Value = Vec<u8>> {
@@ -79,22 +103,32 @@ proptest! {
   }
 
   #[test]
-  fn reads_owner_and_name_with_or_without_a_host(
-    host in option::of(vec(prop::sample::select(b"abc.-:0".to_vec()), 1..8)
-      .prop_filter("not a dot segment", |host| host != b"." && host != b"..")),
+  fn agrees_with_the_model_on_hosts(host in host(), rest in value()) {
+    let mut value = host;
+    value.push(b'/');
+    value.extend_from_slice(&rest);
+    prop_assert_eq!(read(&value), model(&value));
+  }
+
+  #[test]
+  fn reads_owner_and_name_without_a_host(owner in segment(), name in segment()) {
+    let value = [&owner[..], &b"/"[..], &name[..]].concat();
+    prop_assert_eq!(read(&value), Model::GhRepo { owner, name, on_github_com: false });
+  }
+
+  #[test]
+  fn reads_owner_and_name_under_github_com(
+    host in prop::sample::select(vec![&b"github.com"[..], b"j5ik2o.github.com", b"GitHub.COM"]),
     owner in segment(),
     name in segment(),
   ) {
-    let mut value = host.map(|mut host| { host.push(b'/'); host }).unwrap_or_default();
-    value.extend_from_slice(&owner);
-    value.push(b'/');
-    value.extend_from_slice(&name);
-    prop_assert_eq!(read(&value), Model::GhRepo { owner, name });
+    let value = [host, &b"/"[..], &owner[..], &b"/"[..], &name[..]].concat();
+    prop_assert_eq!(read(&value), Model::GhRepo { owner, name, on_github_com: true });
   }
 }
 
-fn gh_repo(owner: &[u8], name: &[u8]) -> Model {
-  Model::GhRepo { owner: owner.to_vec(), name: name.to_vec() }
+fn gh_repo(owner: &[u8], name: &[u8], on_github_com: bool) -> Model {
+  Model::GhRepo { owner: owner.to_vec(), name: name.to_vec(), on_github_com }
 }
 
 #[test]
@@ -104,12 +138,22 @@ fn unset_or_empty_reads_the_remotes() {
 
 #[test]
 fn reads_the_forms_that_gh_takes() {
-  assert_eq!(read(b"ideo-plus/fraktory"), gh_repo(b"ideo-plus", b"fraktory"));
-  assert_eq!(read(b"github.com/ideo-plus/fraktory"), gh_repo(b"ideo-plus", b"fraktory"));
-  assert_eq!(read(b"j5ik2o.github.com/ideo-plus/fraktory"), gh_repo(b"ideo-plus", b"fraktory"));
-  assert_eq!(read(b"ghe.example.com:8443/a_b/c.d"), gh_repo(b"a_b", b"c.d"));
-  assert_eq!(read(b"o/.github"), gh_repo(b"o", b".github"));
-  assert_eq!(read(b"o/..."), gh_repo(b"o", b"..."));
+  assert_eq!(read(b"ideo-plus/fraktory"), gh_repo(b"ideo-plus", b"fraktory", false));
+  assert_eq!(read(b"github.com/ideo-plus/fraktory"), gh_repo(b"ideo-plus", b"fraktory", true));
+  assert_eq!(read(b"j5ik2o.github.com/ideo-plus/fraktory"), gh_repo(b"ideo-plus", b"fraktory", true));
+  assert_eq!(read(b"GITHUB.com/a_b/c.d"), gh_repo(b"a_b", b"c.d", true));
+  assert_eq!(read(b"o/.github"), gh_repo(b"o", b".github", false));
+  assert_eq!(read(b"o/..."), gh_repo(b"o", b"...", false));
+}
+
+#[test]
+fn rejects_a_host_other_than_github_com() {
+  for value in
+    [&b"ghe.example.com/o/n"[..], b"evilgithub.com/o/n", b"github.com.evil/o/n", b"ithub.com/o/n", b"github.co/o/n"]
+  {
+    assert_eq!(read(value), Model::Malformed(RepositoryMalformation::UnsupportedHost), "{value:?}");
+  }
+  assert_eq!(read(b"github.com:443/o/n"), Model::Malformed(RepositoryMalformation::InvalidSegment));
 }
 
 #[test]
@@ -133,7 +177,7 @@ fn rejects_a_byte_just_outside_each_allowed_range() {
       assert_eq!(read(&value), Model::Malformed(RepositoryMalformation::InvalidSegment), "{value:?}");
     }
   }
-  assert_eq!(read(b"h@/o/n"), Model::Malformed(RepositoryMalformation::InvalidSegment));
+  assert_eq!(read(b"github@com/o/n"), Model::Malformed(RepositoryMalformation::InvalidSegment));
 }
 
 #[test]

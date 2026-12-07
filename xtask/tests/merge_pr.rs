@@ -148,13 +148,28 @@ fn gh_repo_names_the_repository_of_every_query() {
   let api: Vec<&String> = calls.iter().filter(|call| call.starts_with("api ")).collect();
   assert!(!api.is_empty());
   for call in api {
-    assert!(call.contains("owner=someone -F name=elsewhere") || call.contains("repos/someone/elsewhere/"), "{call}");
+    assert!(call.contains("-f owner=someone -f name=elsewhere") || call.contains("repos/someone/elsewhere/"), "{call}");
   }
+  let api_calls = calls.iter().filter(|call| call.starts_with("api ")).count();
+  let pinned = calls.iter().filter(|call| call.ends_with(" --hostname github.com")).count();
+  assert_eq!(pinned, api_calls, "{calls:?}");
+}
+
+#[test]
+fn gh_repo_without_a_host_leaves_the_host_of_gh_api_to_gh() {
+  let stub = Stub::new("gh-repo-no-host");
+  let output = stub.run_with_gh_repo(Some("someone/elsewhere"), &["--dry-run", "24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "SUCCESS");
+  let calls = stub.calls();
+  assert!(calls.iter().any(|call| call.contains("-f owner=someone -f name=elsewhere")), "{calls:?}");
+  assert!(!calls.iter().any(|call| call.contains("--hostname")), "{calls:?}");
 }
 
 #[test]
 fn a_malformed_gh_repo_fails_without_calling_gh() {
-  for gh_repo in ["https://github.com/ideo-plus/fraktory", "ideo-plus", "ideo-plus//fraktory", "ideo-plus/.."] {
+  for gh_repo in
+    ["https://github.com/ideo-plus/fraktory", "ideo-plus", "ideo-plus//fraktory", "ideo-plus/..", "ghe.example.com/o/n"]
+  {
     let stub = Stub::new("gh-repo-malformed");
     let output = stub.run_with_gh_repo(Some(gh_repo), &["24"]);
     assert_eq!(String::from_utf8_lossy(&output.stdout), "FAIL", "{gh_repo}");
