@@ -2438,4 +2438,1601 @@ def merge_pr.reason.Reason.outcome
   | merge_pr.reason.Reason.MergeUnconfirmed => ok merge_pr.outcome.Outcome.Fail
   | merge_pr.reason.Reason.Merged => ok merge_pr.outcome.Outcome.Success
 
+/-- [fraktory_tool_decision::mutate_model::changes::decide::PULL_REQUEST]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs', lines 6:0-6:44 -/
+@[global_simps, irreducible]
+def mutate_model.changes.decide.PULL_REQUEST : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8, 117#u8,
+      101#u8, 115#u8, 116#u8
+      ])
+
+/-- [fraktory_tool_decision::mutate_model::changes::decide::MERGE_GROUP]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs', lines 7:0-7:42 -/
+@[global_simps, irreducible]
+def mutate_model.changes.decide.MERGE_GROUP : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 11#usize [
+      109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8, 111#u8,
+      117#u8, 112#u8
+      ])
+
+/-- [fraktory_tool_decision::mutate_model::changes::reason::Reason]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/reason.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mutate_model.changes.reason.Reason where
+| EventAlwaysRuns : mutate_model.changes.reason.Reason
+| NoBase : mutate_model.changes.reason.Reason
+| Changed : mutate_model.changes.reason.Reason
+| Unchanged : mutate_model.changes.reason.Reason
+
+/-- [fraktory_tool_decision::mutate_model::changes::need::Need]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/need.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mutate_model.changes.need.Need where
+| BaseIsCommit : mutate_model.changes.need.Need
+| RelevantChange : mutate_model.changes.need.Need
+
+/-- [fraktory_tool_decision::mutate_model::changes::step::Step]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/step.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mutate_model.changes.step.Step where
+| Finish :
+  mutate_model.changes.reason.Reason →
+  mutate_model.changes.step.Step
+| Observe : mutate_model.changes.need.Need → mutate_model.changes.step.Step
+
+/-- [fraktory_tool_decision::mutate_model::changes::observations::Observations]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/observations.rs', lines 5:0-10:1
+    Visibility: public -/
+structure mutate_model.changes.observations.Observations where
+  base_is_commit : Option Bool
+  relevant_change : Option Bool
+
+/-- [fraktory_tool_decision::mutate_model::changes::decide::names_commit]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs', lines 40:2-47:1 -/
+@[rust_loop_body]
+def mutate_model.changes.decide.names_commit_loop.body
+  (base : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len base
+  if index < i
+  then
+    let i1 ← Slice.index_usize base index
+    if i1 != 48#u8
+    then ok (done true)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::mutate_model::changes::decide::names_commit]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs', lines 40:2-47:1 -/
+@[rust_loop]
+def mutate_model.changes.decide.names_commit_loop
+  (base : Slice Std.U8) (index : Std.Usize) : Result Bool := do
+  loop
+    (fun index1 => mutate_model.changes.decide.names_commit_loop.body base
+      index1)
+    index
+
+/-- [fraktory_tool_decision::mutate_model::changes::decide::names_commit]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs', lines 38:0-47:1 -/
+@[reducible]
+def mutate_model.changes.decide.names_commit
+  (base : Slice Std.U8) : Result Bool := do
+  mutate_model.changes.decide.names_commit_loop base 0#usize
+
+/-- [fraktory_tool_decision::mutate_model::changes::decide::same]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs', lines 33:0-35:1 -/
+def mutate_model.changes.decide.same
+  (text : Slice Std.U8) (expected : Slice Std.U8) : Result Bool := do
+  let i := Slice.len text
+  let i1 := Slice.len expected
+  if i = i1
+  then gate.bytes.holds_at text 0#usize expected
+  else ok false
+
+/-- [fraktory_tool_decision::mutate_model::changes::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/decide.rs', lines 14:0-31:1
+    Visibility: public -/
+def mutate_model.changes.decide.decide
+  (event : Slice Std.U8) (base : Slice Std.U8)
+  (observations : mutate_model.changes.observations.Observations) :
+  Result mutate_model.changes.step.Step
+  := do
+  let b ←
+    mutate_model.changes.decide.same event
+      mutate_model.changes.decide.PULL_REQUEST
+  if b
+  then
+    let b1 ← mutate_model.changes.decide.names_commit base
+    if b1
+    then
+      match observations.base_is_commit with
+      | none =>
+        ok (mutate_model.changes.step.Step.Observe
+          mutate_model.changes.need.Need.BaseIsCommit)
+      | some b2 =>
+        if b2
+        then
+          match observations.relevant_change with
+          | none =>
+            ok (mutate_model.changes.step.Step.Observe
+              mutate_model.changes.need.Need.RelevantChange)
+          | some b3 =>
+            if b3
+            then
+              ok (mutate_model.changes.step.Step.Finish
+                mutate_model.changes.reason.Reason.Changed)
+            else
+              ok (mutate_model.changes.step.Step.Finish
+                mutate_model.changes.reason.Reason.Unchanged)
+        else
+          ok (mutate_model.changes.step.Step.Finish
+            mutate_model.changes.reason.Reason.NoBase)
+    else
+      ok (mutate_model.changes.step.Step.Finish
+        mutate_model.changes.reason.Reason.NoBase)
+  else
+    let b1 ←
+      mutate_model.changes.decide.same event
+        mutate_model.changes.decide.MERGE_GROUP
+    if b1
+    then
+      let b2 ← mutate_model.changes.decide.names_commit base
+      if b2
+      then
+        match observations.base_is_commit with
+        | none =>
+          ok (mutate_model.changes.step.Step.Observe
+            mutate_model.changes.need.Need.BaseIsCommit)
+        | some b3 =>
+          if b3
+          then
+            match observations.relevant_change with
+            | none =>
+              ok (mutate_model.changes.step.Step.Observe
+                mutate_model.changes.need.Need.RelevantChange)
+            | some b4 =>
+              if b4
+              then
+                ok (mutate_model.changes.step.Step.Finish
+                  mutate_model.changes.reason.Reason.Changed)
+              else
+                ok (mutate_model.changes.step.Step.Finish
+                  mutate_model.changes.reason.Reason.Unchanged)
+          else
+            ok (mutate_model.changes.step.Step.Finish
+              mutate_model.changes.reason.Reason.NoBase)
+      else
+        ok (mutate_model.changes.step.Step.Finish
+          mutate_model.changes.reason.Reason.NoBase)
+    else
+      ok (mutate_model.changes.step.Step.Finish
+        mutate_model.changes.reason.Reason.EventAlwaysRuns)
+
+/-- [fraktory_tool_decision::mutate_model::changes::reason::{fraktory_tool_decision::mutate_model::changes::reason::Reason}::runs]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/reason.rs', lines 19:2-21:3
+    Visibility: public -/
+def mutate_model.changes.reason.Reason.runs
+  (self : mutate_model.changes.reason.Reason) : Result Bool := do
+  let b ←
+    match self with
+    | mutate_model.changes.reason.Reason.EventAlwaysRuns => ok false
+    | mutate_model.changes.reason.Reason.NoBase => ok false
+    | mutate_model.changes.reason.Reason.Changed => ok false
+    | mutate_model.changes.reason.Reason.Unchanged => ok true
+  ok (¬ b)
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::MUTANTS_JSON]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 6:0-6:45 -/
+@[global_simps, irreducible]
+def mutate_model.changes.relevant.MUTANTS_JSON : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 13#usize [
+      46#u8, 109#u8, 117#u8, 116#u8, 97#u8, 110#u8, 116#u8, 115#u8, 46#u8,
+      106#u8, 115#u8, 111#u8, 110#u8
+      ])
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::mutants_json]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 78:0-80:1 -/
+def mutate_model.changes.relevant.mutants_json
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start <= «end»
+  then
+    let i ← «end» - start
+    let i1 := Slice.len mutate_model.changes.relevant.MUTANTS_JSON
+    if i >= i1
+    then
+      let i2 := Slice.len mutate_model.changes.relevant.MUTANTS_JSON
+      let i3 ← «end» - i2
+      gate.bytes.holds_at path i3 mutate_model.changes.relevant.MUTANTS_JSON
+    else ok false
+  else ok false
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::under]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 70:0-75:1 -/
+def mutate_model.changes.relevant.under
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  («prefix» : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i ← «end» - start
+    let i1 := Slice.len «prefix»
+    if i < i1
+    then ok false
+    else
+      let b ← gate.bytes.holds_at path start «prefix»
+      if b
+      then
+        let i2 := Slice.len «prefix»
+        if i = i2
+        then ok true
+        else
+          let i3 := Slice.len «prefix»
+          let i4 ← start + i3
+          let i5 := Slice.len path
+          if i4 < i5
+          then
+            let i6 := Slice.len «prefix»
+            let i7 ← start + i6
+            let i8 ← Slice.index_usize path i7
+            ok (i8 = 47#u8)
+          else ok false
+      else ok false
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::relevant]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 13:0-37:1
+    Visibility: public -/
+def mutate_model.changes.relevant.relevant
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len path
+    if «end» > i
+    then ok false
+    else
+      let s ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
+            ]))
+      let b ← mutate_model.changes.relevant.under path start «end» s
+      if b
+      then ok true
+      else
+        let b1 ←
+          mutate_model.changes.relevant.mutants_json path start «end»
+        if b1
+        then ok true
+        else
+          let s1 ←
+            lift (Array.to_slice
+              (Array.make 31#usize [
+                115#u8, 99#u8, 114#u8, 105#u8, 112#u8, 116#u8, 115#u8, 47#u8,
+                109#u8, 117#u8, 116#u8, 97#u8, 116#u8, 101#u8, 45#u8, 109#u8,
+                111#u8, 100#u8, 101#u8, 108#u8, 45#u8, 99#u8, 104#u8, 97#u8,
+                110#u8, 103#u8, 101#u8, 115#u8, 46#u8, 115#u8, 104#u8
+                ]))
+          let b2 ← mutate_model.changes.relevant.under path start «end» s1
+          if b2
+          then ok true
+          else
+            let s2 ←
+              lift (Array.to_slice
+                (Array.make 47#usize [
+                  99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
+                  114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
+                  100#u8, 111#u8, 109#u8, 97#u8, 105#u8, 110#u8, 47#u8, 116#u8,
+                  101#u8, 115#u8, 116#u8, 115#u8, 47#u8, 118#u8, 97#u8, 108#u8,
+                  117#u8, 101#u8, 95#u8, 114#u8, 117#u8, 108#u8, 101#u8,
+                  115#u8, 95#u8, 109#u8, 98#u8, 116#u8, 46#u8, 114#u8, 115#u8
+                  ]))
+            let b3 ←
+              mutate_model.changes.relevant.under path start «end» s2
+            if b3
+            then ok true
+            else
+              let s3 ←
+                lift (Array.to_slice
+                  (Array.make 39#usize [
+                    99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8,
+                    102#u8, 114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8,
+                    121#u8, 45#u8, 100#u8, 111#u8, 109#u8, 97#u8, 105#u8,
+                    110#u8, 47#u8, 115#u8, 114#u8, 99#u8, 47#u8, 97#u8, 116#u8,
+                    116#u8, 114#u8, 97#u8, 99#u8, 116#u8, 111#u8, 114#u8,
+                    46#u8, 114#u8, 115#u8
+                    ]))
+              let b4 ←
+                mutate_model.changes.relevant.under path start «end» s3
+              if b4
+              then ok true
+              else
+                let s4 ←
+                  lift (Array.to_slice
+                    (Array.make 36#usize [
+                      99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8,
+                      102#u8, 114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8,
+                      121#u8, 45#u8, 100#u8, 111#u8, 109#u8, 97#u8, 105#u8,
+                      110#u8, 47#u8, 115#u8, 114#u8, 99#u8, 47#u8, 97#u8,
+                      116#u8, 116#u8, 114#u8, 97#u8, 99#u8, 116#u8, 111#u8,
+                      114#u8
+                      ]))
+                let b5 ←
+                  mutate_model.changes.relevant.under path start «end» s4
+                if b5
+                then ok true
+                else
+                  let s5 ←
+                    lift (Array.to_slice
+                      (Array.make 47#usize [
+                        99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8,
+                        102#u8, 114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8,
+                        121#u8, 45#u8, 116#u8, 111#u8, 111#u8, 108#u8, 45#u8,
+                        100#u8, 101#u8, 99#u8, 105#u8, 115#u8, 105#u8, 111#u8,
+                        110#u8, 47#u8, 116#u8, 101#u8, 115#u8, 116#u8, 115#u8,
+                        47#u8, 103#u8, 97#u8, 116#u8, 101#u8, 95#u8, 109#u8,
+                        98#u8, 116#u8, 46#u8, 114#u8, 115#u8
+                        ]))
+                  let b6 ←
+                    mutate_model.changes.relevant.under path start «end» s5
+                  if b6
+                  then ok true
+                  else
+                    let s6 ←
+                      lift (Array.to_slice
+                        (Array.make 41#usize [
+                          99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8,
+                          102#u8, 114#u8, 97#u8, 107#u8, 116#u8, 111#u8,
+                          114#u8, 121#u8, 45#u8, 116#u8, 111#u8, 111#u8,
+                          108#u8, 45#u8, 100#u8, 101#u8, 99#u8, 105#u8, 115#u8,
+                          105#u8, 111#u8, 110#u8, 47#u8, 115#u8, 114#u8, 99#u8,
+                          47#u8, 103#u8, 97#u8, 116#u8, 101#u8, 46#u8, 114#u8,
+                          115#u8
+                          ]))
+                    let b7 ←
+                      mutate_model.changes.relevant.under path start «end» s6
+                    if b7
+                    then ok true
+                    else
+                      let s7 ←
+                        lift (Array.to_slice
+                          (Array.make 38#usize [
+                            99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8,
+                            47#u8, 102#u8, 114#u8, 97#u8, 107#u8, 116#u8,
+                            111#u8, 114#u8, 121#u8, 45#u8, 116#u8, 111#u8,
+                            111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
+                            105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8,
+                            115#u8, 114#u8, 99#u8, 47#u8, 103#u8, 97#u8,
+                            116#u8, 101#u8
+                            ]))
+                      let b8 ←
+                        mutate_model.changes.relevant.under path start «end»
+                          s7
+                      if b8
+                      then ok true
+                      else
+                        let s8 ←
+                          lift (Array.to_slice
+                            (Array.make 49#usize [
+                              99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8,
+                              47#u8, 102#u8, 114#u8, 97#u8, 107#u8, 116#u8,
+                              111#u8, 114#u8, 121#u8, 45#u8, 116#u8, 111#u8,
+                              111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
+                              105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8,
+                              115#u8, 114#u8, 99#u8, 47#u8, 109#u8, 117#u8,
+                              116#u8, 97#u8, 116#u8, 101#u8, 95#u8, 109#u8,
+                              111#u8, 100#u8, 101#u8, 108#u8, 46#u8, 114#u8,
+                              115#u8
+                              ]))
+                        let b9 ←
+                          mutate_model.changes.relevant.under path start
+                            «end» s8
+                        if b9
+                        then ok true
+                        else
+                          let s9 ←
+                            lift (Array.to_slice
+                              (Array.make 46#usize [
+                                99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8,
+                                47#u8, 102#u8, 114#u8, 97#u8, 107#u8, 116#u8,
+                                111#u8, 114#u8, 121#u8, 45#u8, 116#u8, 111#u8,
+                                111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
+                                105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8,
+                                115#u8, 114#u8, 99#u8, 47#u8, 109#u8, 117#u8,
+                                116#u8, 97#u8, 116#u8, 101#u8, 95#u8, 109#u8,
+                                111#u8, 100#u8, 101#u8, 108#u8
+                                ]))
+                          let b10 ←
+                            mutate_model.changes.relevant.under path start
+                              «end» s9
+                          if b10
+                          then ok true
+                          else
+                            let s10 ←
+                              lift (Array.to_slice
+                                (Array.make 25#usize [
+                                  120#u8, 116#u8, 97#u8, 115#u8, 107#u8, 47#u8,
+                                  115#u8, 114#u8, 99#u8, 47#u8, 109#u8, 117#u8,
+                                  116#u8, 97#u8, 116#u8, 101#u8, 95#u8, 109#u8,
+                                  111#u8, 100#u8, 101#u8, 108#u8, 46#u8,
+                                  114#u8, 115#u8
+                                  ]))
+                            let b11 ←
+                              mutate_model.changes.relevant.under path start
+                                «end» s10
+                            if b11
+                            then ok true
+                            else
+                              let s11 ←
+                                lift (Array.to_slice
+                                  (Array.make 22#usize [
+                                    120#u8, 116#u8, 97#u8, 115#u8, 107#u8,
+                                    47#u8, 115#u8, 114#u8, 99#u8, 47#u8,
+                                    109#u8, 117#u8, 116#u8, 97#u8, 116#u8,
+                                    101#u8, 95#u8, 109#u8, 111#u8, 100#u8,
+                                    101#u8, 108#u8
+                                    ]))
+                              let b12 ←
+                                mutate_model.changes.relevant.under path start
+                                  «end» s11
+                              if b12
+                              then ok true
+                              else
+                                let s12 ←
+                                  lift (Array.to_slice
+                                    (Array.make 23#usize [
+                                      120#u8, 116#u8, 97#u8, 115#u8, 107#u8,
+                                      47#u8, 115#u8, 114#u8, 99#u8, 47#u8,
+                                      113#u8, 117#u8, 105#u8, 110#u8, 116#u8,
+                                      95#u8, 108#u8, 101#u8, 97#u8, 110#u8,
+                                      46#u8, 114#u8, 115#u8
+                                      ]))
+                                let b13 ←
+                                  mutate_model.changes.relevant.under path
+                                    start «end» s12
+                                if b13
+                                then ok true
+                                else
+                                  let s13 ←
+                                    lift (Array.to_slice
+                                      (Array.make 17#usize [
+                                        120#u8, 116#u8, 97#u8, 115#u8, 107#u8,
+                                        47#u8, 115#u8, 114#u8, 99#u8, 47#u8,
+                                        109#u8, 97#u8, 105#u8, 110#u8, 46#u8,
+                                        114#u8, 115#u8
+                                        ]))
+                                  let b14 ←
+                                    mutate_model.changes.relevant.under path
+                                      start «end» s13
+                                  if b14
+                                  then ok true
+                                  else
+                                    let s14 ←
+                                      lift (Array.to_slice
+                                        (Array.make 29#usize [
+                                          99#u8, 114#u8, 97#u8, 116#u8, 101#u8,
+                                          115#u8, 47#u8, 113#u8, 117#u8,
+                                          105#u8, 110#u8, 116#u8, 45#u8,
+                                          108#u8, 101#u8, 97#u8, 110#u8, 47#u8,
+                                          115#u8, 114#u8, 99#u8, 47#u8, 106#u8,
+                                          115#u8, 111#u8, 110#u8, 46#u8,
+                                          114#u8, 115#u8
+                                          ]))
+                                    let b15 ←
+                                      mutate_model.changes.relevant.under path
+                                        start «end» s14
+                                    if b15
+                                    then ok true
+                                    else
+                                      let s15 ←
+                                        lift (Array.to_slice
+                                          (Array.make 24#usize [
+                                            46#u8, 103#u8, 105#u8, 116#u8,
+                                            104#u8, 117#u8, 98#u8, 47#u8,
+                                            119#u8, 111#u8, 114#u8, 107#u8,
+                                            102#u8, 108#u8, 111#u8, 119#u8,
+                                            115#u8, 47#u8, 99#u8, 105#u8,
+                                            46#u8, 121#u8, 109#u8, 108#u8
+                                            ]))
+                                      let b16 ←
+                                        mutate_model.changes.relevant.under
+                                          path start «end» s15
+                                      if b16
+                                      then ok true
+                                      else
+                                        let s16 ←
+                                          lift (Array.to_slice
+                                            (Array.make 31#usize [
+                                              46#u8, 103#u8, 105#u8, 116#u8,
+                                              104#u8, 117#u8, 98#u8, 47#u8,
+                                              97#u8, 99#u8, 116#u8, 105#u8,
+                                              111#u8, 110#u8, 115#u8, 47#u8,
+                                              113#u8, 117#u8, 105#u8, 110#u8,
+                                              116#u8, 45#u8, 101#u8, 118#u8,
+                                              97#u8, 108#u8, 117#u8, 97#u8,
+                                              116#u8, 111#u8, 114#u8
+                                              ]))
+                                        let b17 ←
+                                          mutate_model.changes.relevant.under
+                                            path start «end» s16
+                                        if b17
+                                        then ok true
+                                        else
+                                          let s17 ←
+                                            lift (Array.to_slice
+                                              (Array.make 9#usize [
+                                                109#u8, 105#u8, 115#u8, 101#u8,
+                                                46#u8, 116#u8, 111#u8, 109#u8,
+                                                108#u8
+                                                ]))
+                                          mutate_model.changes.relevant.under
+                                            path start «end» s17
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
+@[rust_loop_body]
+def mutate_model.changes.relevant.path_end_loop.body
+  (changed : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len changed
+  if index < i
+  then
+    let i1 ← Slice.index_usize changed index
+    if i1 = 0#u8
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else let index1 := Slice.len changed
+       ok (done index1)
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
+@[rust_loop]
+def mutate_model.changes.relevant.path_end_loop
+  (changed : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun index1 => mutate_model.changes.relevant.path_end_loop.body changed
+      index1)
+    index
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 58:0-67:1 -/
+@[reducible]
+def mutate_model.changes.relevant.path_end
+  (changed : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  mutate_model.changes.relevant.path_end_loop changed start
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::any_relevant]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 44:2-55:1
+    Visibility: public -/
+@[rust_loop_body]
+def mutate_model.changes.relevant.any_relevant_loop.body
+  (changed : Slice Std.U8) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len changed
+  if start < i
+  then
+    let «end» ← mutate_model.changes.relevant.path_end changed start
+    let b ← mutate_model.changes.relevant.relevant changed start «end»
+    if b
+    then ok (done true)
+    else
+      let i1 := Slice.len changed
+      if «end» >= i1
+      then ok (done false)
+      else let start1 ← «end» + 1#usize
+           ok (cont start1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::any_relevant]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 44:2-55:1
+    Visibility: public -/
+@[rust_loop]
+def mutate_model.changes.relevant.any_relevant_loop
+  (changed : Slice Std.U8) (start : Std.Usize) : Result Bool := do
+  loop
+    (fun start1 => mutate_model.changes.relevant.any_relevant_loop.body changed
+      start1)
+    start
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::any_relevant]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 42:0-55:1
+    Visibility: public -/
+@[reducible]
+def mutate_model.changes.relevant.any_relevant
+  (changed : Slice Std.U8) : Result Bool := do
+  mutate_model.changes.relevant.any_relevant_loop changed 0#usize
+
+/-- [fraktory_tool_decision::mutate_model::expectation::Expectation]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/expectation.rs', lines 8:0-13:1
+    Visibility: public -/
+structure mutate_model.expectation.Expectation where
+  action : Std.Usize
+  item : Std.Usize
+
+/-- [fraktory_tool_decision::mutate_model::expectation::{fraktory_tool_decision::mutate_model::expectation::Expectation}::other_item]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/expectation.rs', lines 21:2-23:3
+    Visibility: public -/
+def mutate_model.expectation.Expectation.other_item
+  (self : mutate_model.expectation.Expectation) :
+  Result mutate_model.expectation.Expectation
+  := do
+  if self.item = 0#usize
+  then ok { self with item := 1#usize }
+  else ok { self with item := 0#usize }
+
+/-- [fraktory_tool_decision::mutate_model::span::Span]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/span.rs', lines 7:0-10:1
+    Visibility: public -/
+structure mutate_model.span.Span where
+  start : Std.Usize
+  «end» : Std.Usize
+
+/-- [fraktory_tool_decision::mutate_model::item_at::ItemAt]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/item_at.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mutate_model.item_at.ItemAt where
+| Parse : mutate_model.item_at.ItemAt
+| Field : mutate_model.span.Span → mutate_model.item_at.ItemAt
+
+/-- [fraktory_tool_decision::mutate_model::mbt_verdict::MbtVerdict]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mbt_verdict.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mutate_model.mbt_verdict.MbtVerdict where
+| Matched : mutate_model.mbt_verdict.MbtVerdict
+| Passed : mutate_model.mbt_verdict.MbtVerdict
+| Unreadable : mutate_model.mbt_verdict.MbtVerdict
+| Differs : mutate_model.mbt_verdict.MbtVerdict
+
+/-- [fraktory_tool_decision::mutate_model::verdict::Verdict]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/verdict.rs', lines 7:0-12:1
+    Visibility: public -/
+structure mutate_model.verdict.Verdict where
+  invariants_match : Bool
+  mbt : mutate_model.mbt_verdict.MbtVerdict
+
+/-- [fraktory_tool_decision::mutate_model::mismatch::Mismatch]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch.rs', lines 6:0-11:1
+    Visibility: public -/
+structure mutate_model.mismatch.Mismatch where
+  action : Option Std.Usize
+  item : Option Std.Usize
+
+/-- [fraktory_tool_decision::mutate_model::mbt::Mbt]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mbt.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mutate_model.mbt.Mbt where
+| Passed : mutate_model.mbt.Mbt
+| Unreadable : mutate_model.mbt.Mbt
+| Diverged : mutate_model.mismatch.Mismatch → mutate_model.mbt.Mbt
+
+/-- [fraktory_tool_decision::mutate_model::judge::names]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/judge.rs', lines 43:0-48:1 -/
+def mutate_model.judge.names
+  (observed : Option Std.Usize) (declared : Std.Usize) : Result Bool := do
+  match observed with
+  | none => ok false
+  | some index => ok (index = declared)
+
+/-- [fraktory_tool_decision::mutate_model::judge::mbt_verdict]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/judge.rs', lines 29:0-41:1 -/
+def mutate_model.judge.mbt_verdict
+  (mbt : mutate_model.mbt.Mbt)
+  (expectation : mutate_model.expectation.Expectation) :
+  Result mutate_model.mbt_verdict.MbtVerdict
+  := do
+  match mbt with
+  | mutate_model.mbt.Mbt.Passed =>
+    ok mutate_model.mbt_verdict.MbtVerdict.Passed
+  | mutate_model.mbt.Mbt.Unreadable =>
+    ok mutate_model.mbt_verdict.MbtVerdict.Unreadable
+  | mutate_model.mbt.Mbt.Diverged mismatch =>
+    let b ← mutate_model.judge.names mismatch.action expectation.action
+    if b
+    then
+      let b1 ← mutate_model.judge.names mismatch.item expectation.item
+      if b1
+      then ok mutate_model.mbt_verdict.MbtVerdict.Matched
+      else ok mutate_model.mbt_verdict.MbtVerdict.Differs
+    else ok mutate_model.mbt_verdict.MbtVerdict.Differs
+
+/-- [fraktory_tool_decision::mutate_model::judge::same_counts]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/judge.rs', lines 20:2-27:1 -/
+@[rust_loop_body]
+def mutate_model.judge.same_counts_loop.body
+  (left : Slice Std.U32) (right : Slice Std.U32) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len left
+  if index < i
+  then
+    let i1 ← Slice.index_usize left index
+    let i2 ← Slice.index_usize right index
+    if i1 != i2
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::mutate_model::judge::same_counts]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/judge.rs', lines 20:2-27:1 -/
+@[rust_loop]
+def mutate_model.judge.same_counts_loop
+  (left : Slice Std.U32) (right : Slice Std.U32) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => mutate_model.judge.same_counts_loop.body left right index1)
+    index
+
+/-- [fraktory_tool_decision::mutate_model::judge::same_counts]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/judge.rs', lines 15:0-27:1 -/
+def mutate_model.judge.same_counts
+  (left : Slice Std.U32) (right : Slice Std.U32) : Result Bool := do
+  let i := Slice.len left
+  let i1 := Slice.len right
+  if i != i1
+  then ok false
+  else mutate_model.judge.same_counts_loop left right 0#usize
+
+/-- [fraktory_tool_decision::mutate_model::judge::judge]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/judge.rs', lines 11:0-13:1
+    Visibility: public -/
+def mutate_model.judge.judge
+  (violated : Slice Std.U32) (declared : Slice Std.U32)
+  (mbt : mutate_model.mbt.Mbt)
+  (expectation : mutate_model.expectation.Expectation) :
+  Result mutate_model.verdict.Verdict
+  := do
+  let b ← mutate_model.judge.same_counts violated declared
+  let mv ← mutate_model.judge.mbt_verdict mbt expectation
+  ok { invariants_match := b, mbt := mv }
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::HEADING]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 7:0-7:74 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.HEADING : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 47#usize [
+      83#u8, 112#u8, 101#u8, 99#u8, 105#u8, 102#u8, 105#u8, 99#u8, 97#u8,
+      116#u8, 105#u8, 111#u8, 110#u8, 32#u8, 97#u8, 110#u8, 100#u8, 32#u8,
+      105#u8, 109#u8, 112#u8, 108#u8, 101#u8, 109#u8, 101#u8, 110#u8, 116#u8,
+      97#u8, 116#u8, 105#u8, 111#u8, 110#u8, 32#u8, 115#u8, 116#u8, 97#u8,
+      116#u8, 101#u8, 115#u8, 32#u8, 100#u8, 105#u8, 118#u8, 101#u8, 114#u8,
+      103#u8, 101#u8
+      ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::PARSE_MARKER]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 9:0-9:60 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.PARSE_MARKER : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 28#usize [
+      100#u8, 114#u8, 105#u8, 118#u8, 101#u8, 114#u8, 32#u8, 112#u8, 97#u8,
+      114#u8, 115#u8, 101#u8, 32#u8, 102#u8, 97#u8, 105#u8, 108#u8, 101#u8,
+      100#u8, 58#u8, 32#u8, 97#u8, 99#u8, 116#u8, 105#u8, 111#u8, 110#u8, 61#u8
+      ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::ACTION_TAKEN]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 11:0-11:46 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.ACTION_TAKEN : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 14#usize [
+      65#u8, 99#u8, 116#u8, 105#u8, 111#u8, 110#u8, 32#u8, 116#u8, 97#u8,
+      107#u8, 101#u8, 110#u8, 58#u8, 32#u8
+      ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::NO_BREAK_SPACE]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 12:0-12:44 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.NO_BREAK_SPACE : Slice Std.U8 :=
+  Array.to_slice (Array.make 2#usize [ 194#u8, 160#u8 ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::OGHAM_SPACE_MARK]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 13:0-13:52 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.OGHAM_SPACE_MARK : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 225#u8, 154#u8, 128#u8 ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::GENERAL_PUNCTUATION]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 14:0-14:49 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.GENERAL_PUNCTUATION : Slice Std.U8 :=
+  Array.to_slice (Array.make 2#usize [ 226#u8, 128#u8 ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::MEDIUM_MATHEMATICAL_SPACE]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 15:0-15:61 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.MEDIUM_MATHEMATICAL_SPACE : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 226#u8, 129#u8, 159#u8 ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::IDEOGRAPHIC_SPACE]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 16:0-16:53 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.IDEOGRAPHIC_SPACE : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 227#u8, 128#u8, 128#u8 ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::BYTE_ORDER_MARK]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 17:0-17:51 -/
+@[global_simps, irreducible]
+def mutate_model.mismatch_at.BYTE_ORDER_MARK : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 239#u8, 187#u8, 191#u8 ])
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::MismatchAt]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 25:0-30:1
+    Visibility: public -/
+structure mutate_model.mismatch_at.MismatchAt where
+  action : mutate_model.span.Span
+  item : mutate_model.item_at.ItemAt
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::terminator_len]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 210:0-224:1 -/
+def mutate_model.mismatch_at.terminator_len
+  (output : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
+  let i := Slice.len output
+  if «at» >= i
+  then ok 0#usize
+  else
+    let i1 ← Slice.index_usize output «at»
+    if i1 = 10#u8
+    then ok 1#usize
+    else
+      if i1 = 13#u8
+      then ok 1#usize
+      else
+        let b ←
+          gate.bytes.holds_at output «at»
+            mutate_model.mismatch_at.GENERAL_PUNCTUATION
+        if b
+        then
+          let i2 ← «at» + 2#usize
+          let i3 := Slice.len output
+          if i2 < i3
+          then
+            let i4 ← Slice.index_usize output i2
+            if i4 = 168#u8
+            then ok 3#usize
+            else
+              let i5 ← Slice.index_usize output i2
+              if i5 = 169#u8
+              then ok 3#usize
+              else ok 0#usize
+          else ok 0#usize
+        else ok 0#usize
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::next_line]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 199:2-207:1 -/
+@[rust_loop_body]
+def mutate_model.mismatch_at.next_line_loop.body
+  (output : Slice Std.U8) («at» : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  let i := Slice.len output
+  if «at» < i
+  then
+    let len ← mutate_model.mismatch_at.terminator_len output «at»
+    if len > 0#usize
+    then let i1 ← «at» + len
+         ok (done (some i1))
+    else let at1 ← «at» + 1#usize
+         ok (cont at1)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::next_line]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 199:2-207:1 -/
+@[rust_loop]
+def mutate_model.mismatch_at.next_line_loop
+  (output : Slice Std.U8) («at» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun at1 => mutate_model.mismatch_at.next_line_loop.body output at1)
+    «at»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::next_line]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 197:0-207:1 -/
+@[reducible]
+def mutate_model.mismatch_at.next_line
+  (output : Slice Std.U8) («from» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  mutate_model.mismatch_at.next_line_loop output «from»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::space_len]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 241:0-266:1 -/
+def mutate_model.mismatch_at.space_len
+  (output : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
+  let i := Slice.len output
+  if «at» >= i
+  then ok 0#usize
+  else
+    let byte ← Slice.index_usize output «at»
+    if byte = 32#u8
+    then ok 1#usize
+    else
+      if byte >= 9#u8
+      then
+        if byte <= 13#u8
+        then ok 1#usize
+        else
+          let b ←
+            gate.bytes.holds_at output «at»
+              mutate_model.mismatch_at.NO_BREAK_SPACE
+          if b
+          then ok 2#usize
+          else
+            let b1 ←
+              gate.bytes.holds_at output «at»
+                mutate_model.mismatch_at.OGHAM_SPACE_MARK
+            if b1
+            then ok 3#usize
+            else
+              let b2 ←
+                gate.bytes.holds_at output «at»
+                  mutate_model.mismatch_at.MEDIUM_MATHEMATICAL_SPACE
+              if b2
+              then ok 3#usize
+              else
+                let b3 ←
+                  gate.bytes.holds_at output «at»
+                    mutate_model.mismatch_at.IDEOGRAPHIC_SPACE
+                if b3
+                then ok 3#usize
+                else
+                  let b4 ←
+                    gate.bytes.holds_at output «at»
+                      mutate_model.mismatch_at.BYTE_ORDER_MARK
+                  if b4
+                  then ok 3#usize
+                  else
+                    let b5 ←
+                      gate.bytes.holds_at output «at»
+                        mutate_model.mismatch_at.GENERAL_PUNCTUATION
+                    if b5
+                    then
+                      let i1 ← «at» + 2#usize
+                      let i2 := Slice.len output
+                      if i1 < i2
+                      then
+                        let last ← Slice.index_usize output i1
+                        if last >= 128#u8
+                        then
+                          if last <= 138#u8
+                          then ok 3#usize
+                          else
+                            if last = 168#u8
+                            then ok 3#usize
+                            else
+                              if last = 169#u8
+                              then ok 3#usize
+                              else
+                                if last = 175#u8
+                                then ok 3#usize
+                                else ok 0#usize
+                        else
+                          if last = 168#u8
+                          then ok 3#usize
+                          else
+                            if last = 169#u8
+                            then ok 3#usize
+                            else
+                              if last = 175#u8
+                              then ok 3#usize
+                              else ok 0#usize
+                      else ok 0#usize
+                    else ok 0#usize
+      else
+        let b ←
+          gate.bytes.holds_at output «at»
+            mutate_model.mismatch_at.NO_BREAK_SPACE
+        if b
+        then ok 2#usize
+        else
+          let b1 ←
+            gate.bytes.holds_at output «at»
+              mutate_model.mismatch_at.OGHAM_SPACE_MARK
+          if b1
+          then ok 3#usize
+          else
+            let b2 ←
+              gate.bytes.holds_at output «at»
+                mutate_model.mismatch_at.MEDIUM_MATHEMATICAL_SPACE
+            if b2
+            then ok 3#usize
+            else
+              let b3 ←
+                gate.bytes.holds_at output «at»
+                  mutate_model.mismatch_at.IDEOGRAPHIC_SPACE
+              if b3
+              then ok 3#usize
+              else
+                let b4 ←
+                  gate.bytes.holds_at output «at»
+                    mutate_model.mismatch_at.BYTE_ORDER_MARK
+                if b4
+                then ok 3#usize
+                else
+                  let b5 ←
+                    gate.bytes.holds_at output «at»
+                      mutate_model.mismatch_at.GENERAL_PUNCTUATION
+                  if b5
+                  then
+                    let i1 ← «at» + 2#usize
+                    let i2 := Slice.len output
+                    if i1 < i2
+                    then
+                      let last ← Slice.index_usize output i1
+                      if last >= 128#u8
+                      then
+                        if last <= 138#u8
+                        then ok 3#usize
+                        else
+                          if last = 168#u8
+                          then ok 3#usize
+                          else
+                            if last = 169#u8
+                            then ok 3#usize
+                            else
+                              if last = 175#u8
+                              then ok 3#usize
+                              else ok 0#usize
+                      else
+                        if last = 168#u8
+                        then ok 3#usize
+                        else
+                          if last = 169#u8
+                          then ok 3#usize
+                          else if last = 175#u8
+                               then ok 3#usize
+                               else ok 0#usize
+                    else ok 0#usize
+                  else ok 0#usize
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::skip_spaces]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 229:2-237:1 -/
+@[rust_loop_body]
+def mutate_model.mismatch_at.skip_spaces_loop.body
+  (output : Slice Std.U8) («at» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len output
+  if «at» < i
+  then
+    let len ← mutate_model.mismatch_at.space_len output «at»
+    if len = 0#usize
+    then ok (done «at»)
+    else let at1 ← «at» + len
+         ok (cont at1)
+  else ok (done «at»)
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::skip_spaces]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 229:2-237:1 -/
+@[rust_loop]
+def mutate_model.mismatch_at.skip_spaces_loop
+  (output : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun at1 => mutate_model.mismatch_at.skip_spaces_loop.body output at1)
+    «at»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::skip_spaces]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 227:0-237:1 -/
+@[reducible]
+def mutate_model.mismatch_at.skip_spaces
+  (output : Slice Std.U8) («at» : Std.Usize) : Result Std.Usize := do
+  mutate_model.mismatch_at.skip_spaces_loop output «at»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::identifier_start]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 79:0-81:1 -/
+def mutate_model.mismatch_at.identifier_start
+  (byte : Std.U8) : Result Bool := do
+  if byte >= 65#u8
+  then
+    if byte <= 90#u8
+    then ok true
+    else
+      if byte >= 97#u8
+      then if byte <= 122#u8
+           then ok true
+           else ok (byte = 95#u8)
+      else ok (byte = 95#u8)
+  else
+    if byte >= 97#u8
+    then if byte <= 122#u8
+         then ok true
+         else ok (byte = 95#u8)
+    else ok (byte = 95#u8)
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::identifier_byte]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 83:0-85:1 -/
+def mutate_model.mismatch_at.identifier_byte
+  (byte : Std.U8) : Result Bool := do
+  let b ← mutate_model.mismatch_at.identifier_start byte
+  if b
+  then ok true
+  else if byte >= 48#u8
+       then ok (byte <= 57#u8)
+       else ok false
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::identifier_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 94:2-96:3 -/
+@[rust_loop_body]
+def mutate_model.mismatch_at.identifier_end_loop.body
+  (text : Slice Std.U8) («end» : Std.Usize) («at» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if «at» < «end»
+  then
+    let i ← Slice.index_usize text «at»
+    let b ← mutate_model.mismatch_at.identifier_byte i
+    if b
+    then let at1 ← «at» + 1#usize
+         ok (cont at1)
+    else ok (done «at»)
+  else ok (done «at»)
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::identifier_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 94:2-96:3 -/
+@[rust_loop]
+def mutate_model.mismatch_at.identifier_end_loop
+  (text : Slice Std.U8) («end» : Std.Usize) («at» : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun at1 => mutate_model.mismatch_at.identifier_end_loop.body text «end»
+      at1)
+    «at»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::identifier_end]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 88:0-98:1 -/
+def mutate_model.mismatch_at.identifier_end
+  (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i := Slice.len text
+  let end1 ← if «end» > i
+               then ok (Slice.len text)
+               else ok «end»
+  if start >= end1
+  then ok start
+  else
+    let i1 ← Slice.index_usize text start
+    let b ← mutate_model.mismatch_at.identifier_start i1
+    if b
+    then
+      let «at» ← start + 1#usize
+      mutate_model.mismatch_at.identifier_end_loop text end1 «at»
+    else ok start
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::field_at]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 180:0-194:1 -/
+def mutate_model.mismatch_at.field_at
+  (output : Slice Std.U8) (line : Std.Usize) :
+  Result (Option mutate_model.span.Span)
+  := do
+  let dash ← mutate_model.mismatch_at.skip_spaces output line
+  let i := Slice.len output
+  if dash >= i
+  then ok none
+  else
+    let i1 ← Slice.index_usize output dash
+    if i1 != 45#u8
+    then ok none
+    else
+      let i2 ← dash + 1#usize
+      let start ← mutate_model.mismatch_at.skip_spaces output i2
+      if start = i2
+      then ok none
+      else
+        let i3 := Slice.len output
+        let «end» ← mutate_model.mismatch_at.identifier_end output start i3
+        if «end» = start
+        then ok none
+        else
+          let i4 := Slice.len output
+          if «end» >= i4
+          then ok none
+          else
+            let i5 ← Slice.index_usize output «end»
+            if i5 != 58#u8
+            then ok none
+            else ok (some { start, «end» })
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::first_field]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 166:2-176:1 -/
+@[rust_loop_body]
+def mutate_model.mismatch_at.first_field_loop.body
+  (output : Slice Std.U8) (line : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option mutate_model.span.Span))
+  := do
+  let i := Slice.len output
+  if line <= i
+  then
+    let o ← mutate_model.mismatch_at.field_at output line
+    match o with
+    | none =>
+      let o1 ← mutate_model.mismatch_at.next_line output line
+      match o1 with
+      | none => ok (done none)
+      | some next => ok (cont next)
+    | some _ => ok (done o)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::first_field]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 166:2-176:1 -/
+@[rust_loop]
+def mutate_model.mismatch_at.first_field_loop
+  (output : Slice Std.U8) (line : Std.Usize) :
+  Result (Option mutate_model.span.Span)
+  := do
+  loop
+    (fun line1 => mutate_model.mismatch_at.first_field_loop.body output line1)
+    line
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::first_field]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 164:0-176:1 -/
+@[reducible]
+def mutate_model.mismatch_at.first_field
+  (output : Slice Std.U8) («from» : Std.Usize) :
+  Result (Option mutate_model.span.Span)
+  := do
+  mutate_model.mismatch_at.first_field_loop output «from»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::find]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 69:2-76:1 -/
+@[rust_loop_body]
+def mutate_model.mismatch_at.find_loop.body
+  (text : Slice Std.U8) (pattern : Slice Std.U8) («end» : Std.Usize)
+  («at» : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  if «at» < «end»
+  then
+    let i ← «end» - «at»
+    let i1 := Slice.len pattern
+    if i >= i1
+    then
+      let b ← gate.bytes.holds_at text «at» pattern
+      if b
+      then ok (done (some «at»))
+      else let at1 ← «at» + 1#usize
+           ok (cont at1)
+    else ok (done none)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::find]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 69:2-76:1 -/
+@[rust_loop]
+def mutate_model.mismatch_at.find_loop
+  (text : Slice Std.U8) (pattern : Slice Std.U8) («end» : Std.Usize)
+  («at» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun at1 => mutate_model.mismatch_at.find_loop.body text pattern «end»
+      at1)
+    «at»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::find]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 66:0-76:1 -/
+def mutate_model.mismatch_at.find
+  (text : Slice Std.U8) («from» : Std.Usize) («end» : Std.Usize)
+  (pattern : Slice Std.U8) :
+  Result (Option Std.Usize)
+  := do
+  let i := Slice.len text
+  let end1 ← if «end» > i
+               then ok (Slice.len text)
+               else ok «end»
+  mutate_model.mismatch_at.find_loop text pattern end1 «from»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::find_action_taken]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 128:0-133:1 -/
+def mutate_model.mismatch_at.find_action_taken
+  (output : Slice Std.U8) («from» : Std.Usize) («end» : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let o ←
+    mutate_model.mismatch_at.find output «from» «end»
+      mutate_model.mismatch_at.ACTION_TAKEN
+  match o with
+  | none => ok none
+  | some «at» =>
+    let i := Slice.len mutate_model.mismatch_at.ACTION_TAKEN
+    let i1 ← «at» + i
+    ok (some («at», i1))
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::last_action]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 141:2-154:3 -/
+@[rust_loop_body]
+def mutate_model.mismatch_at.last_action_loop.body
+  (output : Slice Std.U8) («end» : Std.Usize) (found : Bool)
+  (last_start : Std.Usize) (last_end : Std.Usize) («from» : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize × Std.Usize × Std.Usize) (Bool ×
+    Std.Usize × Std.Usize))
+  := do
+  if «from» < «end»
+  then
+    let o ←
+      mutate_model.mismatch_at.find_action_taken output «from» «end»
+    match o with
+    | none => ok (done (found, last_start, last_end))
+    | some p =>
+      let («at», start) := p
+      let name_end ←
+        mutate_model.mismatch_at.identifier_end output start «end»
+      if name_end > start
+      then ok (cont (true, start, name_end, name_end))
+      else
+        let from1 ← «at» + 1#usize
+        ok (cont (found, last_start, last_end, from1))
+  else ok (done (found, last_start, last_end))
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::last_action]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 141:2-154:3 -/
+@[rust_loop]
+def mutate_model.mismatch_at.last_action_loop
+  (output : Slice Std.U8) («end» : Std.Usize) (found : Bool)
+  (last_start : Std.Usize) (last_end : Std.Usize) («from» : Std.Usize) :
+  Result (Bool × Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (found1, last_start1, last_end1, from1) =>
+      mutate_model.mismatch_at.last_action_loop.body output «end» found1
+      last_start1 last_end1 from1)
+    (found, last_start, last_end, «from»)
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::last_action]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 136:0-160:1 -/
+def mutate_model.mismatch_at.last_action
+  (output : Slice Std.U8) («end» : Std.Usize) :
+  Result (Option mutate_model.span.Span)
+  := do
+  let (found, last_start, last_end) ←
+    mutate_model.mismatch_at.last_action_loop output «end» false 0#usize
+      0#usize 0#usize
+  if found
+  then ok (some { start := last_start, «end» := last_end })
+  else ok none
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::find_marker]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 120:0-125:1 -/
+def mutate_model.mismatch_at.find_marker
+  (output : Slice Std.U8) («from» : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let i := Slice.len output
+  let o ←
+    mutate_model.mismatch_at.find output «from» i
+      mutate_model.mismatch_at.PARSE_MARKER
+  match o with
+  | none => ok none
+  | some «at» =>
+    let i1 := Slice.len mutate_model.mismatch_at.PARSE_MARKER
+    let i2 ← «at» + i1
+    ok (some («at», i2))
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::marker_at]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 103:2-114:1 -/
+@[rust_loop_body]
+def mutate_model.mismatch_at.marker_at_loop.body
+  (output : Slice Std.U8) («from» : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  let i := Slice.len output
+  if «from» < i
+  then
+    let o ← mutate_model.mismatch_at.find_marker output «from»
+    match o with
+    | none => ok (done none)
+    | some p =>
+      let («at», start) := p
+      let i1 := Slice.len output
+      let «end» ← mutate_model.mismatch_at.identifier_end output start i1
+      if «end» > start
+      then
+        let i2 := Slice.len output
+        if «end» < i2
+        then
+          let i3 ← Slice.index_usize output «end»
+          if i3 = 32#u8
+          then ok (done (some «at»))
+          else let from1 ← «at» + 1#usize
+               ok (cont from1)
+        else let from1 ← «at» + 1#usize
+             ok (cont from1)
+      else let from1 ← «at» + 1#usize
+           ok (cont from1)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::marker_at]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 103:2-114:1 -/
+@[rust_loop]
+def mutate_model.mismatch_at.marker_at_loop
+  (output : Slice Std.U8) («from» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun from1 => mutate_model.mismatch_at.marker_at_loop.body output from1)
+    «from»
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::marker_at]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 101:0-114:1 -/
+@[reducible]
+def mutate_model.mismatch_at.marker_at
+  (output : Slice Std.U8) : Result (Option Std.Usize) := do
+  mutate_model.mismatch_at.marker_at_loop output 0#usize
+
+/-- [fraktory_tool_decision::mutate_model::mismatch_at::{fraktory_tool_decision::mutate_model::mismatch_at::MismatchAt}::read]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/mismatch_at.rs', lines 39:2-62:3
+    Visibility: public -/
+def mutate_model.mismatch_at.MismatchAt.read
+  (output : Slice Std.U8) :
+  Result (Option mutate_model.mismatch_at.MismatchAt)
+  := do
+  let i := Slice.len output
+  let heading ←
+    mutate_model.mismatch_at.find output 0#usize i
+      mutate_model.mismatch_at.HEADING
+  let o ← mutate_model.mismatch_at.marker_at output
+  match o with
+  | none =>
+    match heading with
+    | none => ok none
+    | some heading_at =>
+      let o1 ← mutate_model.mismatch_at.last_action output heading_at
+      match o1 with
+      | none => ok none
+      | some action =>
+        let o2 ← mutate_model.mismatch_at.first_field output heading_at
+        match o2 with
+        | none => ok none
+        | some field =>
+          ok (some
+            { action, item := (mutate_model.item_at.ItemAt.Field field) })
+  | some «at» =>
+    match heading with
+    | none =>
+      let i1 := Slice.len mutate_model.mismatch_at.PARSE_MARKER
+      let start ← «at» + i1
+      let i2 := Slice.len output
+      let i3 ← mutate_model.mismatch_at.identifier_end output start i2
+      ok (some
+        {
+          action := { start, «end» := i3 },
+          item := mutate_model.item_at.ItemAt.Parse
+        })
+    | some heading_at =>
+      if «at» < heading_at
+      then
+        let i1 := Slice.len mutate_model.mismatch_at.PARSE_MARKER
+        let start ← «at» + i1
+        let i2 := Slice.len output
+        let i3 ← mutate_model.mismatch_at.identifier_end output start i2
+        ok (some
+          {
+            action := { start, «end» := i3 },
+            item := mutate_model.item_at.ItemAt.Parse
+          })
+      else
+        let o1 ← mutate_model.mismatch_at.last_action output heading_at
+        match o1 with
+        | none => ok none
+        | some action =>
+          let o2 ← mutate_model.mismatch_at.first_field output heading_at
+          match o2 with
+          | none => ok none
+          | some field =>
+            ok (some
+              { action, item := (mutate_model.item_at.ItemAt.Field field) })
+
+/-- [fraktory_tool_decision::mutate_model::occurrence::Occurrence]
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/occurrence.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mutate_model.occurrence.Occurrence where
+| EmptyNeedle : mutate_model.occurrence.Occurrence
+| Once : Std.Usize → mutate_model.occurrence.Occurrence
+| Times : Std.Usize → mutate_model.occurrence.Occurrence
+
+/-- [fraktory_tool_decision::mutate_model::occurrence::{fraktory_tool_decision::mutate_model::occurrence::Occurrence}::of]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/occurrence.rs', lines 27:4-37:5
+    Visibility: public -/
+@[rust_loop_body]
+def mutate_model.occurrence.Occurrence.of_loop.body
+  (text : Slice Std.U8) (needle : Slice Std.U8) (count : Std.Usize)
+  (first : Std.Usize) («at» : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Std.Usize) (Std.Usize ×
+    Std.Usize))
+  := do
+  let i := Slice.len text
+  if «at» < i
+  then
+    let i1 := Slice.len text
+    let i2 ← i1 - «at»
+    let i3 := Slice.len needle
+    if i2 >= i3
+    then
+      let b ← gate.bytes.holds_at text «at» needle
+      if b
+      then
+        let first1 ← if count = 0#usize
+                       then ok «at»
+                       else ok first
+        let count1 ← count + 1#usize
+        let i4 := Slice.len needle
+        let at1 ← «at» + i4
+        ok (cont (count1, first1, at1))
+      else let at1 ← «at» + 1#usize
+           ok (cont (count, first, at1))
+    else ok (done (count, first))
+  else ok (done (count, first))
+
+/-- [fraktory_tool_decision::mutate_model::occurrence::{fraktory_tool_decision::mutate_model::occurrence::Occurrence}::of]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/occurrence.rs', lines 27:4-37:5
+    Visibility: public -/
+@[rust_loop]
+def mutate_model.occurrence.Occurrence.of_loop
+  (text : Slice Std.U8) (needle : Slice Std.U8) (count : Std.Usize)
+  (first : Std.Usize) («at» : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (count1, first1, at1) =>
+      mutate_model.occurrence.Occurrence.of_loop.body text needle count1 first1
+      at1)
+    (count, first, «at»)
+
+/-- [fraktory_tool_decision::mutate_model::occurrence::{fraktory_tool_decision::mutate_model::occurrence::Occurrence}::of]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/occurrence.rs', lines 20:2-43:3
+    Visibility: public -/
+def mutate_model.occurrence.Occurrence.of
+  (text : Slice Std.U8) (needle : Slice Std.U8) :
+  Result mutate_model.occurrence.Occurrence
+  := do
+  let b ← core.slice.Slice.is_empty needle
+  if b
+  then ok mutate_model.occurrence.Occurrence.EmptyNeedle
+  else
+    let first := Slice.len text
+    let (count, first1) ←
+      mutate_model.occurrence.Occurrence.of_loop text needle 0#usize first
+        0#usize
+    if count = 1#usize
+    then ok (mutate_model.occurrence.Occurrence.Once first1)
+    else ok (mutate_model.occurrence.Occurrence.Times count)
+
+/-- [fraktory_tool_decision::mutate_model::verdict::{fraktory_tool_decision::mutate_model::verdict::Verdict}::rejected]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/verdict.rs', lines 17:2-19:3
+    Visibility: public -/
+def mutate_model.verdict.Verdict.rejected
+  (self : mutate_model.verdict.Verdict) : Result Bool := do
+  if self.invariants_match
+  then
+    match self.mbt with
+    | mutate_model.mbt_verdict.MbtVerdict.Matched => ok true
+    | mutate_model.mbt_verdict.MbtVerdict.Passed => ok false
+    | mutate_model.mbt_verdict.MbtVerdict.Unreadable => ok false
+    | mutate_model.mbt_verdict.MbtVerdict.Differs => ok false
+  else ok false
+
 end fraktory_tool_decision

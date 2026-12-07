@@ -79,7 +79,7 @@ fn fail(message: &str) -> ExitCode {
 // 作業ディレクトリから上へたどり、xtask のあるディレクトリをリポジトリのルートにする。コンパイル時の場所
 // （CARGO_MANIFEST_DIR）は使わない。リポジトリの写しで動かすとき（負の対照の controls）に、ビルドを共有した
 // 別の写しを見てしまうため。
-fn repository_root() -> Result<PathBuf, String> {
+pub(crate) fn repository_root() -> Result<PathBuf, String> {
   let start = env::current_dir().map_err(|error| format!("作業ディレクトリが分からない: {error}"))?;
   start
     .ancestors()
