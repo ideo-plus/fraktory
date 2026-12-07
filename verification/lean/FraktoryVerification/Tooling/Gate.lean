@@ -578,4 +578,143 @@ theorem target_rule_spec (g : GateKind) :
   unfold gate.gate_kind.GateKind.target_rule
   cases g <;> simp
 
+/-! #### red の失敗の場所の読み方 -/
+
+open gate.failure_points
+
+/-- `skip_spaces` は、行の終わりが長さ以下なら panic しない。 -/
+@[step]
+theorem skip_spaces_spec (log : Slice Std.U8) (line line_stop : Std.Usize) (h : line_stop.val ≤ log.length) :
+    skip_spaces log line line_stop ⦃ _ => True ⦄ := by
+  unfold skip_spaces skip_spaces_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => line_stop.val - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold skip_spaces_loop.body
+    step*
+  · trivial
+
+/-- `upper_or_digit` は panic しない。 -/
+@[step]
+theorem upper_or_digit_spec (byte : Std.U8) : upper_or_digit byte ⦃ _ => True ⦄ := by
+  unfold upper_or_digit
+  step*
+
+/-- `code_end` は panic しない。 -/
+@[step]
+theorem code_end_spec (log : Slice Std.U8) («from» stop : Std.Usize) : code_end log «from» stop ⦃ _ => True ⦄ := by
+  unfold code_end code_end_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => stop.val - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold code_end_loop.body
+    step*
+  · trivial
+
+/-- `error_heading` は、行の終わりが長さ以下なら panic しない。 -/
+@[step]
+theorem error_heading_spec (log : Slice Std.U8) (line line_stop : Std.Usize) (h : line_stop.val ≤ log.length) :
+    error_heading log line line_stop ⦃ _ => True ⦄ := by
+  unfold error_heading
+  step*
+
+/-- `arrow_location` は panic せず、見つけた場所は行の終わり以下。 -/
+@[step]
+theorem arrow_location_spec (log : Slice Std.U8) («at» line_stop : Std.Usize) :
+    arrow_location log «at» line_stop ⦃ o => ∀ l, o = some l → l.val ≤ line_stop.val ⦄ := by
+  unfold arrow_location
+  step*
+
+/-- `panic_location` は panic せず、見つけた場所は `at` より後で、行の終わり以下。 -/
+@[step]
+theorem panic_location_spec (log : Slice Std.U8) («at» line_stop : Std.Usize) :
+    panic_location log «at» line_stop ⦃ o => ∀ l, o = some l → «at».val < l.val ∧ l.val ≤ line_stop.val ⦄ := by
+  unfold panic_location
+  step*
+  -- `panicked at ` は 12 バイトなので、見つけた場所は `at` より後。
+  intro l hl
+  simp only [Option.some.injEq] at hl
+  subst hl
+  simp [PANICKED_AT] at i1_post i3_post
+  scalar_tac
+
+/-- `location_names` は panic しない。 -/
+@[step]
+theorem location_names_spec (log : Slice Std.U8) (location location_end : Std.Usize) (path : Slice Std.U8)
+    (start «end» : Std.Usize) : location_names log location location_end path start «end» ⦃ _ => True ⦄ := by
+  unfold location_names
+  step*
+
+/-- `panic_names` は panic しない。 -/
+@[step]
+theorem panic_names_spec (log : Slice Std.U8) (line line_stop : Std.Usize) (path : Slice Std.U8)
+    (start «end» : Std.Usize) : panic_names log line line_stop path start «end» ⦃ _ => True ⦄ := by
+  unfold panic_names panic_names_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => line_stop.val - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold panic_names_loop.body
+    step*
+  · trivial
+
+/-- `starts_with_warning` は panic しない。 -/
+@[step]
+theorem starts_with_warning_spec (log : Slice Std.U8) (line : Std.Usize) :
+    starts_with_warning log line ⦃ _ => True ⦄ := by
+  unfold starts_with_warning
+  step*
+
+/-- `log_names_file` は panic しない。 -/
+@[step]
+theorem log_names_file_spec (log path : Slice Std.U8) (start «end» : Std.Usize) :
+    log_names_file log path start «end» ⦃ _ => True ⦄ := by
+  unfold log_names_file log_names_file_loop
+  apply loop.spec_decr_nat (fun (p : Bool × Std.Usize) => log.length - p.2.val) (fun (_ : Bool × Std.Usize) => True)
+  · rintro ⟨e, l⟩ _
+    unfold log_names_file_loop.body
+    step*
+  · trivial
+
+/-- `log_contains` は panic しない。 -/
+@[step]
+theorem log_contains_spec (log text : Slice Std.U8) (start «end» : Std.Usize) :
+    log_contains log text start «end» ⦃ _ => True ⦄ := by
+  unfold log_contains log_contains_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => log.length - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold log_contains_loop.body
+    step*
+  · trivial
+
+/-- `base_name_start` は、行の終わりが長さ以下なら panic しない。 -/
+@[step]
+theorem base_name_start_spec (text : Slice Std.U8) (start «end» : Std.Usize) (h : «end».val ≤ text.length) :
+    base_name_start text start «end» ⦃ _ => True ⦄ := by
+  unfold base_name_start base_name_start_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => i.val) (fun (i : Std.Usize) => i.val ≤ text.length)
+  · intro i hi
+    unfold base_name_start_loop.body
+    step*
+  · exact h
+
+/-- `ends_with_rs` と `ends_with_qnt` は panic しない。 -/
+@[step]
+theorem ends_with_rs_spec (text : Slice Std.U8) (start «end» : Std.Usize) :
+    ends_with_rs text start «end» ⦃ _ => True ⦄ := by
+  unfold ends_with_rs
+  step*
+
+@[step]
+theorem ends_with_qnt_spec (text : Slice Std.U8) (start «end» : Std.Usize) :
+    ends_with_qnt text start «end» ⦃ _ => True ⦄ := by
+  unfold ends_with_qnt
+  step*
+
+/-- `failure_points_at_change` は、どのログと変更したファイルの一覧でも panic しない。 -/
+theorem failure_points_no_panic (log changed : Slice Std.U8) :
+    failure_points_at_change log changed ⦃ _ => True ⦄ := by
+  unfold failure_points_at_change failure_points_at_change_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => changed.length - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold failure_points_at_change_loop.body
+    step*
+  · trivial
+
 end fraktory_tool_decision
