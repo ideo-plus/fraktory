@@ -47,7 +47,7 @@ Aeneas の生成物（`FraktoryVerification/Generated/`）とは置き場所を�
 | 和型と構成子 | `inductive`。引数を取る構成子は引数を1つ取る構成子 |
 | 型の別名（`type EdgeWeight = int`） | 元の型 |
 | `Set[T]` | mathlib の `Finset T` |
-| `a -> b`（Map） | mathlib の `Finmap` を包んだ `QMap a b`（生成物の先頭で定義） |
+| `a -> b`（Map） | mathlib の `Finmap` を包んだ `QMap a b`（生成物の先頭で定義）。字句に同じ鍵が2回あれば、Quint と同じく後の値を取る |
 | `pure val`、`pure def` | `def`（状態を取らない） |
 | `val`、`def` | `def`（最初の引数に今の状態 `σ` を取る） |
 | action | `def … (σ σ' : State) : Prop`。`init` からたどれる action は `(σ' : State)` だけを取る |
@@ -60,8 +60,11 @@ Aeneas の生成物（`FraktoryVerification/Generated/`）とは置き場所を�
 | `match` | `match`。真偽値を返す `match` は `Bool` を返す `match` にして、`= true` と比べる。`Prop` を返す `match` は、Lean が決定可能性を推論できないため |
 | `S.map(f)`、`S.filter(p)`、`S.forall(p)`、`S.exists(p)` | `Finset.image`、`Finset.filter`、`∀ x ∈ S, …`、`∃ x ∈ S, …` |
 | `S.size()` | `(S.card : Int)` |
+| `a / b`、`a % b` | `Int.tdiv a b`、`Int.tmod a b`（0 の方向へ切り捨てる。`b ≠ 0` を定義されている条件にする） |
 | `Map(k -> v, …)`、`m.keys()`、`m.get(k)`、`m.put(k, v)`、`m.set(k, v)` | `QMap.ofList […]`、`QMap.keys m`、`QMap.get m k`、`QMap.put m k v` |
 | 不変条件（主モジュールの `bool` 型の `val`） | `def <名前> (σ : State) : Prop` と命題 `<名前>_stmt : Prop := ∀ σ, Reachable σ → <名前> σ` |
+
+集合の演算と `nondet` の束縛変数は、Quint の名前をそのまま使います。ただし、束縛変数と同じ名前が集合の式に出てくるときは、Lean の `∀ x ∈ S, …` では `S` が束縛の内側に入るので、束縛変数を `ξ` などの Quint の名前にならない名前に替えます。定義の名前を集合の演算に渡したとき（`S.forall(p)`）も、`∀ ξ ∈ S, p ξ` と訳します。
 
 `Reachable` は、初期状態から何手進んでも成り立つ形で、手数の上限を持ちません。
 
@@ -107,7 +110,9 @@ Quint では、写像にない鍵の `get` や 0 での割り算は実行時の�
 
 ### 整数
 
-整数は上限のない `Int` にし、Apalache（`quint verify`）の意味に合わせます。割り算と余りは Lean の `Int` の `/` と `%`（Euclid の割り算。余りは常に 0 以上）で、SMT-LIB の `div` と `mod`、つまり Apalache の意味と同じです。Quint のシミュレーター（`quint run`）は JavaScript の BigInt の割り算（0 の方向へ切り捨て）なので、負の数の割り算で Apalache と結果が違います。負の数を割るモデルでは、実行記録の照合がこの違いで落ちます。`value_rules.qnt` は負の数を割りません。
+整数は上限のない `Int` にし、Apalache（`quint verify`）の意味に合わせます。割り算と余りは、0 の方向へ切り捨てる `Int.tdiv` と `Int.tmod` に訳します。Lean の `Int` の `/` と `%` は Euclid の割り算（余りは常に 0 以上）で、負の数で結果が違うためです。
+
+Quint 0.32.0 で、`-3 / 2 == -2`（Euclid）と `-3 / 2 == -1`（切り捨て）を不変条件にして確かめたところ、`quint verify` は前者で違反を見つけ、後者で違反を見つけませんでした。`quint run` も前者で違反を見つけました。シミュレーターも Apalache も切り捨てです。`value_rules.qnt` は負の数を割りません。
 
 ### 定数（`const`）の扱い
 
@@ -159,9 +164,9 @@ mise run quint-lean itf        # 訳の正しさの検査（先に lean-build �
 
 - 最初の状態が `Init` を満たす（`Init` が満たせないと、不変条件の証明は何でも通るため）
 - 各手が `Next` を満たす
-- 各状態の各不変条件の真偽が、Quint の記録と一致する（最後の状態の値は記録がないので見ない）
+- 各状態の各不変条件の真偽が、Quint の記録と一致する。最後の状態の値は記録にないので、`quint run` に `--invariants` で全部の不変条件を渡し、Quint が全部の状態で成り立つと確かめた実行でだけ、最後の状態でも Lean の不変条件が真であることを確かめる
 
-種は 1〜5 の5つで、手数は 12 です（`xtask/src/quint_lean.rs` の `SEEDS` と `MAX_STEPS`）。実行記録は5本、状態は65、Lean の検査は665件になり、手元で約30秒かかりました。`quint run` が実行時のエラーで止まっても、そこまでの実行記録が書かれていれば照合します。#52 で、`resolveMaxRetries` の `get` を写像にない鍵に替えた写しで確かめたところ、Quint はエラーの手前の状態までの実行記録を書き、照合はそれで通りました。Lean の `Next` は、鍵があることを条件にしているので、その遷移を含みません。
+種は 1〜5 の5つで、手数は 12 です（`xtask/src/quint_lean.rs` の `SEEDS` と `MAX_STEPS`）。実行記録は5本、状態は65、Lean の検査は715件（`Init` 5、`Next` 60、不変条件の真偽 650）になり、手元で約30秒かかりました。`quint run` が実行時のエラーで止まっても、そこまでの実行記録が書かれていれば照合します。#52 で、`resolveMaxRetries` の `get` を写像にない鍵に替えた写しで確かめたところ、Quint はエラーの手前の状態までの実行記録を書き、照合はそれで通りました。Lean の `Next` は、鍵があることを条件にしているので、その遷移を含みません。
 
 ### 証明
 

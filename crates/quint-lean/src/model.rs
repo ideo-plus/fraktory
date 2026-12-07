@@ -16,6 +16,7 @@ use crate::{
   source_map::SourceMap,
   target::Target,
   term::ident,
+  trace::Trace,
   translate::{invariants, Translator, Unsupported},
 };
 
@@ -178,14 +179,14 @@ impl Model {
   }
 
   /// The Lean file that checks the traces of [`Model::probe`] against the definitions: the first state satisfies
-  /// `Init`, every step satisfies `Next`, and every invariant has in Lean the value Quint recorded. Each trace is a
-  /// label for the comments and the ITF JSON.
+  /// `Init`, every step satisfies `Next`, and every invariant has in Lean the value Quint recorded. When Quint found
+  /// every invariant true along a trace, the last state is checked too.
   ///
   /// # Errors
   ///
   /// Returns [`Error::Json`] or [`Error::Shape`] for a trace that is not ITF of the probe, and
   /// [`Error::Unsupported`] when [`Model::definitions`] does.
-  pub fn itf_checks(&self, traces: &[(String, String)]) -> Result<String, Error> {
+  pub fn itf_checks(&self, traces: &[Trace]) -> Result<String, Error> {
     let (translator, _) = self.translator()?;
     let invariants = self.invariants();
     let mut out = header(&self.target, "quint run の実行記録で、訳が Quint と同じ意味かを確かめる。");
@@ -193,9 +194,12 @@ impl Model {
       "import {}\n\nnamespace {}.Itf\nopen {}.Gen\n",
       self.target.definitions_module, self.target.namespace, self.target.namespace
     ));
-    for (index, (label, text)) in traces.iter().enumerate() {
-      let trace = json(&format!("実行記録 {label}"), text)?;
-      out.push_str(&itf::checks(&translator, &invariants, index, label, &trace).map_err(Error::Shape)?);
+    for (index, trace) in traces.iter().enumerate() {
+      let json = json(&format!("実行記録 {}", trace.label), &trace.itf)?;
+      out.push_str(
+        &itf::checks(&translator, &invariants, index, &trace.label, &json, trace.invariants_hold_at_end)
+          .map_err(Error::Shape)?,
+      );
     }
     out.push_str(&format!("\nend {}.Itf\n", self.target.namespace));
     Ok(out)
@@ -209,9 +213,9 @@ const PRELUDE_IMPORTS: &str =
 const PRELUDE: &str = "/-- Quint の Map。鍵と値の組の集まりが同じなら等しい。 -/
 abbrev QMap (K V : Type) := Finmap (fun _ : K => V)
 
-/-- `Map(k1 -> v1, ...)`。 -/
+/-- `Map(k1 -> v1, ...)`。同じ鍵が2回あれば、Quint と同じく後の値を取る（`List.toFinmap` は前の値を取るので、逆順に渡す）。 -/
 def QMap.ofList {K V : Type} [DecidableEq K] (entries : List (K × V)) : QMap K V :=
-  List.toFinmap (entries.map fun entry => ⟨entry.1, entry.2⟩)
+  List.toFinmap (entries.reverse.map fun entry => ⟨entry.1, entry.2⟩)
 
 /-- `m.keys()`。 -/
 def QMap.keys {K V : Type} (m : QMap K V) : Finset K :=

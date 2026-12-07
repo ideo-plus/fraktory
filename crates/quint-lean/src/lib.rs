@@ -28,6 +28,7 @@ mod probe;
 mod source_map;
 mod target;
 mod term;
+mod trace;
 mod translate;
 
 pub use error::Error;
@@ -35,3 +36,4 @@ pub use json::Json;
 pub use model::Model;
 pub use probe::Probe;
 pub use target::Target;
+pub use trace::Trace;

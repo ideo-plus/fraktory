@@ -7,7 +7,7 @@ use alloc::{
   vec::Vec,
 };
 
-use super::{Mode, Scope, Signature, Translated, Translator};
+use super::{collect_names, Mode, Scope, Signature, Translated, Translator};
 use crate::{
   ir::{Expr, ExprKind},
   term::{conjunction, disjunction, ident, wrap, Kind, Term},
@@ -73,8 +73,10 @@ impl Translator<'_> {
         if opcode != "oneOf" {
           return Err(self.at(def.id, "oneOf でない nondet"));
         }
+        let mut outside = Vec::new();
+        collect_names(set, &mut outside);
         let set = self.expr(set, scope)?.into_value();
-        let (inner, binder) = scope.with(&def.name, Kind::Value);
+        let (inner, binder) = scope.bind(&def.name, Kind::Value, &outside);
         let body = self.action(body, &inner)?;
         let mut parts = set.defined;
         parts.push(format!("∃ {binder} ∈ {}, {body}", wrap(&set.text)));

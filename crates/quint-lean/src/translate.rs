@@ -62,22 +62,31 @@ impl Scope {
   }
 
   fn with(&self, quint: &str, kind: Kind) -> (Scope, String) {
-    let lean = ident(quint);
+    let lean = if quint.starts_with('ξ') { quint.to_string() } else { ident(quint) };
     let mut scope = self.clone();
     scope.locals.push(Local { quint: quint.to_string(), lean: lean.clone(), kind });
     (scope, lean)
   }
 
-  /// A binder name for an eta expansion that no local uses.
-  fn fresh(&self, avoid: &str) -> String {
+  /// A binder that no Quint name can take (Quint names are ASCII), so it neither hides nor is hidden by a Quint name.
+  fn fresh(&self) -> String {
     let mut index = 0usize;
     loop {
-      let name = if index == 0 { "x".to_string() } else { format!("x{index}") };
-      if self.find(&name).is_none() && name != avoid {
+      let name = if index == 0 { "ξ".to_string() } else { format!("ξ{index}") };
+      if !self.locals.iter().any(|local| local.lean == name) {
         return name;
       }
       index += 1;
     }
+  }
+
+  /// Binds a Quint name. When the name also occurs free in `outside` (the collection the binder ranges over, which
+  /// Lean puts under the binder), the Lean binder takes a fresh name so that it does not capture it.
+  pub(crate) fn bind(&self, quint: &str, kind: Kind, outside: &[String]) -> (Scope, String) {
+    let lean = if outside.iter().any(|name| name == quint) { self.fresh() } else { ident(quint) };
+    let mut scope = self.clone();
+    scope.locals.push(Local { quint: quint.to_string(), lean: lean.clone(), kind });
+    (scope, lean)
   }
 }
 
@@ -395,8 +404,9 @@ impl<'a> Translator<'a> {
       | "idiv" | "imod" => {
         let terms = self.values(args, scope)?;
         let [dividend, divisor] = <[Term; 2]>::try_from(terms).map_err(|_| self.at(e.id, "引数の数が違う演算"))?;
-        let op = if opcode == "idiv" { "/" } else { "%" };
-        let text = format!("{} {op} {}", wrap(&dividend.text), wrap(&divisor.text));
+        // Quint のシミュレーターも Apalache も 0 の方向へ切り捨てるので、Lean の `/`（Euclid の割り算）でなく tdiv を使う。
+        let function = if opcode == "idiv" { "Int.tdiv" } else { "Int.tmod" };
+        let text = format!("{function} {} {}", wrap(&dividend.text), wrap(&divisor.text));
         let mut defined = [dividend.defined, divisor.defined].concat();
         defined.push(format!("{} ≠ 0", wrap(&divisor.text)));
         Ok(Term::value(text).with_defined(defined))
@@ -523,9 +533,11 @@ impl<'a> Translator<'a> {
 
   // 集合の map、filter、forall、exists。引数の演算子は lambda か、引数を1つ取る定義の名前。
   fn set_operator(&mut self, e: &Expr, opcode: &str, args: &[Expr], scope: &Scope) -> Translated<Term> {
-    let [set, operator] = args else { return Err(self.at(e.id, "引数の数が違う集合の演算")) };
-    let set = self.expr(set, scope)?.into_value();
-    let (binder, body) = self.unary_operator(operator, scope)?;
+    let [set_expr, operator] = args else { return Err(self.at(e.id, "引数の数が違う集合の演算")) };
+    let set = self.expr(set_expr, scope)?.into_value();
+    let mut outside = Vec::new();
+    collect_names(set_expr, &mut outside);
+    let (binder, body) = self.unary_operator(operator, scope, &outside)?;
     let body = if opcode == "map" { body.into_value() } else { body.into_prop() };
     let s = wrap(&set.text);
     let mut defined = set.defined.clone();
@@ -541,17 +553,17 @@ impl<'a> Translator<'a> {
     Ok(Term { text, defined, kind })
   }
 
-  fn unary_operator(&mut self, operator: &Expr, scope: &Scope) -> Translated<(String, Term)> {
+  fn unary_operator(&mut self, operator: &Expr, scope: &Scope, outside: &[String]) -> Translated<(String, Term)> {
     match &operator.kind {
       | ExprKind::Lambda(params, body) => {
         let [param] = params.as_slice() else { return Err(self.at(operator.id, "引数が1つでない lambda")) };
-        let (inner, binder) = scope.with(&param.name, Kind::Value);
+        let (inner, binder) = scope.bind(&param.name, Kind::Value, outside);
         let binder = if param.name == "_" { "_".to_string() } else { binder };
         Ok((binder, self.expr(body, &inner)?))
       },
       | ExprKind::Name(name) => {
-        // 束縛変数が述語の名前を隠さないように、述語の名前も避ける。
-        let binder = scope.fresh(name);
+        // eta 展開の束縛変数は Quint の名前と重ならない名前にし、述語も集合も隠さない。
+        let binder = scope.fresh();
         let (inner, lean) = scope.with(&binder, Kind::Value);
         let argument = Expr { id: operator.id, kind: ExprKind::Name(binder) };
         let call = Expr { id: operator.id, kind: ExprKind::App(name.clone(), vec![argument]) };

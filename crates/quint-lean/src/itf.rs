@@ -13,14 +13,16 @@ use crate::{
   translate::Translator,
 };
 
-/// The Lean checks of one trace: `Init` on the first state, `Next` on every step, and the recorded value of every
-/// invariant on every state but the last (its value is recorded in the state after it).
+/// The Lean checks of one trace: `Init` on the first state, `Next` on every step, the recorded value of every
+/// invariant on every state but the last (its value is recorded in the state after it), and every invariant true on
+/// the last state when Quint found them true along the whole trace.
 pub(crate) fn checks(
   translator: &Translator<'_>,
   invariants: &[String],
   index: usize,
   label: &str,
   trace: &Json,
+  invariants_hold_at_end: bool,
 ) -> Result<String, String> {
   let states = trace.get("states").and_then(Json::as_array).ok_or_else(|| format!("{label} に states がない"))?;
   if states.is_empty() {
@@ -48,12 +50,15 @@ pub(crate) fn checks(
       name(position)
     ));
   }
-  for position in 0..states.len() - 1 {
+  for position in 0..states.len() {
     for invariant in invariants {
       let recorder = format!("lean_probe_{invariant}");
-      let holds = match states[position + 1].get(&recorder) {
-        | Some(Json::Bool(value)) => *value,
-        | _ => return Err(format!("{label} の状態 {} に記録 {recorder} がない", position + 1)),
+      // 状態の値は次の状態の記録にある。最後の状態は記録がないので、Quint が全部の状態で不変条件を確かめた実行でだけ真と見る。
+      let holds = match states.get(position + 1).map(|next| next.get(&recorder)) {
+        | Some(Some(Json::Bool(value))) => *value,
+        | Some(_) => return Err(format!("{label} の状態 {} に記録 {recorder} がない", position + 1)),
+        | None if invariants_hold_at_end => true,
+        | None => continue,
       };
       let state = name(position);
       let value =

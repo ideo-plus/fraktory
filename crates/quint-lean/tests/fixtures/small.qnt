@@ -19,6 +19,8 @@ module small {
 
   pure def succ(succ: int): int = succ + 1
 
+  pure val k: Set[int] = Set(1, 2)
+
   var light: Light
   var on: bool
   var limit: int
@@ -43,4 +45,6 @@ module small {
   val limitIsBounded = limit <= 9223372036854775808
 
   val allPositive = Set(1, succ(1)).forall(x)
+
+  val kIsSmall = k.forall(k => k < 3)
 }

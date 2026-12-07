@@ -20,7 +20,7 @@ use std::{
   process::{Command, ExitCode},
 };
 
-use quint_lean::{Model, Target};
+use quint_lean::{Model, Target, Trace};
 
 use crate::command;
 
@@ -216,41 +216,51 @@ fn write_probe(qnt: &Path, model: &Model, dir: &Path) -> Result<(PathBuf, quint_
 }
 
 /// Simulates the probe with every seed and returns the traces as (label, ITF JSON).
-fn traces(probe_path: &Path, probe: &quint_lean::Probe, dir: &Path) -> Result<Vec<(String, String)>, String> {
+fn traces(model: &Model, probe_path: &Path, probe: &quint_lean::Probe, dir: &Path) -> Result<Vec<Trace>, String> {
+  let invariants = model.invariants();
   let mut traces = Vec::new();
   for seed in SEEDS {
     let out = dir.join(format!("seed-{seed}.itf.json"));
     let _ = fs::remove_file(&out);
-    let run = command::combined(
-      "quint",
-      &[
-        "run",
-        "--seed",
-        &seed.to_string(),
-        "--max-steps",
-        &MAX_STEPS.to_string(),
-        "--max-samples",
-        "1",
-        "--n-threads",
-        "1",
-        "--main",
-        &probe.module,
-        "--init",
-        &probe.init,
-        "--step",
-        &probe.step,
-        "--out-itf",
-        &out.to_string_lossy(),
-        &probe_path.to_string_lossy(),
-      ],
-    );
+    let seed_text = seed.to_string();
+    let steps = MAX_STEPS.to_string();
+    let out_text = out.to_string_lossy();
+    let probe_text = probe_path.to_string_lossy();
+    // 不変条件も確かめさせる。全部の状態で成り立てば成功で終わり、最後の状態の期待する値が決まる（記録用のモジュールは、
+    // 状態の値を次の状態に記録するので、最後の状態の値は記録にない）。
+    let mut args = vec![
+      "run",
+      "--seed",
+      &seed_text,
+      "--max-steps",
+      &steps,
+      "--max-samples",
+      "1",
+      "--n-threads",
+      "1",
+      "--main",
+      &probe.module,
+      "--init",
+      &probe.init,
+      "--step",
+      &probe.step,
+      "--out-itf",
+      &out_text,
+      // --invariants は後ろの引数をすべて名前として読むので、入力のファイルを先に置く。
+      &probe_text,
+    ];
+    if !invariants.is_empty() {
+      args.push("--invariants");
+      args.extend(invariants.iter().map(String::as_str));
+    }
+    let run = command::combined("quint", &args);
     // 実行時のエラーで止まっても、そこまでの実行記録があれば照合する。
     match fs::read_to_string(&out) {
       | Ok(text) => {
         if !run.success {
-          eprintln!("種 {seed} の quint run は失敗したが、書かれた実行記録を照合する:\n{}", run.text);
+          eprintln!("種 {seed} の quint run は失敗した（不変条件の違反か実行時のエラー）。書かれた実行記録の、最後の状態の手前までを照合する:\n{}", run.text);
         }
-        traces.push((format!("種 {seed}"), text));
+        traces.push(Trace { label: format!("種 {seed}"), itf: text, invariants_hold_at_end: run.success });
       },
       | Err(_) => return Err(format!("種 {seed} の quint run が実行記録を書かなかった:\n{}", run.text)),
     }
@@ -270,6 +280,10 @@ fn lean_output(root: &Path, file: &Path) -> Result<(bool, String), String> {
     .map_err(|error| format!("lake: {error}"))?;
   let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
   text.push_str(&String::from_utf8_lossy(&output.stderr));
+  if !output.status.success() && text.trim().is_empty() {
+    // 何も出さずに終わったとき（シグナルで止められたときなど）に、原因を追えるようにする。
+    text = format!("lake env lean が何も出力せずに終わった（{}）", output.status);
+  }
   Ok((output.status.success(), text))
 }
 
@@ -290,7 +304,7 @@ fn itf(root: &Path) -> Result<(), String> {
     let qnt = root.join(spec.qnt);
     let model = read_model(&qnt, &work, target(spec.qnt, spec.name, &version))?;
     let (probe_path, probe) = write_probe(&qnt, &model, &work.join("probe"))?;
-    let traces = traces(&probe_path, &probe, &work.join("probe"))?;
+    let traces = traces(&model, &probe_path, &probe, &work.join("probe"))?;
     let checks = model.itf_checks(&traces).map_err(|error| error.to_string())?;
     let file = work.join(format!("{}Itf.lean", spec.name));
     write(&file, &checks)?;
@@ -356,7 +370,7 @@ fn standalone(root: &Path, qnt: &Path, out: &Path) -> Result<(), String> {
     ]),
   )?;
   let (probe_path, probe) = write_probe(qnt, &model, &out.join("probe"))?;
-  let traces = traces(&probe_path, &probe, &out.join("probe"))?;
+  let traces = traces(&model, &probe_path, &probe, &out.join("probe"))?;
   let checks = model.itf_checks(&traces).map_err(|error| error.to_string())?;
   write(&out.join("Itf.lean"), &inline(&[(&target.definitions_module, &definitions), ("", &checks)]))?;
   println!("{} と {} を書いた", out.join("Proved.lean").display(), out.join("Itf.lean").display());

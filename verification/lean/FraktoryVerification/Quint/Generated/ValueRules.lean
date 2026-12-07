@@ -16,9 +16,9 @@ namespace Quint.ValueRules.Gen
 /-- Quint の Map。鍵と値の組の集まりが同じなら等しい。 -/
 abbrev QMap (K V : Type) := Finmap (fun _ : K => V)
 
-/-- `Map(k1 -> v1, ...)`。 -/
+/-- `Map(k1 -> v1, ...)`。同じ鍵が2回あれば、Quint と同じく後の値を取る（`List.toFinmap` は前の値を取るので、逆順に渡す）。 -/
 def QMap.ofList {K V : Type} [DecidableEq K] (entries : List (K × V)) : QMap K V :=
-  List.toFinmap (entries.map fun entry => ⟨entry.1, entry.2⟩)
+  List.toFinmap (entries.reverse.map fun entry => ⟨entry.1, entry.2⟩)
 
 /-- `m.keys()`。 -/
 def QMap.keys {K V : Type} (m : QMap K V) : Finset K :=
@@ -99,7 +99,7 @@ def handlerTypeOfShape (s : Shape) : BuiltInHandlerType :=
   match s with | Shape.Mdiamond => BuiltInHandlerType.Start | Shape.Msquare => BuiltInHandlerType.Exit | Shape.Box => BuiltInHandlerType.Codergen | Shape.Hexagon => BuiltInHandlerType.WaitHuman | Shape.Diamond => BuiltInHandlerType.Conditional | Shape.Component => BuiltInHandlerType.Parallel | Shape.Tripleoctagon => BuiltInHandlerType.ParallelFanIn | Shape.Parallelogram => BuiltInHandlerType.Tool | Shape.House => BuiltInHandlerType.StackManagerLoop
 
 def resolveShape (σ σ' : State) : Prop :=
-  ∃ name ∈ (Finset.image (fun x => shapeName x) SHAPES), ∃ s ∈ (Finset.filter (fun candidate => (shapeName candidate) = name) SHAPES), (σ'.shape_text = name) ∧ (σ'.handler_text = (builtInHandlerName (handlerTypeOfShape s))) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order)
+  ∃ name ∈ (Finset.image (fun ξ => shapeName ξ) SHAPES), ∃ s ∈ (Finset.filter (fun candidate => (shapeName candidate) = name) SHAPES), (σ'.shape_text = name) ∧ (σ'.handler_text = (builtInHandlerName (handlerTypeOfShape s))) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order)
 
 instance (σ σ' : State) : Decidable (resolveShape σ σ') := by
   unfold resolveShape; infer_instance
@@ -126,7 +126,7 @@ def WORD : Int :=
   (4294967296 : Int)
 
 def millisWords (amountHigh : Int) (amountLow : Int) (u : TimeUnit) : (Int × Int) :=
-  let lowProduct := amountLow * (unitMillis u); ((amountHigh * (unitMillis u)) + (lowProduct / WORD), lowProduct % WORD)
+  let lowProduct := amountLow * (unitMillis u); ((amountHigh * (unitMillis u)) + (Int.tdiv lowProduct WORD), Int.tmod lowProduct WORD)
 
 /-- `millisWords` を Quint が実行時のエラーなしに評価できる条件。 -/
 def millisWords_defined (amountHigh : Int) (amountLow : Int) (u : TimeUnit) : Prop :=
@@ -199,7 +199,7 @@ instance (σ : State) : Decidable (timeoutMillisFitInU64 σ) := by
   unfold timeoutMillisFitInU64; infer_instance
 
 def shapeMappingIsBijective (σ : State) : Prop :=
-  ((Finset.image (fun x => handlerTypeOfShape x) SHAPES).card : Int) = ((SHAPES).card : Int)
+  ((Finset.image (fun ξ => handlerTypeOfShape ξ) SHAPES).card : Int) = ((SHAPES).card : Int)
 
 instance (σ : State) : Decidable (shapeMappingIsBijective σ) := by
   unfold shapeMappingIsBijective; infer_instance
@@ -208,7 +208,7 @@ def BUILT_IN_HANDLER_TYPES : Finset BuiltInHandlerType :=
   ({BuiltInHandlerType.Start, BuiltInHandlerType.Exit, BuiltInHandlerType.Codergen, BuiltInHandlerType.WaitHuman, BuiltInHandlerType.Conditional, BuiltInHandlerType.Parallel, BuiltInHandlerType.ParallelFanIn, BuiltInHandlerType.Tool, BuiltInHandlerType.StackManagerLoop} : Finset BuiltInHandlerType)
 
 def namesAreDistinct (σ : State) : Prop :=
-  (((Finset.image (fun x => shapeName x) SHAPES).card : Int) = (9 : Int)) ∧ (((Finset.image (fun x => builtInHandlerName x) BUILT_IN_HANDLER_TYPES).card : Int) = (9 : Int))
+  (((Finset.image (fun ξ => shapeName ξ) SHAPES).card : Int) = (9 : Int)) ∧ (((Finset.image (fun ξ => builtInHandlerName ξ) BUILT_IN_HANDLER_TYPES).card : Int) = (9 : Int))
 
 instance (σ : State) : Decidable (namesAreDistinct σ) := by
   unfold namesAreDistinct; infer_instance
