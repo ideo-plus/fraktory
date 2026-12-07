@@ -1,0 +1,756 @@
+// GitHub Actions の workflow の判断の参照モデル。
+// 判断の Rust は crates/fraktory-tool-decision/src/workflow、MBT の driver は
+// crates/fraktory-tool-decision/tests/workflow_mbt.rs、Lean の証明は
+// verification/lean/FraktoryVerification/Tooling/Workflow.lean にある。
+// 原典は #83 で xtask に移す前の scripts/test-workflow-triggers.mjs と .github/workflows（main の 20ceb35）。
+//
+// - イベントで workflow の run とジョブができるか（test-workflow-triggers.mjs の subscribed、outcome、evaluate）
+// - CI の checkout が、イベントの名指すコミットか（ci.yml の Verify pull request test merge parents と
+//   Verify merge group head）
+// - CI で Lean の検査を走らせるか（ci.yml の Detect changes to the verified code and tools）
+// - 必須の検査 Fraktory CI Gate を通すか（main-pr-ci.yml の Require CI success）
+// - マージキューの ref から PR の番号を読むことと、Check unresolved comments の state
+//   （review-thread-resolution.yml の Parse PR number from the merge group ref と Publish Check unresolved comments）
+//
+// Quint は文字列を等しいかしか比べられないので、文字列は綴りから答えへの表で持つ（gate.qnt と同じ仕組み）。
+// if: の式は、xtask が読んで葉に値を入れた節の並び（Rust の workflow::trigger::Node）で持つ。
+module workflow {
+  // ---------- イベントで run とジョブができるか ----------
+
+  // 式の値。kind は undefined、null、bool、number、text、object。id は bool の 0 と 1、数、文字列と物の番号。
+  // 文字列の番号は、英字の大小を無視して等しい文字列に同じ番号を、空の文字列に 0 を振る。
+  type Val = { kind: str, id: int }
+
+  pure val UNDEFINED: Val = { kind: "undefined", id: 0 }
+  pure val NULL: Val = { kind: "null", id: 0 }
+  pure def boolean(b: bool): Val = { kind: "bool", id: if (b) 1 else 0 }
+
+  // 式の節。op は leaf（値）、slot（葉の差し込み口。left が番号）、not、and、or、eq、ne。子は前の節の添字。
+  type Node = { op: str, leaf: Val, left: int, right: int }
+
+  pure def leaf(v: Val): Node = { op: "leaf", leaf: v, left: 0, right: 0 }
+  pure def slot(k: int): Node = { op: "slot", leaf: UNDEFINED, left: k, right: 0 }
+  pure def unary(op: str, child: int): Node = { op: op, leaf: UNDEFINED, left: child, right: 0 }
+  pure def binary(op: str, l: int, r: int): Node = { op: op, leaf: UNDEFINED, left: l, right: r }
+
+  // mjs の truthy。undefined、null、false、0、空の文字列のほかは真。
+  pure def truthy(v: Val): bool =
+    not(v.kind == "undefined" or v.kind == "null" or (v.kind == "bool" and v.id == 0) or
+      (v.kind == "number" and v.id == 0) or (v.kind == "text" and v.id == 0))
+
+  // mjs の looseEqual。文字列は大小を無視して比べ（番号が同じ）、ほかは同じ種類で同じ中身のときだけ等しい。
+  pure def same(a: Val, b: Val): bool = a.kind == b.kind and a.id == b.id
+
+  pure val CAPACITY = 64
+
+  pure def childrenBefore(n: Node, i: int): bool =
+    if (n.op == "leaf") true
+    else if (n.op == "not") n.left >= 0 and n.left < i
+    else n.left >= 0 and n.left < i and n.right >= 0 and n.right < i
+
+  pure def ordered(nodes: List[Node]): bool = nodes.indices().forall(i => childrenBefore(nodes[i], i))
+
+  pure def valid(nodes: List[Node]): bool = nodes.length() > 0 and nodes.length() <= CAPACITY and ordered(nodes)
+
+  pure def at(vals: List[Val], c: int, i: int): Val = if (c >= 0 and c < i and c < vals.length()) vals[c] else UNDEFINED
+
+  pure def valueOf(n: Node, vals: List[Val], i: int): Val =
+    if (n.op == "leaf") n.leaf
+    else if (n.op == "not") boolean(not(truthy(at(vals, n.left, i))))
+    else if (n.op == "and") (if (truthy(at(vals, n.left, i))) at(vals, n.right, i) else at(vals, n.left, i))
+    else if (n.op == "or") (if (truthy(at(vals, n.left, i))) at(vals, n.left, i) else at(vals, n.right, i))
+    else if (n.op == "eq") boolean(same(at(vals, n.left, i), at(vals, n.right, i)))
+    else boolean(not(same(at(vals, n.left, i), at(vals, n.right, i))))
+
+  // 節の値を前から順に求める。並びが正しくなければ空の列。
+  pure def evaluate(nodes: List[Node]): List[Val] =
+    if (valid(nodes)) nodes.foldl([], (vals, n) => vals.append(valueOf(n, vals, vals.length())))
+    else []
+
+  // 型の一覧（types: や branches:）。listed が false なら書いていない。
+  type NameList = { listed: bool, names: List[int] }
+  // イベントの action や PR の base。present が false なら無い。
+  type Name = { present: bool, id: int }
+
+  pure def admits(list: NameList, name: Name): bool =
+    not(list.listed) or (name.present and list.names.indices().exists(i => list.names[i] == name.id))
+
+  // mjs の subscribed。
+  pure def subscribed(listed: bool, types: NameList, eventAction: Name, branches: NameList, base: Name): bool =
+    listed and admits(types, eventAction) and admits(branches, base)
+
+  // mjs の outcome。結果は Rust の workflow::trigger::Outcome の名前。式が並びとして正しくないか、入口が節に無ければ Invalid。
+  pure def outcome(isSubscribed: bool, nodes: List[Node], entries: List[int]): str =
+    if (not(isSubscribed)) "NoRun"
+    else if (not(valid(nodes)) or entries.indices().exists(i => entries[i] < 0 or entries[i] >= nodes.length())) "Invalid"
+    else {
+      val vals = evaluate(nodes)
+      if (entries.indices().exists(i => truthy(vals[entries[i]]))) "Evaluated" else "Skipped"
+    }
+
+  // 葉の値の候補。文字列の 1 と 2 は別の文字列、物の 1 と 2 は別の物。
+  pure val VALUES: Set[Val] = Set(
+    UNDEFINED, NULL, boolean(false), boolean(true), { kind: "number", id: 0 }, { kind: "number", id: 42 },
+    { kind: "text", id: 0 }, { kind: "text", id: 1 }, { kind: "text", id: 2 }, { kind: "object", id: 1 },
+    { kind: "object", id: 2 },
+  )
+
+  // 式の形。葉は差し込み口で、手が選んだ値を入れる。最後の2つは並びとして正しくない。
+  pure val SHAPES: Set[List[Node]] = Set(
+    [slot(0)],
+    [slot(0), unary("not", 0)],
+    [slot(0), slot(1), binary("and", 0, 1)],
+    [slot(0), slot(1), binary("or", 0, 1)],
+    [slot(0), slot(1), binary("eq", 0, 1)],
+    [slot(0), slot(1), binary("ne", 0, 1)],
+    // !(a == b && c) と、a != b || c
+    [slot(0), slot(1), slot(2), binary("eq", 0, 1), binary("and", 3, 2), unary("not", 4)],
+    [slot(0), slot(1), binary("ne", 0, 1), slot(2), binary("or", 2, 3)],
+    // 同じ節を2つの親が読む
+    [slot(0), unary("not", 0), binary("and", 0, 1), binary("or", 1, 2)],
+    [slot(0), binary("and", 0, 1)],
+    [],
+  )
+
+  pure def fill(shape: List[Node], v0: Val, v1: Val, v2: Val): List[Node] =
+    shape.foldl([], (nodes, n) => nodes.append(
+      if (n.op != "slot") n
+      else { op: "leaf", leaf: if (n.left == 0) v0 else if (n.left == 1) v1 else v2, left: 0, right: 0 }
+    ))
+
+  // 入口の候補。式の最後の節、最初の節と最後の節、入口なし、節に無い入口。
+  pure val ENTRY_KINDS: Set[str] = Set("last", "first-and-last", "none", "outside")
+
+  pure def entriesOf(kind: str, len: int): List[int] =
+    if (kind == "last") [len - 1]
+    else if (kind == "first-and-last") [0, len - 1]
+    else if (kind == "none") []
+    else [len]
+
+  pure val NAME_IDS: Set[int] = Set(1, 2, 3)
+  pure val NAME_LISTS: Set[NameList] = Set(
+    { listed: false, names: [] },
+    { listed: true, names: [] },
+    { listed: true, names: [1] },
+    { listed: true, names: [2, 3] },
+    { listed: true, names: [1, 2, 3] },
+  )
+  pure val NAMES: Set[Name] = Set({ present: false, id: 0 }, { present: true, id: 1 }, { present: true, id: 2 })
+
+  // 直前に流したイベントの入力（照合しない）と結果。まだ流していなければ trigger_outcome は ""。
+  var trigger_nodes: List[Node]
+  var trigger_entries: List[int]
+  var trigger_listed: bool
+  var trigger_types: NameList
+  var trigger_action: Name
+  var trigger_branches: NameList
+  var trigger_base: Name
+  var trigger_subscribed: bool
+  var trigger_values: List[Val]
+  var trigger_outcome: str
+
+  // ---------- Review Thread Resolution の購読の決まり ----------
+
+  // review-thread-resolution.yml の on: と入口のジョブの if: を、この表の文字列の番号で写したもの。
+  // xtask の workflow-triggers は、同じ決まりを本物の review-thread-resolution.yml で同じイベントの全組について確かめる。
+  pure val STR: str -> int = Map(
+    "pull_request" -> 11, "pull_request_review" -> 12, "pull_request_review_comment" -> 13, "issue_comment" -> 14,
+    "merge_group" -> 15, "schedule" -> 16, "workflow_dispatch" -> 17,
+    "opened" -> 21, "synchronize" -> 22, "reopened" -> 23, "edited" -> 24, "ready_for_review" -> 25,
+    "submitted" -> 26, "dismissed" -> 27, "created" -> 28, "deleted" -> 29, "checks_requested" -> 30,
+    "main" -> 41, "feature" -> 42,
+  )
+  pure def text(s: str): Val = { kind: "text", id: STR.get(s) }
+
+  pure val RTR_EVENTS: Set[str] = Set(
+    "pull_request", "pull_request_review", "pull_request_review_comment", "issue_comment", "merge_group", "schedule",
+    "workflow_dispatch",
+  )
+  pure val RTR_ACTIONS: Set[str] = Set(
+    "", "opened", "synchronize", "reopened", "edited", "ready_for_review", "submitted", "dismissed", "created",
+    "deleted", "checks_requested",
+  )
+  // changes の形。none は changes が無い、other は base の無い changes、base は base のある changes。
+  pure val CHANGES: Set[str] = Set("none", "other", "base")
+
+  // on: の購読。イベントの名前 -> (types:, branches:)。
+  pure val RTR_ON: str -> (NameList, NameList) = Map(
+    "pull_request" -> (
+      { listed: true, names: [STR.get("opened"), STR.get("synchronize"), STR.get("reopened"), STR.get("edited")] },
+      { listed: true, names: [STR.get("main")] }
+    ),
+    "pull_request_review" -> (
+      { listed: true, names: [STR.get("submitted"), STR.get("edited"), STR.get("dismissed")] },
+      { listed: false, names: [] }
+    ),
+    "merge_group" -> ({ listed: true, names: [STR.get("checks_requested")] }, { listed: false, names: [] }),
+    "schedule" -> ({ listed: false, names: [] }, { listed: false, names: [] }),
+    "workflow_dispatch" -> ({ listed: false, names: [] }, { listed: false, names: [] }),
+  )
+
+  // 入口のジョブの if:。葉の値はイベントから読む。
+  // refresh: github.event_name != 'merge_group' && (github.event_name != 'pull_request'
+  //   || github.event.action != 'edited' || github.event.changes.base)
+  // merge-group-pr: github.event_name == 'merge_group'
+  pure def rtrIf(eventName: str, eventAction: str, changes: str): List[Node] = {
+    val name = text(eventName)
+    val act = if (eventAction == "") UNDEFINED else text(eventAction)
+    // changes が無ければ github.event.changes は undefined で、その .base は null。changes に base が無ければ undefined。
+    val base = if (changes == "none") NULL else if (changes == "other") UNDEFINED else { kind: "object", id: 1 }
+    [
+      leaf(name), leaf(text("merge_group")), binary("ne", 0, 1),
+      leaf(name), leaf(text("pull_request")), binary("ne", 3, 4),
+      leaf(act), leaf(text("edited")), binary("ne", 6, 7),
+      binary("or", 5, 8), leaf(base), binary("or", 9, 10),
+      binary("and", 2, 11),
+      leaf(name), leaf(text("merge_group")), binary("eq", 13, 14),
+    ]
+  }
+  pure val RTR_ENTRIES: List[int] = [12, 15]
+
+  pure def rtrOutcome(eventName: str, eventAction: str, baseRef: str, changes: str): str = {
+    val listed = RTR_ON.keys().contains(eventName)
+    val filters = if (listed) RTR_ON.get(eventName) else ({ listed: false, names: [] }, { listed: false, names: [] })
+    val act = if (eventAction == "") { present: false, id: 0 } else { present: true, id: STR.get(eventAction) }
+    // pull_request のほかに base の付いた PR は無い。
+    val base = if (eventName == "pull_request") { present: true, id: STR.get(baseRef) } else { present: false, id: 0 }
+    outcome(subscribed(listed, filters._1, act, filters._2, base), rtrIf(eventName, eventAction, changes), RTR_ENTRIES)
+  }
+
+  var rtr_event: str
+  var rtr_action: str
+  var rtr_base: str
+  var rtr_changes: str
+  var rtr_outcome: str
+
+  // ---------- CI の checkout ----------
+
+  // コミットの見出しの行の並び -> awk が読む親（空の行より前の parent の行の2つ目の欄）。
+  pure val HEADERS: List[str] -> List[str] = Map(
+    ["tree T", "parent B", "parent H", "author A", "", "message"] -> ["B", "H"],
+    ["tree T", "parent H", "parent B", "", "message"] -> ["H", "B"],
+    ["tree T", "parent B", "author A", ""] -> ["B"],
+    ["tree T", "parent B", "parent H", "parent X", ""] -> ["B", "H", "X"],
+    ["tree T", "", "parent B", "parent H"] -> [],
+    ["tree T", "parent  B", "parent\tH", ""] -> ["B", "H"],
+    ["parent B", "parent H"] -> ["B", "H"],
+    ["parent B H", "parent H"] -> ["B", "H"],
+    ["parentB", "parent H"] -> ["H"],
+    [] -> [],
+  )
+  pure val SHAS: Set[str] = Set("", "B", "H", "X")
+
+  // ci.yml の Verify pull request test merge parents。
+  pure def testMerge(parents: List[str], base: str, headSha: str): bool =
+    base != "" and headSha != "" and parents == [base, headSha]
+
+  var checkout_parents: List[str]
+  var checkout_base: str
+  var checkout_head: str
+  var checkout_commit: str
+  var test_merge_ok: bool
+  var group_head_ok: bool
+
+  // ---------- CI で Lean の検査を走らせるか ----------
+
+  pure val CI_EVENTS: Set[str] = Set("pull_request", "merge_group", "push", "schedule", "workflow_dispatch")
+  // base の綴り -> 名指しているか（空でも、0 だけでもない）。
+  pure val BASES: str -> bool = Map(
+    "" -> false,
+    "0000000000000000000000000000000000000000" -> false,
+    "0" -> false,
+    "20ceb35c3a1f1b0e7bd0d3e8d1c5f9a7b6e4d2c1" -> true,
+    "0a" -> true,
+  )
+
+  // イベントから base を選ぶ。結果は Rust の workflow::lean_changes::BaseSource の名前。
+  pure def baseSource(event: str): str =
+    if (event == "pull_request") "PullRequest"
+    else if (event == "merge_group") "MergeGroup"
+    else if (event == "push") "Push"
+    else "None"
+
+  // 変更したファイルの綴り -> パスの部分の列。
+  pure val PATHS: str -> List[str] = Map(
+    "crates/fraktory-domain/src/attractor.rs" -> ["crates", "fraktory-domain", "src", "attractor.rs"],
+    "crates/fraktory-domain/tests/shape.rs" -> ["crates", "fraktory-domain", "tests", "shape.rs"],
+    "crates/fraktory-domain/Cargo.toml" -> ["crates", "fraktory-domain", "Cargo.toml"],
+    "crates/fraktory-tool-decision/src/workflow.rs" -> ["crates", "fraktory-tool-decision", "src", "workflow.rs"],
+    "crates/fraktory-tool-decision/tests/workflow.rs" -> ["crates", "fraktory-tool-decision", "tests", "workflow.rs"],
+    "verification/lean/FraktoryVerification.lean" -> ["verification", "lean", "FraktoryVerification.lean"],
+    "verification/leanx/a.lean" -> ["verification", "leanx", "a.lean"],
+    "mise.toml" -> ["mise.toml"],
+    "mise.toml.bak" -> ["mise.toml.bak"],
+    "scripts/verify-lean.sh" -> ["scripts", "verify-lean.sh"],
+    "scripts/mutate-model-changes.sh" -> ["scripts", "mutate-model-changes.sh"],
+    "models/tooling/workflow.qnt" -> ["models", "tooling", "workflow.qnt"],
+    "crates/quint-lean/src/lib.rs" -> ["crates", "quint-lean", "src", "lib.rs"],
+    "xtask/src/main.rs" -> ["xtask", "src", "main.rs"],
+    ".github/actions/quint-evaluator/action.yml" -> [".github", "actions", "quint-evaluator", "action.yml"],
+    ".github/workflows/ci.yml" -> [".github", "workflows", "ci.yml"],
+    ".github/workflows/main-pr-ci.yml" -> [".github", "workflows", "main-pr-ci.yml"],
+    ".github/workflows/security.yml" -> [".github", "workflows", "security.yml"],
+    "docs/tooling.md" -> ["docs", "tooling.md"],
+  )
+
+  // Lean の検査に関係するパス。パスがこれと同じか、これの下にあれば関係する（git の pathspec と同じ）。
+  pure val LEAN_RELEVANT: Set[List[str]] = Set(
+    ["crates", "fraktory-domain", "src"],
+    ["crates", "fraktory-domain", "Cargo.toml"],
+    ["crates", "fraktory-tool-decision", "src"],
+    ["crates", "fraktory-tool-decision", "Cargo.toml"],
+    ["verification", "lean"],
+    ["mise.toml"],
+    ["scripts", "verify-lean.sh"],
+    ["models"],
+    ["crates", "quint-lean"],
+    ["xtask"],
+    [".github", "actions", "quint-evaluator"],
+    [".github", "workflows", "ci.yml"],
+    [".github", "workflows", "main-pr-ci.yml"],
+  )
+
+  pure val CHANGE_SETS: Set[Set[str]] = Set(
+    Set(),
+    Set("docs/tooling.md"),
+    Set("crates/fraktory-domain/tests/shape.rs", "verification/leanx/a.lean", "mise.toml.bak",
+      "scripts/mutate-model-changes.sh", ".github/workflows/security.yml", "crates/fraktory-tool-decision/tests/workflow.rs"),
+    Set("crates/fraktory-domain/src/attractor.rs"),
+    Set("crates/fraktory-domain/Cargo.toml", "docs/tooling.md"),
+    Set("crates/fraktory-tool-decision/src/workflow.rs"),
+    Set("verification/lean/FraktoryVerification.lean"),
+    Set("mise.toml"),
+    Set("scripts/verify-lean.sh"),
+    Set("models/tooling/workflow.qnt"),
+    Set("crates/quint-lean/src/lib.rs"),
+    Set("xtask/src/main.rs"),
+    Set(".github/actions/quint-evaluator/action.yml"),
+    Set(".github/workflows/ci.yml"),
+    Set(".github/workflows/main-pr-ci.yml"),
+  )
+
+  pure def isPrefix(prefix: List[str], l: List[str]): bool =
+    prefix.length() <= l.length() and prefix.indices().forall(i => prefix[i] == l[i])
+
+  pure def leanRelevant(path: str): bool = LEAN_RELEVANT.exists(r => isPrefix(r, PATHS.get(path)))
+
+  // 走らせるかと、その理由。理由の名前は Rust の workflow::lean_changes::Reason の名前と同じ。
+  pure def leanDecision(base: str, baseIsCommit: bool, changed: Set[str]): (bool, str) =
+    if (not(BASES.get(base)) or not(baseIsCommit)) (true, "NoBase")
+    else if (changed.exists(path => leanRelevant(path))) (true, "Changed")
+    else (false, "Unchanged")
+
+  var lean_event: str
+  var lean_source: str
+  var lean_base_named: bool
+  var lean_base_is_commit: bool
+  var lean_relevant: bool
+  var lean_run: bool
+  var lean_reason: str
+
+  // ---------- Fraktory CI Gate ----------
+
+  pure val RESULTS: Set[str] = Set("success", "failure", "cancelled", "skipped", "")
+
+  // main-pr-ci.yml の Require CI success。
+  pure def allSucceeded(results: List[str]): bool = results.indices().forall(i => results[i] == "success")
+
+  var gate_results: List[str]
+  var gate_passes: bool
+
+  // ---------- マージキューの PR ----------
+
+  // head_ref の綴り -> 形。queue は refs/heads/gh-readonly-queue/main/pr- で始まるか、number はその後の数字の並び、
+  // dash は数字の後が - か、hex は - の後が1文字以上の小文字の16進数だけで終わるか。
+  type QueueRef = { queue: bool, number: str, dash: bool, hex: bool }
+  pure val REFS: str -> QueueRef = Map(
+    "refs/heads/gh-readonly-queue/main/pr-85-0123abcdef" -> { queue: true, number: "85", dash: true, hex: true },
+    "refs/heads/gh-readonly-queue/main/pr-007-f" -> { queue: true, number: "007", dash: true, hex: true },
+    "refs/heads/gh-readonly-queue/main/pr-85-0123ABCD" -> { queue: true, number: "85", dash: true, hex: false },
+    "refs/heads/gh-readonly-queue/main/pr--abc" -> { queue: true, number: "", dash: true, hex: true },
+    "refs/heads/gh-readonly-queue/main/pr-85-" -> { queue: true, number: "85", dash: true, hex: false },
+    "refs/heads/gh-readonly-queue/main/pr-85" -> { queue: true, number: "85", dash: false, hex: false },
+    "refs/heads/gh-readonly-queue/main/pr-1-2-3" -> { queue: true, number: "1", dash: true, hex: false },
+    "refs/heads/gh-readonly-queue/dev/pr-85-abc" -> { queue: false, number: "", dash: false, hex: false },
+    "xrefs/heads/gh-readonly-queue/main/pr-85-abc" -> { queue: false, number: "", dash: false, hex: false },
+    "" -> { queue: false, number: "", dash: false, hex: false },
+  )
+
+  pure def queueNumber(r: QueueRef): str = if (r.queue and r.number != "" and r.dash and r.hex) r.number else ""
+
+  var queue_ref: str
+  var queue_number: str
+  var review_result: str
+  var status_success: bool
+
+  // ---------- 手 ----------
+
+  action init = all {
+    trigger_nodes' = [],
+    trigger_entries' = [],
+    trigger_listed' = false,
+    trigger_types' = { listed: false, names: [] },
+    trigger_action' = { present: false, id: 0 },
+    trigger_branches' = { listed: false, names: [] },
+    trigger_base' = { present: false, id: 0 },
+    trigger_subscribed' = false,
+    trigger_values' = [],
+    trigger_outcome' = "",
+    rtr_event' = "",
+    rtr_action' = "",
+    rtr_base' = "main",
+    rtr_changes' = "none",
+    rtr_outcome' = "",
+    checkout_parents' = [],
+    checkout_base' = "",
+    checkout_head' = "",
+    checkout_commit' = "",
+    test_merge_ok' = false,
+    group_head_ok' = false,
+    lean_event' = "",
+    lean_source' = "None",
+    lean_base_named' = false,
+    lean_base_is_commit' = false,
+    lean_relevant' = false,
+    lean_run' = true,
+    lean_reason' = "",
+    gate_results' = [],
+    gate_passes' = false,
+    queue_ref' = "",
+    queue_number' = "",
+    review_result' = "",
+    status_success' = false,
+  }
+
+  action keepTrigger = all {
+    trigger_nodes' = trigger_nodes,
+    trigger_entries' = trigger_entries,
+    trigger_listed' = trigger_listed,
+    trigger_types' = trigger_types,
+    trigger_action' = trigger_action,
+    trigger_branches' = trigger_branches,
+    trigger_base' = trigger_base,
+    trigger_subscribed' = trigger_subscribed,
+    trigger_values' = trigger_values,
+    trigger_outcome' = trigger_outcome,
+  }
+  action keepRtr = all {
+    rtr_event' = rtr_event,
+    rtr_action' = rtr_action,
+    rtr_base' = rtr_base,
+    rtr_changes' = rtr_changes,
+    rtr_outcome' = rtr_outcome,
+  }
+  action keepCheckout = all {
+    checkout_parents' = checkout_parents,
+    checkout_base' = checkout_base,
+    checkout_head' = checkout_head,
+    checkout_commit' = checkout_commit,
+    test_merge_ok' = test_merge_ok,
+    group_head_ok' = group_head_ok,
+  }
+  action keepLean = all {
+    lean_event' = lean_event,
+    lean_source' = lean_source,
+    lean_base_named' = lean_base_named,
+    lean_base_is_commit' = lean_base_is_commit,
+    lean_relevant' = lean_relevant,
+    lean_run' = lean_run,
+    lean_reason' = lean_reason,
+  }
+  action keepGate = all { gate_results' = gate_results, gate_passes' = gate_passes }
+  action keepQueue = all {
+    queue_ref' = queue_ref,
+    queue_number' = queue_number,
+    review_result' = review_result,
+    status_success' = status_success,
+  }
+
+  // イベントを1つ流す。式の形と葉の値、入口、購読を選ぶ。
+  action fireTrigger = {
+    nondet shape = SHAPES.oneOf()
+    nondet v0 = VALUES.oneOf()
+    nondet v1 = VALUES.oneOf()
+    nondet v2 = VALUES.oneOf()
+    nondet entry_kind = ENTRY_KINDS.oneOf()
+    nondet listed = Set(true, false).oneOf()
+    nondet types = NAME_LISTS.oneOf()
+    nondet event_action = NAMES.oneOf()
+    nondet branches = NAME_LISTS.oneOf()
+    nondet base = NAMES.oneOf()
+    val nodes = fill(shape, v0, v1, v2)
+    val entries = entriesOf(entry_kind, nodes.length())
+    val isSubscribed = subscribed(listed, types, event_action, branches, base)
+    all {
+      trigger_nodes' = nodes,
+      trigger_entries' = entries,
+      trigger_listed' = listed,
+      trigger_types' = types,
+      trigger_action' = event_action,
+      trigger_branches' = branches,
+      trigger_base' = base,
+      trigger_subscribed' = isSubscribed,
+      trigger_values' = evaluate(nodes),
+      trigger_outcome' = outcome(isSubscribed, nodes, entries),
+      keepRtr,
+      keepCheckout,
+      keepLean,
+      keepGate,
+      keepQueue,
+    }
+  }
+
+  // Review Thread Resolution にイベントを1つ流す。
+  action fireReviewThreadResolution = {
+    nondet event = RTR_EVENTS.oneOf()
+    nondet event_action = RTR_ACTIONS.oneOf()
+    nondet base_ref = Set("main", "feature").oneOf()
+    nondet changes = CHANGES.oneOf()
+    all {
+      rtr_event' = event,
+      rtr_action' = event_action,
+      rtr_base' = base_ref,
+      rtr_changes' = changes,
+      rtr_outcome' = rtrOutcome(event, event_action, base_ref, changes),
+      keepTrigger,
+      keepCheckout,
+      keepLean,
+      keepGate,
+      keepQueue,
+    }
+  }
+
+  action checkCheckout = {
+    nondet header = HEADERS.keys().oneOf()
+    nondet base = SHAS.oneOf()
+    nondet head_sha = SHAS.oneOf()
+    nondet commit = SHAS.oneOf()
+    all {
+      checkout_parents' = HEADERS.get(header),
+      checkout_base' = base,
+      checkout_head' = head_sha,
+      checkout_commit' = commit,
+      test_merge_ok' = testMerge(HEADERS.get(header), base, head_sha),
+      group_head_ok' = (head_sha != "" and commit == head_sha),
+      keepTrigger,
+      keepRtr,
+      keepLean,
+      keepGate,
+      keepQueue,
+    }
+  }
+
+  action decideLean = {
+    nondet event = CI_EVENTS.oneOf()
+    nondet base = BASES.keys().oneOf()
+    nondet base_is_commit = Set(true, false).oneOf()
+    nondet changed = CHANGE_SETS.oneOf()
+    // base を持たないイベントでは、選んだ base は空になる。
+    val chosen = if (baseSource(event) == "None") "" else base
+    val result = leanDecision(chosen, base_is_commit, changed)
+    all {
+      lean_event' = event,
+      lean_source' = baseSource(event),
+      lean_base_named' = BASES.get(chosen),
+      lean_base_is_commit' = base_is_commit,
+      lean_relevant' = changed.exists(path => leanRelevant(path)),
+      lean_run' = result._1,
+      lean_reason' = result._2,
+      keepTrigger,
+      keepRtr,
+      keepCheckout,
+      keepGate,
+      keepQueue,
+    }
+  }
+
+  // 5つの結果を選ぶ。全部が success の場合を、ほかと同じくらい選ぶ。
+  action decideGate = {
+    nondet all_success = Set(true, false).oneOf()
+    nondet ci = (if (all_success) Set("success") else RESULTS).oneOf()
+    nondet check = (if (all_success) Set("success") else RESULTS).oneOf()
+    nondet aislop = (if (all_success) Set("success") else RESULTS).oneOf()
+    nondet lean = (if (all_success) Set("success") else RESULTS).oneOf()
+    nondet qnt_mutants = (if (all_success) Set("success") else RESULTS).oneOf()
+    val results = [ci, check, aislop, lean, qnt_mutants]
+    all {
+      gate_results' = results,
+      gate_passes' = allSucceeded(results),
+      keepTrigger,
+      keepRtr,
+      keepCheckout,
+      keepLean,
+      keepQueue,
+    }
+  }
+
+  action readQueue = {
+    nondet head_ref = REFS.keys().oneOf()
+    nondet result = RESULTS.oneOf()
+    all {
+      queue_ref' = head_ref,
+      queue_number' = queueNumber(REFS.get(head_ref)),
+      review_result' = result,
+      status_success' = (result == "success"),
+      keepTrigger,
+      keepRtr,
+      keepCheckout,
+      keepLean,
+      keepGate,
+    }
+  }
+
+  action step = any { fireTrigger, fireReviewThreadResolution, checkCheckout, decideLean, decideGate, readQueue }
+
+  // ---------- 不変条件 ----------
+
+  // 購読していないイベントは run を作らない。
+  val unsubscribedNeverRuns = (trigger_outcome != "" and not(trigger_subscribed)) implies trigger_outcome == "NoRun"
+
+  // 購読するのは、on: に名前があり、types: と branches: が書いていないか、action と base を含むときだけ。
+  val subscribedNeedsFilters = trigger_subscribed implies and {
+    trigger_listed,
+    not(trigger_types.listed) or (trigger_action.present and trigger_types.names.indices().exists(i =>
+      trigger_types.names[i] == trigger_action.id)),
+    not(trigger_branches.listed) or (trigger_base.present and trigger_branches.names.indices().exists(i =>
+      trigger_branches.names[i] == trigger_base.id)),
+  }
+
+  // on: に名前があり、types: と branches: を書いていなければ、どの action でも購読する。判定が「購読しない」に退化していない。
+  val listedWithoutFiltersSubscribes =
+    (trigger_outcome != "" and trigger_listed and not(trigger_types.listed) and not(trigger_branches.listed))
+      implies trigger_subscribed
+
+  // ジョブができるのは、購読していて、入口の if: のどれかが真のときだけ。
+  val evaluatedNeedsTruthyEntry = trigger_outcome == "Evaluated" implies and {
+    trigger_subscribed,
+    trigger_entries.indices().exists(i => truthy(trigger_values[trigger_entries[i]])),
+  }
+
+  // 購読していて、入口の if: がどれも真でなければ、run はできるがジョブは飛ばされる。
+  val skippedNeedsNoTruthyEntry = trigger_outcome == "Skipped" implies and {
+    trigger_subscribed,
+    trigger_entries.indices().forall(i => not(truthy(trigger_values[trigger_entries[i]]))),
+  }
+
+  // 購読していて式が正しければ、run はできる（NoRun にも Invalid にもならない）。
+  val subscribedValidRuns =
+    (trigger_subscribed and valid(trigger_nodes) and trigger_entries.indices().forall(i => trigger_entries[i] < trigger_nodes.length()))
+      implies (trigger_outcome == "Evaluated" or trigger_outcome == "Skipped")
+
+  // 演算子の意味。! は真偽値、&& と || は左か右の値そのもので、真になるのは両方か片方が真のとき、== と != は真偽値。
+  val operatorsKeepTheirMeaning = trigger_values.length() > 0 implies trigger_nodes.indices().forall(i => {
+    val n = trigger_nodes[i]
+    val v = trigger_values[i]
+    if (n.op == "not") v == boolean(not(truthy(trigger_values[n.left])))
+    else if (n.op == "and")
+      (v == trigger_values[n.left] or v == trigger_values[n.right]) and
+        (truthy(v) iff (truthy(trigger_values[n.left]) and truthy(trigger_values[n.right])))
+    else if (n.op == "or")
+      (v == trigger_values[n.left] or v == trigger_values[n.right]) and
+        (truthy(v) iff (truthy(trigger_values[n.left]) or truthy(trigger_values[n.right])))
+    else if (n.op == "eq") v.kind == "bool" and (truthy(v) iff same(trigger_values[n.left], trigger_values[n.right]))
+    else if (n.op == "ne") v.kind == "bool" and (truthy(v) iff not(same(trigger_values[n.left], trigger_values[n.right])))
+    else v == n.leaf
+  })
+
+  // undefined と null は、どちらも偽で、互いに等しくない（mjs の ===）。
+  val undefinedIsNotNull = not(same(UNDEFINED, NULL)) and not(truthy(UNDEFINED)) and not(truthy(NULL))
+
+  // Review Thread Resolution は、issue_comment と pull_request_review_comment では run を作らない。
+  val commentsNeverRun =
+    (rtr_event == "issue_comment" or rtr_event == "pull_request_review_comment") implies
+      (rtr_outcome == "NoRun" or rtr_outcome == "")
+
+  // ready_for_review と、main 以外へ向けた PR では run を作らない。
+  val readyForReviewAndOtherBasesNeverRun =
+    (rtr_event == "pull_request" and (rtr_action == "ready_for_review" or rtr_base != "main")) implies
+      rtr_outcome == "NoRun"
+
+  // main へ向けた PR の edited は、base が変わったときだけ評価し、ほかは run を作ってジョブを飛ばす。
+  val editedEvaluatedOnlyOnBaseChange =
+    (rtr_event == "pull_request" and rtr_action == "edited" and rtr_base == "main") implies
+      (rtr_outcome == (if (rtr_changes == "base") "Evaluated" else "Skipped"))
+
+  // main へ向けた PR を開く、push する、再び開くと評価する。
+  val pullRequestUpdatesEvaluated =
+    (rtr_event == "pull_request" and rtr_base == "main" and Set("opened", "synchronize", "reopened").contains(rtr_action))
+      implies rtr_outcome == "Evaluated"
+
+  // レビューの submitted、edited、dismissed は、本文やボットかに関係なく評価する（イベントの中身は見ない）。
+  val reviewsEvaluated =
+    (rtr_event == "pull_request_review" and Set("submitted", "edited", "dismissed").contains(rtr_action))
+      implies rtr_outcome == "Evaluated"
+
+  // マージキューの checks_requested、毎日の再評価、手で流す評価は評価する。
+  val mergeGroupScheduleAndDispatchEvaluated = and {
+    (rtr_event == "merge_group" and rtr_action == "checks_requested") implies rtr_outcome == "Evaluated",
+    (rtr_event == "schedule" or rtr_event == "workflow_dispatch") implies rtr_outcome == "Evaluated",
+  }
+
+  // CI の checkout が PR のテストマージと認めるのは、base と head が空でなく、親がちょうど base、head の順のときだけ。
+  val testMergeNeedsBaseThenHead =
+    test_merge_ok implies (checkout_base != "" and checkout_head != "" and checkout_parents.length() == 2 and
+      checkout_parents[0] == checkout_base and checkout_parents[1] == checkout_head)
+
+  // 親が base、head の順なら認める。判定が「認めない」に退化していない。
+  val matchingTestMergePasses =
+    (checkout_base != "" and checkout_head != "" and checkout_parents == [checkout_base, checkout_head])
+      implies test_merge_ok
+
+  // マージキューの checkout を認めるのは、head が空でなく、checkout が head と同じときだけ。
+  val groupHeadNeedsSameCommit = group_head_ok iff (checkout_head != "" and checkout_commit == checkout_head)
+
+  // 比べられる base が無ければ Lean の検査を走らせる。
+  val leanNoBaseRuns = (lean_reason != "" and not(lean_base_named and lean_base_is_commit)) implies lean_run
+
+  // pull_request、merge_group、push のほかは base が無いので走らせる。
+  val leanOtherEventsRun = (lean_reason != "" and lean_source == "None") implies lean_run
+
+  // 飛ばすのは、関係するファイルが1つも変わっていないときだけ。
+  val leanSkipNeedsNoRelevantChange = not(lean_run) implies not(lean_relevant)
+
+  // 比べられる base があり、関係するファイルが変わっていなければ飛ばす。判定が「いつも走らせる」に退化していない。
+  val leanUnchangedSkips =
+    (lean_reason != "" and lean_base_named and lean_base_is_commit and not(lean_relevant)) implies not(lean_run)
+
+  // Fraktory CI Gate を通すのは、5つの結果がどれも success のときだけ。success のほか（空も）は通さない。
+  val gatePassesOnlyWhenAllSucceed =
+    gate_passes iff (gate_results.length() == 5 and gate_results.indices().forall(i => gate_results[i] == "success"))
+
+  // マージキューの ref から番号を読めるのは、決まった形の ref だけ。
+  val queueNumberNeedsQueueRef = queue_number != "" implies {
+    val r = REFS.get(queue_ref)
+    r.queue and r.dash and r.hex and queue_number == r.number
+  }
+
+  // Check unresolved comments に success を載せるのは、再評価が success のときだけ。
+  val statusSuccessOnlyOnSuccess = status_success iff review_result == "success"
+
+  val workflowInvariant = and {
+    unsubscribedNeverRuns,
+    subscribedNeedsFilters,
+    listedWithoutFiltersSubscribes,
+    evaluatedNeedsTruthyEntry,
+    skippedNeedsNoTruthyEntry,
+    subscribedValidRuns,
+    operatorsKeepTheirMeaning,
+    undefinedIsNotNull,
+    commentsNeverRun,
+    readyForReviewAndOtherBasesNeverRun,
+    editedEvaluatedOnlyOnBaseChange,
+    pullRequestUpdatesEvaluated,
+    reviewsEvaluated,
+    mergeGroupScheduleAndDispatchEvaluated,
+    testMergeNeedsBaseThenHead,
+    matchingTestMergePasses,
+    groupHeadNeedsSameCommit,
+    leanNoBaseRuns,
+    leanOtherEventsRun,
+    leanSkipNeedsNoRelevantChange,
+    leanUnchangedSkips,
+    gatePassesOnlyWhenAllSucceed,
+    queueNumberNeedsQueueRef,
+    statusSuccessOnlyOnSuccess,
+  }
+}

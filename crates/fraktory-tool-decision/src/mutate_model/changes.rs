@@ -18,7 +18,7 @@ pub use need::Need;
 pub use observations::Observations;
 pub use reason::Reason;
 pub use relevant::any_relevant;
-pub use relevant::relevant;
 pub(crate) use relevant::path_end;
+pub use relevant::relevant;
 pub(crate) use relevant::under;
 pub use step::Step;

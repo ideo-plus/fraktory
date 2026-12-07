@@ -7,36 +7,55 @@ const PREFIX: &[u8] = b"refs/heads/gh-readonly-queue/main/pr-";
 /// `^refs/heads/gh-readonly-queue/main/pr-([0-9]+)-[0-9a-f]+$` before #83). `None` for any other ref.
 #[must_use]
 pub const fn queue_pr_number(head_ref: &[u8]) -> Option<(usize, usize)> {
-  if head_ref.len() < PREFIX.len() {
+  if !has_prefix(head_ref) {
     return None;
+  }
+  let start = PREFIX.len();
+  let end = digits_end(head_ref, start);
+  if end == start || end >= head_ref.len() || head_ref[end] != b'-' || end + 1 >= head_ref.len() {
+    return None;
+  }
+  if lower_hex_from(head_ref, end + 1) {
+    Some((start, end))
+  } else {
+    None
+  }
+}
+
+const fn has_prefix(head_ref: &[u8]) -> bool {
+  if head_ref.len() < PREFIX.len() {
+    return false;
   }
   let mut index = 0;
   while index < PREFIX.len() {
     if head_ref[index] != PREFIX[index] {
-      return None;
+      return false;
     }
     index += 1;
   }
-  let start = PREFIX.len();
+  true
+}
+
+/// The end of the run of ASCII digits that starts at `start`.
+const fn digits_end(head_ref: &[u8], start: usize) -> usize {
   let mut end = start;
   while end < head_ref.len() && digit(head_ref[end]) {
     end += 1;
   }
-  if end == start || end >= head_ref.len() || head_ref[end] != b'-' {
-    return None;
-  }
-  let mut hex = end + 1;
-  if hex >= head_ref.len() {
-    return None;
-  }
-  while hex < head_ref.len() {
-    let byte = head_ref[hex];
+  end
+}
+
+/// Whether every byte from `start` to the end is a digit or a lowercase letter from `a` to `f`.
+const fn lower_hex_from(head_ref: &[u8], start: usize) -> bool {
+  let mut index = start;
+  while index < head_ref.len() {
+    let byte = head_ref[index];
     if !digit(byte) && !(byte >= b'a' && byte <= b'f') {
-      return None;
+      return false;
     }
-    hex += 1;
+    index += 1;
   }
-  Some((start, end))
+  true
 }
 
 const fn digit(byte: u8) -> bool {
