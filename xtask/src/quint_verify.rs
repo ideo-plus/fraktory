@@ -216,11 +216,11 @@ fn direct(args: &[OsString]) -> Invocation {
   Invocation { program: OsString::from("quint"), args: direct_args, used_timeout: false }
 }
 
-fn is_ci() -> bool {
+pub(crate) fn is_ci() -> bool {
   env::var_os("CI").is_some_and(|value| !value.is_empty() && value != "false" && value != "0")
 }
 
-fn absolutize(path: PathBuf) -> PathBuf {
+pub(crate) fn absolutize(path: PathBuf) -> PathBuf {
   if path.is_absolute() {
     return path;
   }
@@ -244,12 +244,12 @@ fn find_heavy_queue() -> Option<PathBuf> {
   find_on_path("heavy-queue")
 }
 
-fn find_on_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
   let path = env::var_os("PATH")?;
   env::split_paths(&path).map(|dir| absolutize(dir.join(name))).find(|candidate| is_executable(candidate))
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
   if !path.is_file() {
     return false;
   }
@@ -263,7 +263,7 @@ fn is_executable(path: &Path) -> bool {
   }
 }
 
-fn exit_code(status: std::process::ExitStatus) -> ExitCode {
+pub(crate) fn exit_code(status: std::process::ExitStatus) -> ExitCode {
   if let Some(code) = status.code() {
     return ExitCode::from(u8::try_from(code).unwrap_or(1));
   }
