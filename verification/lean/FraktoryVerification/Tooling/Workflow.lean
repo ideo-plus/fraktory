@@ -400,7 +400,7 @@ theorem at_spec (values : Array Value 64#usize) (child index : Std.Usize) :
     workflow.trigger.evaluate.at values child index ⦃ v => v = At values child index ⦄ := by
   unfold workflow.trigger.evaluate.at At
   simp only [CAPACITY]
-  have hlen : values.val.length = 64 := by have := values.property; simpa using this
+  have hlen : values.val.length = 64 := by simp
   split
   · split
     · step as ⟨ v, hv ⟩
@@ -562,7 +562,7 @@ theorem any_truthy_loop_spec (values : Array Value 64#usize) (entries : Slice St
     (h : index.val ≤ entries.length)
     (hpre : ∀ j (hj : j < index.val), ¬ EntryTruthy values (entries.val[j]'(by scalar_tac))) :
     workflow.trigger.decide.any_truthy_loop values entries index ⦃ b => b = true ↔ SomeEntryTruthy values entries ⦄ := by
-  have hlen : values.val.length = 64 := by have := values.property; simpa using this
+  have hlen : values.val.length = 64 := by simp
   unfold workflow.trigger.decide.any_truthy_loop
   apply loop.spec_decr_nat (fun (i : Std.Usize) => entries.length - i.val)
     (fun (i : Std.Usize) => ∃ (hi : i.val ≤ entries.length), ∀ j (hj : j < i.val),
