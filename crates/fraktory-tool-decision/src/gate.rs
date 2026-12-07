@@ -26,6 +26,7 @@ mod translate_dir;
 pub use base_choice::BaseChoice;
 pub use base_choice::CANDIDATE_KINDS;
 pub(crate) use bytes::holds_at;
+pub(crate) use bytes::line_end;
 pub use check::Check;
 pub use decide::decide;
 pub use failure_points::failure_points_at_change;

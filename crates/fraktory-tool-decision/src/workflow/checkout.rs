@@ -1,7 +1,7 @@
 //! Whether the checkout of CI is the commit that the event names.
 
 use super::equal;
-use crate::gate::holds_at;
+use crate::gate::{holds_at, line_end};
 
 const PARENT: &[u8] = b"parent ";
 /// The length of [`PARENT`]. The loop reads this number instead of the constant slice, which Aeneas cannot borrow in
@@ -34,6 +34,9 @@ const fn parent_count(header: &[u8], base: &[u8], head: &[u8]) -> usize {
     if starts_with_parent(header, start, end) {
       parents = next_count(header, start + PARENT_LEN, end, parents, base, head);
     }
+    if end >= header.len() {
+      return parents;
+    }
     start = end + 1;
   }
   parents
@@ -63,18 +66,6 @@ const fn next_count(header: &[u8], start: usize, end: usize, parents: usize, bas
 #[must_use]
 pub const fn merge_group_head(checkout: &[u8], head: &[u8]) -> bool {
   !head.is_empty() && equal(checkout, head)
-}
-
-/// The end of the line that starts at `start`: the index of the next `\n`, or the length of `text`.
-const fn line_end(text: &[u8], start: usize) -> usize {
-  let mut index = start;
-  while index < text.len() {
-    if text[index] == b'\n' {
-      return index;
-    }
-    index += 1;
-  }
-  text.len()
 }
 
 const fn starts_with_parent(text: &[u8], start: usize, end: usize) -> bool {
