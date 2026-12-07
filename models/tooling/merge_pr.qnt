@@ -156,15 +156,18 @@ module merge_pr {
     needs.indices().exists(i => needs[i] == "PlainMerge") and a.plain_merge == "Merged",
   }
 
-  // 最後に求めた観測の答えが、PR がマージキューにあると言っている（マージはまだ終わっていない）。
-  pure def lastSaysQueued(a: Answers, needs: List[str]): bool = {
-    val last = needs[needs.length() - 1]
+  // マージの前の条件を通り、--dry-run でなく、マージの最後の観測の答えが PR はマージキューにあると言っている（マージは
+  // まだ終わっていない）。すでにキューにあったか、キューに入れたことを確かめたか、--auto がマージせずにキューに
+  // 入れたか、--auto を拒まれた後の通常のマージがキューに入れた。decision の道筋を使わずに答えだけから決める。
+  pure def queuedAfterEveryCheck(a: Answers): bool = and {
+    passesBeforeMerge(a),
+    not(a.dry_run),
     or {
-      last == "MergeQueue" and a.merge_queue == "Queued",
-      last == "Enqueue" and a.enqueue == "Queued",
-      last == "AutoMerge" and a.auto_merge == "Accepted" and not(a.auto_merged) and a.auto_in_queue,
-      last == "PlainMerge" and a.plain_merge == "Queued",
-    }
+      a.merge_queue == "Queued",
+      a.merge_queue == "Required" and a.enqueue == "Queued",
+      a.merge_queue == "NotRequired" and a.auto_merge == "Accepted" and not(a.auto_merged) and a.auto_in_queue,
+      a.merge_queue == "NotRequired" and a.auto_merge == "Rejected" and a.plain_merge == "Queued",
+    },
   }
 
   pure def asked(needs: List[str], need: str): bool = needs.indices().exists(i => needs[i] == need)
@@ -341,15 +344,14 @@ module merge_pr {
     (asked(needs, "Enqueue") or asked(needs, "AutoMerge") or asked(needs, "PlainMerge")) implies
       (answers.pull_request == "Open" and pinned_head == answers.pr_head)
 
-  // 最後の観測が PR はマージキューにあると言うなら、PARTIAL_SUCCESS を返す（#65）。
+  // マージの前の条件を通り、マージの最後の観測が PR はマージキューにあると言うなら、PARTIAL_SUCCESS を返す（#65）。
   val queuedIsPartialSuccess =
-    (outcome != "" and lastSaysQueued(answers, needs)) implies outcome == "PARTIAL_SUCCESS"
+    (outcome != "" and queuedAfterEveryCheck(answers)) implies outcome == "PARTIAL_SUCCESS"
 
-  // base にマージキューがあると読んだら、gh pr merge（自動マージを頼む）を使わない。GitHub が PR をマージできないと
-  // 見ると、自動マージが付いたままキューに入らずに残るため（#65）。
+  // base にマージキューが無いと読めたときだけ、gh pr merge を使う。キューのある base では gh pr merge は自動マージを
+  // 頼み、GitHub が PR をマージできないと見ると、自動マージが付いたままキューに入らずに残るため（#65）。
   val mergeQueueNeverAutoMerges =
-    (asked(needs, "MergeQueue") and (answers.merge_queue == "Required" or answers.merge_queue == "Queued")) implies
-      not(asked(needs, "AutoMerge") or asked(needs, "PlainMerge"))
+    (asked(needs, "AutoMerge") or asked(needs, "PlainMerge")) implies answers.merge_queue == "NotRequired"
 
   // 求めるのは、まだ観測していないものだけで、観測の種類の数（10）を超えない。呼び出し側のループは止まる。
   val observationLoopStops = and {
