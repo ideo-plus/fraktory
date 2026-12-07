@@ -5,11 +5,16 @@
 #
 # gh は PATH の先頭に置いたスタブに差し替え、本物の GitHub には触れない。スタブは用意した JSON に
 # merge-pr.sh の --jq を jq でかけて返し、呼ばれた引数を記録する。gh pr merge は --auto を拒み
-# （今の fraktory と同じ）、--match-head-commit が PR の HEAD と違えば拒む。
+# （マージキューも自動マージも無いリポジトリと同じ）、--match-head-commit が PR の HEAD と違えば拒む。
+# merge-queue のファイルを置くと、base にマージキューがあるものとして、gh 2.106.0 と同じく gh pr merge は
+# --auto の有無に関係なく自動マージを頼み、GitHub は CLEAN の PR をキューに入れ、そうでない PR には自動マージを付ける。
 # gh workflow run は呼ばれるたびに次の実行（101、102、…）を作ったものとして、その URL を出す。
-# gh run view はその実行の JSON を返す。REST のコメントは PR ごとの JSON を返し、since があれば
+# gh run view はその実行の JSON を返す。run-<id>.missing に残る回数だけ、作った直後の実行を GitHub がまだ返さない
+# ときと同じく 404 を返す。REST のコメントは PR ごとの JSON を返し、since があれば
 # updated_at で絞る（GitHub の issues/pulls の comments と同じ）。GraphQL はレビュースレッドと、
-# -F number= の PR のレビュー（submittedAt と updatedAt）を1つの応答で返し、merge-pr.sh の --jq が要る方を取る。
+# -F number= の PR のレビュー（submittedAt と updatedAt）とキューの状態を1つの応答で返し、merge-pr.sh の --jq が要る方を
+# 取る。enqueuePullRequest は expectedHeadOid が PR の HEAD と違えば拒み、enqueue-reject に書いた理由でも拒む。
+# キューに入れた呼び出しは calls に「enqueue <PR の ID> <HEAD>」と記録する。
 set -euo pipefail
 # 手元の GH_REPO があると、gh がリポジトリを決める経路が変わる。テストの中で渡すときだけ渡す。
 unset GH_REPO
@@ -75,6 +80,12 @@ case "${args[0]} ${args[1]}" in
     ;;
   'run view')
     id=${args[2]:-}
+    missing=$(cat "$d/run-$id.missing" 2>/dev/null || printf 0)
+    if ((missing > 0)); then
+      printf '%s' "$((missing - 1))" >"$d/run-$id.missing"
+      printf 'failed to get run: HTTP 404: Not Found (https://api.github.com/repos/ideo-plus/fraktory/actions/runs/%s?exclude_pull_requests=true)\n' "$id" >&2
+      exit 1
+    fi
     [[ -f $d/run-$id.json ]] || { printf 'HTTP 404: Not Found (https://api.github.com/repos/ideo-plus/fraktory/actions/runs/%s)\n' "$id" >&2; exit 1; }
     # run-<id>.pending に残る回数だけ、まだ終わっていない実行として返す。
     pending=$(cat "$d/run-$id.pending" 2>/dev/null || printf 0)
@@ -90,6 +101,9 @@ case "${args[0]} ${args[1]}" in
     since=
     gql_number=
     gql_repository=
+    gql_query=
+    gql_pr_id=
+    gql_head=
     hostname=
     for ((i = 1; i < ${#args[@]}; i++)); do
       case "${args[i]}" in
@@ -101,6 +115,9 @@ case "${args[0]} ${args[1]}" in
         -f | -F | --field | --raw-field)
           case "${args[i + 1]:-}" in
             number=*) gql_number=${args[i + 1]#number=} ;;
+            query=*) gql_query=${args[i + 1]#query=} ;;
+            pullRequestId=*) gql_pr_id=${args[i + 1]#pullRequestId=} ;;
+            expectedHeadOid=*) gql_head=${args[i + 1]#expectedHeadOid=} ;;
             owner=*) gql_repository=${args[i + 1]#owner=}$gql_repository ;;
             name=*) gql_repository=$gql_repository/${args[i + 1]#name=} ;;
           esac
@@ -119,6 +136,31 @@ case "${args[0]} ${args[1]}" in
       printf 'gh api の --hostname が「%s」で、GH_REPO（%s）と合わない\n' "$hostname" "${GH_REPO:-}" >&2
       exit 1
     fi
+    queue_enabled=false
+    [[ -f $d/merge-queue && ! -f $d/merge-queue-hidden ]] && queue_enabled=true
+    if [[ $endpoint == graphql && $gql_query == *enqueuePullRequest* ]]; then
+      file=$(pr_file "${gql_pr_id#PR_}")
+      if [[ $queue_enabled != true ]]; then
+        printf 'GraphQL: Merge queue is not enabled for this branch (enqueuePullRequest)\n' >&2
+        exit 1
+      fi
+      if [[ -f $d/enqueue-reject ]]; then
+        printf 'GraphQL: %s (enqueuePullRequest)\n' "$(cat "$d/enqueue-reject")" >&2
+        exit 1
+      fi
+      if [[ $gql_head != "$(jq -r .headRefOid "$file")" ]]; then
+        printf 'GraphQL: Head branch was modified. Review and try the merge again. (enqueuePullRequest)\n' >&2
+        exit 1
+      fi
+      if [[ $(jq -r '.isInMergeQueue // false' "$file") == true ]]; then
+        printf 'GraphQL: Pull request is already in the merge queue (enqueuePullRequest)\n' >&2
+        exit 1
+      fi
+      printf 'enqueue %s %s\n' "$gql_pr_id" "$gql_head" >>"$d/calls"
+      jq '.isInMergeQueue = true' "$file" >"$file.new" && mv "$file.new" "$file"
+      jq -n '{data:{enqueuePullRequest:{mergeQueueEntry:{state:"QUEUED"}}}}' | emit
+      exit 0
+    fi
     if [[ $endpoint == graphql ]]; then
       if [[ $gql_repository != ideo-plus/fraktory ]]; then
         printf "GraphQL: Could not resolve to a Repository with the name '%s'. (repository)\n" "$gql_repository" >&2
@@ -128,10 +170,14 @@ case "${args[0]} ${args[1]}" in
       reviews='[]'
       [[ -n $gql_number && -f $d/reviews-$gql_number.json ]] &&
         reviews=$(jq 'map({submittedAt: .submitted_at, updatedAt: (.updated_at // .submitted_at)})' "$d/reviews-$gql_number.json")
-      jq -n --argjson u "$unresolved" --argjson r "$reviews" \
-        '{data:{repository:{pullRequest:{
+      pr='{}'
+      [[ -n $gql_number && -f $d/pr-$gql_number.json ]] &&
+        pr=$(jq --argjson q "$queue_enabled" '{id: "PR_\(.number)", state, isMergeQueueEnabled: $q,
+          isInMergeQueue: (.isInMergeQueue // false), autoMergeRequest: (.autoMergeRequest // null)}' "$d/pr-$gql_number.json")
+      jq -n --argjson u "$unresolved" --argjson r "$reviews" --argjson pr "$pr" \
+        '{data:{repository:{pullRequest:($pr + {
           reviewThreads:{totalCount:($u + 1),nodes:([{isResolved:true}] + [range($u) | {isResolved:false}])},
-          reviews:{nodes:$r,pageInfo:{hasNextPage:false,endCursor:null}}}}}}' | emit
+          reviews:{nodes:$r,pageInfo:{hasNextPage:false,endCursor:null}}})}}}' | emit
       exit 0
     fi
     path=${endpoint%%\?*}
@@ -159,6 +205,25 @@ case "${args[0]} ${args[1]}" in
     ;;
   'pr merge')
     file=$(pr_file "${args[2]}")
+    if [[ -f $d/merge-queue ]]; then
+      # gh 2.106.0 は、キューにある PR には何もせず 0 で終わる。それ以外は --auto の有無に関係なく自動マージを頼む。
+      if [[ $(jq -r '.isInMergeQueue // false' "$file") == true ]]; then
+        printf '! Pull request ideo-plus/fraktory#%s is already queued to merge\n' "${args[2]}" >&2
+        exit 0
+      fi
+      printf '! The merge strategy for main is set by the merge queue\n' >&2
+      # PR #62 では --auto の呼び出しが失敗し、--auto なしの呼び出しはキューに入れた（#65）。
+      if [[ " ${args[*]} " == *' --auto '* && -f $d/auto-rejected ]]; then
+        printf 'GraphQL: Pull request is in clean status (enablePullRequestAutoMerge)\n' >&2
+        exit 1
+      fi
+      if [[ $(jq -r '.mergeStateStatus // "CLEAN"' "$file") == CLEAN ]]; then
+        jq '.isInMergeQueue = true' "$file" >"$file.new" && mv "$file.new" "$file"
+      else
+        jq '.autoMergeRequest = {mergeMethod: "MERGE"}' "$file" >"$file.new" && mv "$file.new" "$file"
+      fi
+      exit 0
+    fi
     if [[ " ${args[*]} " == *' --auto '* ]]; then
       printf 'GraphQL: Pull request Auto merge is not allowed for this repository (enablePullRequestAutoMerge)\n' >&2
       exit 1
@@ -256,12 +321,12 @@ add_review() {
     "$stub/reviews-$1.json" >"$stub/reviews-$1.json.new" && mv "$stub/reviews-$1.json.new" "$stub/reviews-$1.json"
 }
 
-# expect <期待の Outcome> <期待の gh pr merge の呼び出しを | でつないだもの。呼ばないなら -> <説明> -- <merge-pr.sh の引数...>
+# expect <期待の Outcome> <期待の gh pr merge とキューへの投入の呼び出しを | でつないだもの。呼ばないなら -> <説明> -- <merge-pr.sh の引数...>
 expect() {
   local want=$1 want_merge=$2 label=$3 output rc=0 merges
   shift 4
   output=$(PATH="$work/bin:$PATH" GH_STUB_DIR=$stub bash "$merge_pr" "$@" 2>"$stub/stderr") || rc=$?
-  merges=$(grep -E '^pr merge ' "$stub/calls" | paste -sd'|' - || true)
+  merges=$(grep -E '^(pr merge|enqueue) ' "$stub/calls" | paste -sd'|' - || true)
   if [[ $rc -eq 0 && $output == "$want" && ${merges:--} == "$want_merge" ]]; then
     printf 'ok  %-8s %s\n' "$want" "$label"
   else
@@ -420,6 +485,62 @@ add_comment issue-comments 30 "$after_reeval" "$after_reeval"
 run_json 102 completed success "$next_reeval_at"
 expect RETRY - '1回目: 再評価の実行の後にコメントがあれば待つ' --
 expect SUCCESS "$(merged 30 "$feature_head")" '2回目: 新しい再評価がそのコメントより後ならマージする' --
+
+# main にマージキューがあるとき（#65）。キューへは enqueuePullRequest で、読んだ PR の HEAD に固定して入れる。
+# gh pr merge は使わない。gh はキューのある base では自動マージを頼み、GitHub がその PR をマージできないと見ると、
+# 自動マージを付けたままキューに入らずに残るため。
+setup queue-clean feature pass pass 0
+: >"$stub/merge-queue"
+expect PARTIAL_SUCCESS "enqueue PR_30 $feature_head" 'マージキュー: CLEAN の PR を、読んだ HEAD に固定してキューに入れる' --
+
+setup queue-auto-rejected feature pass pass 0
+: >"$stub/merge-queue"
+: >"$stub/auto-rejected"
+expect PARTIAL_SUCCESS "enqueue PR_30 $feature_head" 'マージキュー: gh pr merge --auto が失敗する場でも、キューに入れて PARTIAL_SUCCESS を返す' --
+
+setup queue-number main pass pass 0
+: >"$stub/merge-queue"
+expect PARTIAL_SUCCESS "enqueue PR_24 $pr24_head" 'マージキュー、番号あり: 渡した番号の PR を、その HEAD でキューに入れる' -- 24
+
+setup queue-rejected feature pass pass 0
+: >"$stub/merge-queue"
+printf '%s' 'Pull request Required status check "Fraktory CI Gate" is expected.' >"$stub/enqueue-reject"
+jq '.mergeStateStatus = "BLOCKED"' "$stub/pr-30.json" >"$stub/pr-30.json.new" && mv "$stub/pr-30.json.new" "$stub/pr-30.json"
+expect FAIL - 'マージキュー: GitHub がキューへの投入を拒めば、自動マージを残さずに FAIL を返す' --
+if ! grep -q 'Fraktory CI Gate" is expected' "$stub/stderr"; then
+  printf 'NG  %-8s %s (stderr=%s)\n' FAIL 'マージキュー: 拒まれた理由を GitHub の文のまま書く' "$(paste -sd'|' "$stub/stderr")"
+  failures=$((failures + 1))
+fi
+
+setup queue-already feature pass pass 0
+: >"$stub/merge-queue"
+jq '.isInMergeQueue = true' "$stub/pr-30.json" >"$stub/pr-30.json.new" && mv "$stub/pr-30.json.new" "$stub/pr-30.json"
+expect PARTIAL_SUCCESS - 'マージキュー: すでにキューにある PR は、入れ直さずに PARTIAL_SUCCESS を返す' --
+
+setup queue-dry feature pass pass 0
+: >"$stub/merge-queue"
+expect SUCCESS - 'マージキュー、--dry-run: キューに入れない' -- --dry-run
+
+# キューの有無を読んだ後にキューが有効になるなど、通常のマージの経路で PR がキューに入ったとき（#65 の PR #62 と同じ呼び出し）。
+setup queue-hidden feature pass pass 0
+: >"$stub/merge-queue"
+: >"$stub/merge-queue-hidden"
+: >"$stub/auto-rejected"
+expect PARTIAL_SUCCESS "$(merged 30 "$feature_head")" '--auto が拒まれた後の通常のマージで PR がキューに入れば、PARTIAL_SUCCESS を返す' --
+
+# 再評価を dispatch した直後は、GitHub がまだ実行を返さず 404 になることがある（#61）。期限の中で読み直す。
+setup reeval-404 feature pass pass 0
+printf '2' >"$stub/run-101.missing"
+expect SUCCESS "$(merged 30 "$feature_head")" '再評価の実行が dispatch の直後に 404 でも、読み直して success ならマージする' --
+
+setup reeval-404-forever feature pass pass 0
+rm "$stub/run-101.json"
+MERGE_PR_REEVAL_TIMEOUT_SECONDS=1 expect FAIL - '再評価の実行を期限まで読めなければ、マージせずに FAIL を返す' --
+reads=$(grep -c '^run view ' "$stub/calls" || true)
+if ((reads < 2)); then
+  printf 'NG  %-8s %s (gh run view の回数=%s)\n' FAIL '再評価の実行を読めなくても、期限まで読み直す' "$reads"
+  failures=$((failures + 1))
+fi
 
 # TAKT はマージ工程を作業用の複製で動かし、gh に対象のリポジトリを GH_REPO で渡す（#51）。複製には remote が
 # 無いか、別のリポジトリ（fork の PR の head）を指す origin がある。
