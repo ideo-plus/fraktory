@@ -254,4 +254,179 @@ theorem successNeedsEveryCheck (g : GateKind) (o : Observations) :
   · exact decide_lean_success o
   · exact decide_mutants_success o
 
+
+/-! ### 標準エラーに出す量
+
+非形式の筋: `new` は理由の行の長さを `HEADER_LIMIT`（9,799）で切り、各行の長さを `LINE_BYTES`（300）で切って配列に
+書く。配列のどの要素も長さは 300 以下のまま保たれる（初めは長さ 0 の `EMPTY`、書くのは 300 以下の値だけ）。
+`written` は先頭から高々 40 個（`TAIL_LINES`）の要素の長さ + 1 を、理由の行の長さ + 1 に足すので、
+9,799 + 1 + 40 × 301 = 21,840 以下になる。3 × 21,840 + 15 = 65,535 ≤ 65,536。
+途中の添字は、ループの条件と、`line_end` が `start` 以上で長さ以下を返すことから、範囲に収まる。 -/
+
+open gate.stderr_plan gate.line_span
+
+/-- `line_end` のループは panic せず、`start` 以上で、スライスの長さ以下の位置を返す。 -/
+theorem line_end_loop_spec (text : Slice Std.U8) (start index : Std.Usize) (h1 : start.val ≤ index.val)
+    (h2 : index.val ≤ text.length) :
+    gate.bytes.line_end_loop text index ⦃ e => start.val ≤ e.val ∧ e.val ≤ text.length ⦄ := by
+  unfold gate.bytes.line_end_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => text.length - i.val)
+    (fun (i : Std.Usize) => start.val ≤ i.val ∧ i.val ≤ text.length)
+  · rintro i ⟨hi1, hi2⟩
+    unfold gate.bytes.line_end_loop.body
+    step*
+  · exact ⟨h1, h2⟩
+
+/-- `line_end` は panic せず、`start` 以上で、スライスの長さ以下の位置を返す。 -/
+@[step]
+theorem line_end_spec (text : Slice Std.U8) (start : Std.Usize) (h : start.val ≤ text.length) :
+    gate.bytes.line_end text start ⦃ e => start.val ≤ e.val ∧ e.val ≤ text.length ⦄ :=
+  line_end_loop_spec text start start (le_refl _) h
+
+/-- `tail_start` のループは panic せず、`content_end` 以下の位置を返す。 -/
+theorem tail_start_loop_spec (log : Slice Std.U8) (content_end newlines index : Std.Usize)
+    (hce : content_end.val ≤ log.length) (hi : index.val ≤ content_end.val) (hn : newlines.val < 40) :
+    gate.stderr_plan.tail_start_loop log newlines index ⦃ s => s.val ≤ content_end.val ⦄ := by
+  unfold gate.stderr_plan.tail_start_loop
+  apply loop.spec_decr_nat (fun (p : Std.Usize × Std.Usize) => p.2.val)
+    (fun (p : Std.Usize × Std.Usize) => p.2.val ≤ content_end.val ∧ p.1.val < 40)
+  · rintro ⟨n, i⟩ ⟨hi', hn'⟩
+    unfold gate.stderr_plan.tail_start_loop.body
+    simp only [gate.stderr_plan.TAIL_LINES]
+    step*
+  · exact ⟨hi, hn⟩
+
+/-- `tail_start` は panic せず、`content_end` 以下の位置を返す。 -/
+@[step]
+theorem tail_start_spec (log : Slice Std.U8) (content_end : Std.Usize) (hce : content_end.val ≤ log.length) :
+    gate.stderr_plan.tail_start log content_end ⦃ s => s.val ≤ content_end.val ⦄ := by
+  unfold gate.stderr_plan.tail_start
+  dsimp only
+  split
+  · exfalso
+    scalar_tac
+  · simp only [bind_ok]
+    exact tail_start_loop_spec log content_end 0#usize content_end hce (le_refl _) (by simp)
+
+/-- 配列のどの行も、見せる長さが 300 バイト以下。 -/
+def LinesBounded (a : Array LineSpan 40#usize) : Prop := ∀ x ∈ a.val, x.len.val ≤ 300
+
+/-- `new` が作る計画の形。理由の行が `HEADER_LIMIT`（9,799）以下で、どの行も 300 バイト以下。 -/
+def PlanBounded (p : StderrPlan) : Prop := p.header_len.val ≤ 9799 ∧ LinesBounded p.lines
+
+/-- 行を書き換えても、書いた行が 300 バイト以下なら、どの行も 300 バイト以下のまま。 -/
+theorem LinesBounded.set (a : Array LineSpan 40#usize) (i : Std.Usize) (v : LineSpan) (ha : LinesBounded a)
+    (hv : v.len.val ≤ 300) : LinesBounded (a.set i v) := by
+  intro x hx
+  rcases List.mem_or_eq_of_mem_set (by simpa [Array.set] using hx) with hx | hx
+  · exact ha x hx
+  · rw [hx]
+    exact hv
+
+/-- 初めの配列（`EMPTY` を 40 個）は、どの行も長さ 0。 -/
+theorem LinesBounded.repeat_empty : LinesBounded (Array.repeat 40#usize LineSpan.EMPTY) := by
+  intro x hx
+  simp [Array.repeat, LineSpan.EMPTY] at hx
+  rw [hx]
+  simp
+
+/-- `new` の行のループは panic せず、どの行も 300 バイト以下のまま保つ。 -/
+@[step]
+theorem new_loop_spec (log : Slice Std.U8) (a : Array LineSpan 40#usize) (i content_end start : Std.Usize)
+    (hce : content_end.val ≤ log.length) (hs : start.val ≤ content_end.val) (ha : LinesBounded a) :
+    StderrPlan.new_loop log a i content_end start ⦃ r => LinesBounded r.1 ⦄ := by
+  unfold StderrPlan.new_loop
+  apply loop.spec_decr_nat (fun (p : Array LineSpan 40#usize × Std.Usize × Std.Usize) => 40 - p.2.1.val)
+    (fun (p : Array LineSpan 40#usize × Std.Usize × Std.Usize) =>
+      p.2.2.val ≤ content_end.val ∧ LinesBounded p.1)
+  · rintro ⟨a', i', s'⟩ ⟨hs', ha'⟩
+    simp only at hs' ha'
+    unfold StderrPlan.new_loop.body
+    simp only [TAIL_LINES, LINE_BYTES]
+    split
+    · step as ⟨ e, he1, he2 ⟩
+      -- 行の終わりは content_end で切るので、start 以上 content_end 以下。
+      have hend : ∃ e1 : Std.Usize, (if e > content_end then ok content_end else ok e) = ok e1 ∧
+          s'.val ≤ e1.val ∧ e1.val ≤ content_end.val := by
+        split
+        · exact ⟨content_end, rfl, hs', le_refl _⟩
+        · exact ⟨e, rfl, he1, by scalar_tac⟩
+      obtain ⟨e1, he1eq, he1lo, he1hi⟩ := hend
+      rw [he1eq, bind_ok]
+      step as ⟨ len, hlen ⟩
+      have hcut : ∃ c : Std.Usize, (if len > 300#usize then ok 300#usize else ok len) = ok c ∧ c.val ≤ 300 := by
+        split
+        · exact ⟨300#usize, rfl, by simp⟩
+        · exact ⟨len, rfl, by scalar_tac⟩
+      obtain ⟨c, hceq, hc⟩ := hcut
+      rw [hceq, bind_ok]
+      step*
+      · rw [index_mut_back_post]
+        exact LinesBounded.set a' i' _ ha' hc
+      · refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [index_mut_back_post]
+        exact LinesBounded.set a' i' _ ha' hc
+    · simp only [WP.spec_ok]
+      exact ha'
+  · exact ⟨hs, ha⟩
+
+/-- `new` は panic せず、理由の行を 9,799 バイト以下にし、どの行も 300 バイト以下にする。 -/
+@[step]
+theorem new_spec (header_len : Std.Usize) (log : Slice Std.U8) :
+    StderrPlan.new header_len log ⦃ p => PlanBounded p ⦄ := by
+  unfold StderrPlan.new
+  simp only [HEADER_LIMIT, STDERR_LIMIT, LINE_BYTES, TAIL_LINES]
+  step*
+  have hhead : ∃ h : Std.Usize, (if header_len > i then ok i else ok header_len) = ok h ∧ h.val ≤ 9799 := by
+    split
+    · exact ⟨i, rfl, by scalar_tac⟩
+    · exact ⟨header_len, rfl, by scalar_tac⟩
+  obtain ⟨h, hheq, hh⟩ := hhead
+  rw [hheq, bind_ok]
+  step as ⟨ b, hb ⟩
+  split
+  · simp only [WP.spec_ok]
+    exact ⟨hh, LinesBounded.repeat_empty⟩
+  · step*
+    have hrep := LinesBounded.repeat_empty
+    split
+    · step*
+      exact ⟨hh, by assumption⟩
+    · step*
+      exact ⟨hh, by assumption⟩
+
+/-- `written` のループは panic せず、合計は 21,840 バイト以下。 -/
+theorem written_loop_spec (a : Array LineSpan 40#usize) (count total index : Std.Usize) (ha : LinesBounded a)
+    (hi : index.val ≤ 40) (ht : total.val ≤ 9800 + index.val * 301) :
+    StderrPlan.written_loop a count total index ⦃ w => w.val ≤ 21840 ⦄ := by
+  unfold StderrPlan.written_loop
+  apply loop.spec_decr_nat (fun (p : Std.Usize × Std.Usize) => 40 - p.2.val)
+    (fun (p : Std.Usize × Std.Usize) => p.2.val ≤ 40 ∧ p.1.val ≤ 9800 + p.2.val * 301)
+  · rintro ⟨t, i⟩ ⟨hi', ht'⟩
+    unfold StderrPlan.written_loop.body
+    simp only at hi' ht'
+    simp only [TAIL_LINES]
+    step*
+    all_goals
+      have hls : ls.len.val ≤ 300 := ha ls (by rw [ls_post]; exact List.getElem_mem _)
+      scalar_tac
+  · exact ⟨hi, ht⟩
+
+/-- `new` が作った計画について、`written` は panic せず、21,840 バイト以下を返す。 -/
+@[step]
+theorem written_spec (p : StderrPlan) (hp : PlanBounded p) :
+    StderrPlan.written p ⦃ w => w.val ≤ 21840 ⦄ := by
+  obtain ⟨hh, hl⟩ := hp
+  unfold StderrPlan.written
+  step as ⟨ t, ht ⟩
+  exact written_loop_spec p.lines p.count t 0#usize hl (by simp) (by scalar_tac)
+
+/-- 標準エラーに書く量は、どの理由の行とログでも 21,840 バイト以下で、その3倍に標準出力の語（最長 15 バイト）を
+足しても、TAKT の上限の 65,536 バイトを超えない。途中で panic しない。
+
+Quint: `models/tooling/gate.qnt` の `stderrWithinLimit` -/
+theorem stderrWithinLimit (header_len : Std.Usize) (log : Slice Std.U8) :
+    (do let p ← StderrPlan.new header_len log; StderrPlan.written p) ⦃ w => 3 * w.val + 15 ≤ 65536 ⦄ := by
+  step*
+
 end fraktory_tool_decision
