@@ -127,7 +127,7 @@ fn decide_mode(
   remote_check: Option<PathBuf>,
   heavy_queue: Option<PathBuf>,
 ) -> Mode {
-  if ci {
+  if ci || already_queued {
     return Mode::Direct;
   }
   if !hqrc_local {
@@ -135,12 +135,10 @@ fn decide_mode(
       return Mode::Remote(bin);
     }
   }
-  if !already_queued {
-    if let Some(hq) = heavy_queue {
-      return Mode::HeavyQueue(hq);
-    }
+  match heavy_queue {
+    | Some(hq) => Mode::HeavyQueue(hq),
+    | None => Mode::Direct,
   }
-  Mode::Direct
 }
 
 fn is_hqrc_local() -> bool {
@@ -308,6 +306,14 @@ mod tests {
   fn hqrc_local_inside_heavy_queue_slot_runs_directly() {
     assert_eq!(
       decide_mode(true, false, true, Some(PathBuf::from("/bin/hqrc")), Some(PathBuf::from("/bin/hq"))),
+      Mode::Direct
+    );
+  }
+
+  #[test]
+  fn already_queued_without_hqrc_local_runs_directly() {
+    assert_eq!(
+      decide_mode(false, false, true, Some(PathBuf::from("/bin/hqrc")), Some(PathBuf::from("/bin/hq"))),
       Mode::Direct
     );
   }
