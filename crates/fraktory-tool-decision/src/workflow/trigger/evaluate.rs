@@ -10,11 +10,10 @@ pub type Values = [Value; CAPACITY];
 
 /// Computes the value of every node of `nodes`, the earlier nodes first.
 ///
-/// Returns `None` when the arena is empty, holds more than [`CAPACITY`] nodes, or has a node whose child is not an
-/// earlier node.
+/// Returns `None` when the arena holds more than [`CAPACITY`] nodes, or has a node whose child is not an earlier node.
 #[must_use]
 pub const fn evaluate(nodes: &[Node]) -> Option<Values> {
-  if nodes.is_empty() || nodes.len() > CAPACITY || !ordered(nodes) {
+  if nodes.len() > CAPACITY || !ordered(nodes) {
     return None;
   }
   let mut values = [Value::Undefined; CAPACITY];

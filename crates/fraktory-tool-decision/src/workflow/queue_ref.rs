@@ -1,5 +1,7 @@
 //! The pull request of a merge group.
 
+use crate::gate::holds_at;
+
 const PREFIX: &[u8] = b"refs/heads/gh-readonly-queue/main/pr-";
 
 /// The range of the pull request number in the head ref of a merge group, when the ref has the form
@@ -7,7 +9,7 @@ const PREFIX: &[u8] = b"refs/heads/gh-readonly-queue/main/pr-";
 /// `^refs/heads/gh-readonly-queue/main/pr-([0-9]+)-[0-9a-f]+$` before #83). `None` for any other ref.
 #[must_use]
 pub const fn queue_pr_number(head_ref: &[u8]) -> Option<(usize, usize)> {
-  if !has_prefix(head_ref) {
+  if !holds_at(head_ref, 0, PREFIX) {
     return None;
   }
   let start = PREFIX.len();
@@ -20,20 +22,6 @@ pub const fn queue_pr_number(head_ref: &[u8]) -> Option<(usize, usize)> {
   } else {
     None
   }
-}
-
-const fn has_prefix(head_ref: &[u8]) -> bool {
-  if head_ref.len() < PREFIX.len() {
-    return false;
-  }
-  let mut index = 0;
-  while index < PREFIX.len() {
-    if head_ref[index] != PREFIX[index] {
-      return false;
-    }
-    index += 1;
-  }
-  true
 }
 
 /// The end of the run of ASCII digits that starts at `start`.

@@ -6,7 +6,7 @@ use super::{evaluate, Node, Outcome, Values, CAPACITY};
 ///
 /// `subscribed` is the result of [`super::subscribed`]. `nodes` holds the `if:` expressions of the entry jobs, and
 /// `entries` the index of the root node of each (a job without `if:` has a root that is the leaf `true`). The run
-/// makes a job when an entry is truthy. Returns `None` when the arena cannot be evaluated or an entry is not a node of
+/// makes a job when an entry is truthy; a workflow without entry jobs makes none. Returns `None` when the arena cannot be evaluated or an entry is not a node of
 /// the arena; an event that is not subscribed is [`Outcome::NoRun`] without looking at the expressions.
 #[must_use]
 pub const fn decide(subscribed: bool, nodes: &[Node], entries: &[usize]) -> Option<Outcome> {

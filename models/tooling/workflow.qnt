@@ -50,7 +50,7 @@ module workflow {
 
   pure def ordered(nodes: List[Node]): bool = nodes.indices().forall(i => childrenBefore(nodes[i], i))
 
-  pure def valid(nodes: List[Node]): bool = nodes.length() > 0 and nodes.length() <= CAPACITY and ordered(nodes)
+  pure def valid(nodes: List[Node]): bool = nodes.length() <= CAPACITY and ordered(nodes)
 
   pure def at(vals: List[Val], c: int, i: int): Val = if (c >= 0 and c < i and c < vals.length()) vals[c] else UNDEFINED
 
@@ -95,7 +95,7 @@ module workflow {
     { kind: "object", id: 2 },
   )
 
-  // 式の形。葉は差し込み口で、手が選んだ値を入れる。最後の2つは並びとして正しくない。
+  // 式の形。葉は差し込み口で、手が選んだ値を入れる。最後から2つ目は並びとして正しくなく、最後は入口のジョブが無い。
   pure val SHAPES: Set[List[Node]] = Set(
     [slot(0)],
     [slot(0), unary("not", 0)],

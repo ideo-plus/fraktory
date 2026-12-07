@@ -1,6 +1,7 @@
 //! Whether the checkout of CI is the commit that the event names.
 
 use super::equal;
+use crate::gate::holds_at;
 
 const PARENT: &[u8] = b"parent ";
 
@@ -23,8 +24,12 @@ pub const fn test_merge(header: &[u8], base: &[u8], head: &[u8]) -> bool {
     }
     if starts_with_parent(header, start, end) {
       let (field_start, field_end) = second_field(header, start + PARENT.len(), end);
-      let expected = if parents == 0 { base } else { head };
-      if parents >= 2 || !equal_range(header, field_start, field_end, expected) {
+      let matches = if parents == 0 {
+        equal_range(header, field_start, field_end, base)
+      } else {
+        equal_range(header, field_start, field_end, head)
+      };
+      if parents >= 2 || !matches {
         return false;
       }
       parents += 1;
@@ -54,17 +59,7 @@ const fn line_end(text: &[u8], start: usize) -> usize {
 }
 
 const fn starts_with_parent(text: &[u8], start: usize, end: usize) -> bool {
-  if start > end || end > text.len() || end - start < PARENT.len() {
-    return false;
-  }
-  let mut index = 0;
-  while index < PARENT.len() {
-    if text[start + index] != PARENT[index] {
-      return false;
-    }
-    index += 1;
-  }
-  true
+  start <= end && end - start >= PARENT.len() && holds_at(text, start, PARENT)
 }
 
 const fn blank(byte: u8) -> bool {
