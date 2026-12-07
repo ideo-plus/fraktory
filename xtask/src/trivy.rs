@@ -32,7 +32,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
 }
 
 fn summarize(report: &str, name: &str) -> Result<bool, String> {
-  // [[ -s "$REPORT" ]]: the file exists and is not empty.
+  // 前の段の [[ -s "$REPORT" ]] と同じく、ファイルがあって空でないか。
   let nonempty = fs::metadata(report).is_ok_and(|metadata| metadata.len() > 0);
   let (findings, ids) = if nonempty { read(report)? } else { (Vec::new(), Ids::default()) };
   let verdict = decide(nonempty, &findings);

@@ -107,6 +107,14 @@ GitHub Actions の workflow の判断は、`crates/fraktory-tool-decision` の `
 - `xtask/tests/workflow_triggers.rs` は、移す前の mjs と比べます。mjs の関数と表を写して node で動かし、5つの定義と25のイベントの結果の表（`xtask/tests/fixtures/workflow_triggers_matrix.tsv`、125行）、生成した1,503の `if:` の式の値（25のイベントごと）、リポジトリの workflow と生成した変種の読み方が、どれも一致することを確かめます。
 - `xtask/tests/ci.rs` は、移す前の `run:` のスクリプト（main の 444fa33）を GitHub Actions と同じ `bash --noprofile --norc -eo pipefail` で動かし、同じ入力で新しい命令と、標準出力、標準エラー、`$GITHUB_OUTPUT`、`gh` に渡した引数、終了コードが一致することを確かめます。一時リポジトリで作ったテストマージ、親の逆のマージ、親が3つのマージと、base と head の組（160通り）、Lean の検査の変更判定のイベント、base、変更の組（100通り）、ゲートの結果の組（251通り）、マージキューの ref（11通り）、status の結果と PR 番号と `gh` の失敗の組（20通り）です。緑の CI では通らない失敗の側も含みます。
 
+## security と週1回の検証の判断のテスト
+
+`security.yml` と `verification-weekly.yml` の `run:` から移した判断は、`crates/fraktory-tool-decision` の `workflow::trivy` と `workflow::weekly` にあります（#86）。Trivy の結果を数えるかと ID ごとの件数、schedule で前回の run から main が進んだか、Veil のログから読む数と所要時間の分け方、issue に載せるジョブです。組み方は [tooling.md](tooling.md) の「移行の記録（security と週1回の検証）」にあります。次の3つで検査します。
+
+- `models/tooling/security_weekly.qnt` は判断の参照モデルです。Veil のログの行は、種類（正しい行と、数の無い行や末尾の `.` の無い行のような形の崩れた行）と数の組で持ちます。`crates/fraktory-tool-decision/tests/security_weekly_mbt.rs` の `Driver` が、その組を本物の行の文字列に書き起こして判断の関数に渡し、Trivy の結果の判定と ID ごとの件数、前回の run を読んだかと理由と動かすか、読んだ3つの数とチェッカーの起動の行の有無、3つの所要時間、issue に載せるジョブをモデルの状態と照合します。種は `42` に固定し、32本の操作列を最大32ステップずつ生成します。結果の並びは、FAIL でない設定の誤りが1つだけの並びと、数える結果が1つだけの並びも、自由な並びと同じくらい選びます。issue の結果の組も、1つだけが cancelled の組を同じくらい選びます。自由に選ぶと、判断が1つを見落とす誤りを捕まえる組がほとんど選ばれないためです（#83 の記録）。
+- `crates/fraktory-tool-decision/tests/security_weekly.rs` は、例のテストと、モデルの不変条件と同じ性質の proptest です。標準ライブラリで書いた参照と比べます。ログの数の読み方は、パターンの断片と数字と雑音をつないだログで、すべての位置から試した最後の一致と比べます。
+- `xtask/tests/security_weekly.rs` は、移す前の4つの `run:`（main の 77b3c59）を GitHub Actions と同じ `bash --noprofile --norc -eo pipefail` で動かし、同じ入力で新しい命令と、標準出力、`$GITHUB_OUTPUT`、`$GITHUB_STEP_SUMMARY`、`gh` に渡した引数、終了コードを比べます。検出ありの Trivy の結果と、workflow_dispatch では通らない schedule の道（前回の run との比較と issue の作成）を含みます。前の段は jq を使うので、jq が無ければテストは失敗します。入力の一覧は [tooling.md](tooling.md) にあります。
+
 ## 不変条件の検査
 
 ### 値の規則
@@ -185,6 +193,17 @@ mise run verify-model
 どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、1手で到達できる状態を全部確かめれば、到達できるすべての状態を確かめたことになります。必須の CI（`mise run verify-model` が呼ぶ `cargo xtask verify-model`）では `quint verify --max-steps 1 --invariant workflowInvariant` で検査します（手元で約1分40秒から2分30秒、CI の `Quint model type check and invariants` の段は、このモデルを足して約1分30秒から約5分50秒になりました）。2手（手元で約7分40秒）にしても、確かめる状態は増えません。
 
 `gate.qnt` や `mutate_model.qnt` のような帰納的な不変条件（`--inductive-invariant`）は、必須の検査に置いていません。帰納的な検査は、どの変数にも取りうる値の有限の集合を書く必要があります。このモデルは `if:` の式を節の並び（`List[Node]`）で状態に持つので、並びの集合（式の形 11 通り × 葉の値 11 通りの3乗）を書くことになります。状態に並びの代わりに選び（式の形と葉の値）を持たせ、並びを不変条件の中で求める形に書き直して試したところ、`--inductive-invariant` は手元で21分を超えても終わらず、`--max-steps 1` も11分を超えました（並びを不変条件のたびに求め直すため）。帰納的な検査に替えると必須の検査がかえって長くなるので、今の形と `--max-steps 1` を残しました。
+
+### security と週1回の検証の判断
+
+`models/tooling/security_weekly.qnt`（blob SHA `e81db700cf1c15c529b8749af07ef7667934c346`）には次の18の不変条件があり、`securityWeeklyInvariant` はその論理積です。Lean のカーネルが確かめた証明（`verification/lean/FraktoryVerification/Tooling/SecurityWeekly.lean`）が、どの不変条件をどの定理で示しているかは、そのファイルの冒頭の表にあります。
+
+- Trivy のレポートが無いか空なら、MissingReport で失敗にし、件数を出さない（`trivyMissingReportFails`）。レポートがあれば、数える結果があるときだけ Found（失敗）にし（`trivyFoundIffCounted`）、無ければ Clean にする（`trivyCleanWithoutCounted`）。ID ごとの件数は、その ID の数える結果の数（`trivyCountsAreCountedFindings`）。設定の誤りを数えるのは Status がちょうど `FAIL` のときだけで、脆弱性と秘密は Status に関係なく数える（`trivyMisconfigurationNeedsFail`）。失敗にするのは、件数の表に1行以上あるときだけ（`trivyFoundIffTableHasRows`）
+- schedule でなければ、前回の run を読まずに動かす（`changesOtherEventsRun`）。schedule なら前回の run の head を読み（`changesScheduleAsksPrevious`）、今の main と同じなら動かさず（`changesSameHeadSkips`）、違えば動かす（`changesMovedRuns`）。前回の run が無い（空）も違うとみなす。動かさないのは、schedule で前回の head と今の main が同じときだけ（`changesSkipNeedsSameHead`）
+- Veil のログから読む数は、その項目を読ませる行のうち最後の行の数で、そういう行が無ければ読まない（`veilReadsTheLastNumber`）。形の崩れた行からは読まない（`veilIgnoresMalformedLines`）。合計は終了から開始を引いた秒で、時計が戻れば負になる（`veilTotalIsEndMinusStart`）。チェッカーの起動の行が無ければ、構築と探索の時間は分からない（`veilNoMarkerUnknown`）。起動の行があれば、2つの和が合計になる（`veilSplitSumsToTotal`）
+- issue に載せるのは、結果が `failure` か `cancelled` のジョブだけで、そういうジョブは全部載せる（`reportSelectsFailureAndCancelled`）。載せる順は needs の並びの順（`reportKeepsTheOrder`）
+
+どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、`workflow.qnt` と同じく、1手で到達できる状態を全部確かめれば足ります。必須の CI（`cargo xtask verify-model`）では `quint verify --max-steps 1 --invariant securityWeeklyInvariant` で検査します（手元で Apalache が約5秒）。
 
 ## モデルの変異検査
 

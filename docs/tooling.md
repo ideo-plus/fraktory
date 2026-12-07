@@ -2,7 +2,7 @@
 
 `tools/` と `scripts/` のツールの判断にバグがあると、開発が止まります。fraktor-rs では、シェルや Node で書いたツールの判断がたびたびバグり、テストでも拾い切れませんでした。fraktory では、ツールの処理を Rust に寄せ、判断の部分を入出力を持たない純粋なライブラリに分けて、プロパティベーステストと Aeneas（Lean）の証明の対象にします。
 
-最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。2つ目は、TAKT の workflow `fraktory-domain-vo` の検査ゲート（`scripts/takt/gate.sh`）の判断です（#54）。3つ目は、`.qnt` の変異検査（旧 `scripts/mutate-model.mjs`）と CI の変更判定（`scripts/mutate-model-changes.sh`）の判断です（#73）。4つ目は、workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）と、`.github/workflows/` の `run:` に書いた判断です（#83）。
+最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。2つ目は、TAKT の workflow `fraktory-domain-vo` の検査ゲート（`scripts/takt/gate.sh`）の判断です（#54）。3つ目は、`.qnt` の変異検査（旧 `scripts/mutate-model.mjs`）と CI の変更判定（`scripts/mutate-model-changes.sh`）の判断です（#73）。4つ目は、workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）と、`.github/workflows/` の `run:` に書いた判断です（#83）。5つ目は、merge_group で走らない `security.yml` と `verification-weekly.yml` の `run:` に書いた判断です（#86）。
 
 ## 3つの層
 
@@ -273,7 +273,7 @@ workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）�
 | `ci.yml` | `Detect changes to the model, the driver and the value objects` | 移さない。`scripts/mutate-model-changes.sh`（#73 で xtask に移した入口）を呼ぶだけで、`${PR_BASE:-$MERGE_GROUP_BASE}` は引数の既定値の展開 |
 | `ci.yml` | `Quint model mutation testing`、`Check the proofs` | 移さない。前の段の出力（`changed`）が `true` でなければ飛ばしたと書いて 0 で終わるだけ。段の `if:` で飛ばすと `outcome` が `skipped` になり、ゲートが success と読めなくなるので、この形を保つ |
 | `ci.yml` | `Start freeing disk space`、`Wait for the free disk space`、`Drop the expanded mathlib files from the dependency cache`、`mise run` の各段 | 移さない。呼び出しと、ディスクの片付けだけ |
-| `security.yml`、`verification-weekly.yml` | `Summarize findings`、`Compare main with the previous scheduled run`、`Run Veil full-state check`、`Open an issue` | #86 に分けた |
+| `security.yml`、`verification-weekly.yml` | `Summarize findings`、`Compare main with the previous scheduled run`、`Run Veil full-state check`、`Open an issue` | #86 で移した（下の「移行の記録（security と週1回の検証）」） |
 
 `review-thread-resolution.yml` は、`on:` を変えていません。
 
@@ -321,3 +321,90 @@ CI は失敗した最初の段で止まるので、#88 の CI では `Review Thr
 最初は、ゲートの崩しを proptest も MBT も捕まえませんでした。5つの結果を独立に選んでいたので、「lean だけが success でない」組がほとんど選ばれなかったためです。proptest は各結果を半分の確率で `success` にし、`workflow.qnt` の `decideGate` は「全部が success」「1つだけが success でない」「自由な組」を同じくらい選ぶように直し、崩した版で両方が落ちることを確かめました。
 
 同じように、`outcomes_follow_the_subscription_and_the_entries` は、空の文字列を真にする崩しで落ちませんでした。節の並びを子の添字が自由な形で作っていたので、並びとして正しいものがほとんど作られず、演算子の性質を確かめる部分が動いていなかったためです。子を10回に9回は前の節に向けるように直し、崩した版で落ちることを確かめました。
+
+## 移行の記録（security と週1回の検証）
+
+`security.yml` と `verification-weekly.yml` の `run:` に書いた判断を、`crates/fraktory-tool-decision` の `workflow::trivy` と `workflow::weekly` へ移しました（#86）。この2つの workflow は merge_group で走らないので、PR の CI と merge_group の run で前と後を比べられません。そのため #83 から分け、確かめ方を変えました（下の「移行の前と後の比較」）。
+
+### 置き場所と分け方
+
+| 層 | 置いたもの |
+| --- | --- |
+| 判断のライブラリ（`workflow::trivy`） | Trivy の結果を数えるか（`Finding::new`、`Finding::counted`）、ルールの ID ごとの件数（`occurrences`）、失敗にするか（`decide`、`Verdict::passes`） |
+| 判断のライブラリ（`workflow::weekly`） | schedule で前回の run から main が進んだか（`decide`、`Reason::runs`）、Veil のログから読む数（`checker_ms`、`explored_states`、`explore_ms`）とチェッカーの起動の行（`starts_checker`）、所要時間の分け方（`Durations::of`）、issue に載せるジョブ（`failed`） |
+| xtask | `cargo xtask trivy-summary`（Trivy の JSON の読み方、ID への番号の振り方、jq の `group_by(.)` と同じ並べ方、要約の表、レポートの削除）、`weekly-changes`（`gh api` で前回の schedule の run の head を読む）、`veil-check`（`mise exec` で Veil の検査を動かし、出力を行ごとに流してログに残し、要約を書く）、`weekly-issue`（`NEEDS_JSON` を needs の順に読み、`gh issue create` を呼ぶ） |
+| 入口 | 4つの `run:`。どれも `cargo xtask <命令>` の1行 |
+
+Trivy のルールの ID は、文字列のまま判断のライブラリに渡さず、xtask が番号を振って渡します（`workflow::trigger` の文字列の番号と同じ仕組み）。jq が同じグループにまとめる ID には同じ番号を振り、表の行の並びは jq の `group_by(.)` の並び（`null`、`false`、`true`、数、文字列の順で、文字列はバイト順）にします。xtask が読むのはルールの ID と `.Status` だけで、秘密の値や該当行（`Match`、`Code`）は使わず、利用者に見せる文にも入れません。JSON を読めないときの文も、ファイルの名前と読めなくなったバイトの位置だけを書きます。
+
+参照モデルの仕様は `models/tooling/security_weekly.qnt`（blob SHA `e81db700cf1c15c529b8749af07ef7667934c346`）で、18の不変条件の論理積 `securityWeeklyInvariant` を `quint verify --max-steps 1` で検査します（`cargo xtask verify-model`）。MBT の driver は `crates/fraktory-tool-decision/tests/security_weekly_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/SecurityWeekly.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+
+### 移した run: と、移さなかった run:
+
+| workflow | 段 | 扱い |
+| --- | --- | --- |
+| `security.yml` | `Summarize findings` | `cargo xtask trivy-summary` に移した |
+| `verification-weekly.yml` | `Compare main with the previous scheduled run`（`changes`） | `cargo xtask weekly-changes` に移した |
+| `verification-weekly.yml` | `Run Veil full-state check`（`veil`） | `cargo xtask veil-check` に移した |
+| `verification-weekly.yml` | `Open an issue`（`report`） | `cargo xtask weekly-issue` に移した |
+| `verification-weekly.yml` | `Resolve Quint version`、`Install elan and Lean v4.35.0 for Veil`、`Free disk space` | 移さない。道具の版の取得、elan の導入、ディスクの片付けで、判断を持たない |
+| `verification-weekly.yml` | `mise run` と `mise exec -- quint verify` の各段 | 移さない。呼び出しだけ |
+| `security.yml` | `Run Trivy` | 移さない。`uses:` の action で、`run:` ではない |
+
+`changes` と `report` のジョブは、xtask を動かすので checkout し、読むために `contents: read` を持つようにしました。`security.yml` と `veil` のジョブは、もともと checkout していました。xtask は外部の crate に依存しないので、キャッシュの無いランナーでもビルドは十数秒で終わります。移す前と後の run で、`changes` の比べる段は0秒から10秒に、`Summarize findings` の段は0秒から10〜15秒に延びました。
+
+### 移すときに変えたこと
+
+判断の規則と、起動条件、検査の対象は変えていません。次の点だけ、前と出力や止まり方が変わりえます。
+
+- `trivy-summary`：レポートを JSON として読めないときと、結果の形が jq の読み方で失敗するとき（`.Results[]` の要素が object でも null でもないときなど）は、前の jq の終了コード（2 か 5）ではなく 1 で終わります。どちらも要約を書かずに失敗します。UTF-8 でないレポートと、1つのファイルに JSON の値が2つ以上あるレポートも失敗にします（jq は前者を置き換え文字で読み、後者を値ごとに読みます）。数えるルールの ID が配列か object のときも失敗にします（jq は JSON の形で表に書きます）。Trivy の ID はどれも文字列なので、今の結果は変わりません。空白だけのレポートは、jq と同じく結果の無いレポートとして読み、「検出なし」にします。
+- `weekly-changes`：今のコミットを `$GITHUB_SHA` の環境変数ではなく引数で受けます。`GITHUB_REPOSITORY` が無ければ、`gh` を呼ぶ前に失敗します（前の段は `repos//actions/...` を問い合わせていました）。GitHub Actions では必ずあります。
+- `veil-check`：`$RUNNER_TEMP/veil-check.log` と `$RUNNER_TEMP/veil-build-end.txt` を書かなくなりました。どちらも後の段で読んでいませんでした。ログは xtask の中に持ちます。所要時間は、前と同じく epoch の秒の差で、i64 に収まらない差だけ `n/a` にします（bash の算術は、あふれると符号つき64ビットの範囲で折り返します。epoch の秒の差があふれることはありません）。`mise` を起動できないときは、bash と同じく終了コード 127 で要約を書きます。前の段と同じく、改行で終わらない最後の行と NUL のバイトは、表示にもログにも入れません。
+- `weekly-issue`：`NEEDS_JSON` が object でなければ失敗にします（jq の `to_entries` は配列も読みます）。GitHub は object を渡します。
+
+### 移行の前と後の比較
+
+`security.yml` は pull_request の run で比べました。どちらの run も、2つのスキャン（vulnerabilities と secrets）のジョブと `Summarize findings` の段が success です。
+
+| run | コミット | vulnerabilities | secrets |
+| --- | --- | --- | --- |
+| 移す前（run 47919291819） | 8230de2（`security.yml` は main の 77b3c59 と同じ） | success | success |
+| 移した後（run 47922782528） | f6d0727 | success | success |
+
+要約（`$GITHUB_STEP_SUMMARY`）は GitHub の API で読めません。そこで、`Summarize findings` の後で要約を表示するだけの一時ブランチを、移す前と後に1本ずつ作り、`workflow_dispatch` で比べました（移す前は main の 77b3c59 に表示を足した run 47922955974、移した後は f6d0727 に表示を足した run 47922962101。どちらのブランチも確かめた後に消しました）。2つのスキャンとも、要約は `## Trivy (secrets)` か `## Trivy (vulnerabilities)` と `検出なし` で、前と後で同じでした。検出ありの場合は、`xtask/tests/security_weekly.rs` が前の jq の段と同じ入力で比べます（下の「テスト」）。
+
+`verification-weekly.yml` は、PR #74 と同じく `gh workflow run verification-weekly.yml --ref <ブランチ>` で比べました。
+
+| ジョブ | 移す前（main の 77b3c59、run 47919041107） | 移した後（c01d907、run 47924676829） |
+| --- | --- | --- |
+| `Detect changes on main` | success | success |
+| `Veil full-state check` | success | success |
+| `Deep Quint checks` | failure | failure |
+| `Lean from scratch` | success | success |
+| `Quint model mutations` | skipped | skipped |
+| `Required CI`（Aislop、Rust and Quint、Lean proofs、Quint model mutations） | success | success |
+| `Open an issue on failure` | skipped | skipped |
+
+`Deep Quint checks` は、前も後も `Bounded Quint verification of mutate_model` の段（#73 で足した `quint verify --max-steps 5 --invariant mutateModelInvariant`）で Apalache の Java ヒープが尽きて落ちました（`java.lang.OutOfMemoryError: Java heap space`）。移していない段の、もとからある失敗なので、#93 に分けました。
+
+Veil の要約は、到達状態数 `3360`、終了コード `0`、文の形が前と後で同じでした。移す前の run は空のキャッシュ、移した後の run はキャッシュヒットだったので、移す前の run の Veil のジョブだけを流し直して（run 47919041107 の2回目）、キャッシュヒット同士でも比べました。違ったのは、コミットと、計測した値（Veil 報告の 84ms と 136ms、探索本体の 31ms と 60ms）だけです。所要時間は、合計とワークスペースの構築がどちらも 1s、チェッカーが 0s でした。
+
+### テスト
+
+`xtask/tests/security_weekly.rs` は、移す前の4つの `run:`（main の 77b3c59）を GitHub Actions と同じ `bash --noprofile --norc -eo pipefail` で動かし、同じ入力で新しい命令と比べます。`gh` と `mise` はスタブで、issue は立てません。
+
+- `trivy-summary`：無いレポート、空のレポート、空白だけのレポート、`.Results` の無いレポート、`.Results` が null のレポート、検出なし、FAIL でない設定の誤りだけ、3つの区分の検出が混ざり ID が並んでいないレポート、`.Results` が object で ID が真偽値、数、null、大小の違う文字列、空の文字列のレポート、同じキーが2回あるレポート、JSON でないレポート、形の違うレポート3つの14通りです。標準出力、`$GITHUB_STEP_SUMMARY`、終了コード、レポートが消えることを比べ、秘密の値（`Match` と `Code` に入れた値）がどの出力にも出ないことを確かめます。
+- `weekly-changes`：workflow_dispatch と push（`gh` を呼ばない）、schedule で前回の head が同じ、違う、無い、今のコミットも空、`gh` の失敗の7通りです。workflow_dispatch では通らない schedule の道をここで確かめます。
+- `veil-check`：`mise` のスタブが、渡された `bash -c` の命令をそのまま動かし、`quint` のスタブがログを出します。通る検査、標準エラーへの出力を含む違反、チェッカーの起動の行も数も無いログ、改行で終わらない最後の行、NUL のバイト、空のログ（終了コード 137）の6通りです。時計で決まる秒の数だけを伏せて、表示と要約と終了コードを比べます。
+- `weekly-issue`：needs の並びがアルファベット順でない結果、全部が失敗、どれも失敗でない、`gh` の失敗、JSON でない、ジョブが object でないの6通りです。`gh issue create` に渡した引数（題の日付、本文の改行を含む）を比べます。schedule でしか通らない issue の作成の道を、ここで確かめます。
+
+### 判断をわざと崩したときの結果
+
+1か所ずつ崩し、手元の `cargo test --no-fail-fast` と Lean の検査（`mise run verify-lean generate` の後の `lake build`）の結果を確かめました。崩し1は、一時的な PR #92 でも CI の結果を確かめ、確かめた後に閉じました。CI は最初に落ちた段で止まるので、`Rust and Quint` は `Workspace tests` の proptest 4件で、`Lean proofs` は `counted_spec` で落ちました（run 47924984508）。
+
+| 崩し方 | proptest と例のテスト | MBT | xtask の照合のテスト | Lean |
+| --- | --- | --- | --- | --- |
+| 1. `Finding::counted` で、設定の誤りを Status に関係なく数える | `a_misconfiguration_counts_only_when_its_status_is_fail`、`the_verdict_follows_the_report_and_the_counted_findings`、`a_finding_counts_as_the_reference_says`、`the_verdict_and_the_counts_match_the_reference` | `security_weekly_matches_model` が `Specification and implementation states diverge`（`QUINT_SEED=42`） | `the_trivy_summary_matches_the_former_jq`（`misconfigurations that pass`）、`the_trivy_table_lists_the_counted_ids_in_order` | `SecurityWeekly.lean` の `counted_spec` |
+| 2. `weekly::decide` で、前回の run が無い（空の）ときも Unchanged にする | `only_a_scheduled_run_reads_the_previous_run`、`the_changes_decision_matches_the_reference` | `security_weekly_matches_model`（`QUINT_SEED=42`） | `the_changes_decision_matches_the_former_script` | `SecurityWeekly.lean` の `changesSameHeadSkips`、`changesSkipNeedsSameHead` |
+| 3. `weekly::last_number` で、最後ではなく最初の一致を読む | `the_veil_log_gives_the_last_numbers`、`the_numbers_of_the_log_are_the_last_matches` | `security_weekly_matches_model`（`QUINT_SEED=42`） | `the_veil_summary_matches_the_former_script` | 証明の性質としては捕まえない。Lean は読んだ範囲が数字の並びであることまでを示し、最後の一致であることは示さない。`last_number_loop_spec` の証明の手順は、ループの形が変わったので通らなくなった |
+
