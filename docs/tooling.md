@@ -134,7 +134,7 @@ PR #55 では、`--auto` が自動マージの設定として通り、PARTIAL_SU
 
 判断は次のように変えました。
 
-- マージの前に、base にマージキューがあるか（`isMergeQueueEnabled`）と、PR がすでにキューにあるか（`isInMergeQueue`）を読みます（`Need::MergeQueue`）。キューがあれば `enqueuePullRequest` を、読んだ HEAD に固定して（`expectedHeadOid`）呼びます（`Need::Enqueue`）。`gh pr merge` は使いません。GitHub が拒めば、自動マージを残さず、その理由つきで FAIL を返します。#55 のような詰まりは、PARTIAL_SUCCESS のまま気づかれずに残らず、FAIL として見えるようになります。根の原因（`edited` の suite）を直したのは #62 で、ここでは直していません。
+- マージの前に、base にマージキューがあるか（`isMergeQueueEnabled`）と、PR がすでにキューにあるか（`isInMergeQueue`）を読みます（`Need::MergeQueue`）。キューがあれば `enqueuePullRequest` を、読んだ HEAD に固定して（`expectedHeadOid`）呼びます（`Need::Enqueue`）。`gh pr merge` は使いません。GitHub が拒めば、自動マージを残さず、その理由つきで FAIL を返します。#55 のように GitHub が必須のチェックを見失っても、PARTIAL_SUCCESS のまま気づかれずに残らず、FAIL として見えるようになります。根の原因（`edited` の suite）を直したのは #62 で、ここでは直していません。
 - キューに入ったかは、`enqueuePullRequest` の応答のキューの項目と、その後の PR の状態で確かめます。拒まれても、PR がキューにあれば入っています。
 - キューが無い base の `gh pr merge` の経路でも、最後に PR がキューにあれば PARTIAL_SUCCESS を返します（`PlainMerge::Queued`）。
 
