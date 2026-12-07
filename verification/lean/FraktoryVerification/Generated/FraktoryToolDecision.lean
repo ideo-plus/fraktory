@@ -20,6 +20,1751 @@ set_option maxRecDepth 2048
 
 namespace fraktory_tool_decision
 
+/-- [fraktory_tool_decision::gate::base_choice::CANDIDATE_KINDS]
+    Source: 'crates/fraktory-tool-decision/src/gate/base_choice.rs', lines 5:0-5:37
+    Visibility: public -/
+@[global_simps, irreducible]
+def gate.base_choice.CANDIDATE_KINDS : Std.Usize := 4#usize
+
+/-- [fraktory_tool_decision::gate::base_choice::BaseChoice]
+    Source: 'crates/fraktory-tool-decision/src/gate/base_choice.rs', lines 9:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.base_choice.BaseChoice where
+| Use : Std.Usize → gate.base_choice.BaseChoice
+| Ambiguous : Std.Usize → gate.base_choice.BaseChoice
+| NotFound : gate.base_choice.BaseChoice
+
+/-- [fraktory_tool_decision::gate::base_choice::{fraktory_tool_decision::gate::base_choice::BaseChoice}::of]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/base_choice.rs', lines 23:4-33:3
+    Visibility: public -/
+@[rust_loop_body]
+def gate.base_choice.BaseChoice.of_loop.body
+  (counts : Array Std.Usize 4#usize) (kind : Std.Usize) :
+  Result (ControlFlow Std.Usize gate.base_choice.BaseChoice)
+  := do
+  if kind < gate.base_choice.CANDIDATE_KINDS
+  then
+    let i ← Array.index_usize counts kind
+    if i = 1#usize
+    then ok (done (gate.base_choice.BaseChoice.Use kind))
+    else
+      if i > 1#usize
+      then ok (done (gate.base_choice.BaseChoice.Ambiguous kind))
+      else let kind1 ← kind + 1#usize
+           ok (cont kind1)
+  else ok (done gate.base_choice.BaseChoice.NotFound)
+
+/-- [fraktory_tool_decision::gate::base_choice::{fraktory_tool_decision::gate::base_choice::BaseChoice}::of]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/base_choice.rs', lines 23:4-33:3
+    Visibility: public -/
+@[rust_loop]
+def gate.base_choice.BaseChoice.of_loop
+  (counts : Array Std.Usize 4#usize) (kind : Std.Usize) :
+  Result gate.base_choice.BaseChoice
+  := do
+  loop
+    (fun kind1 => gate.base_choice.BaseChoice.of_loop.body counts kind1)
+    kind
+
+/-- [fraktory_tool_decision::gate::base_choice::{fraktory_tool_decision::gate::base_choice::BaseChoice}::of]:
+    Source: 'crates/fraktory-tool-decision/src/gate/base_choice.rs', lines 21:2-33:3
+    Visibility: public -/
+@[reducible]
+def gate.base_choice.BaseChoice.of
+  (counts : Array Std.Usize 4#usize) : Result gate.base_choice.BaseChoice := do
+  gate.base_choice.BaseChoice.of_loop counts 0#usize
+
+/-- [fraktory_tool_decision::gate::bytes::line_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 10:2-17:1 -/
+@[rust_loop_body]
+def gate.bytes.line_end_loop.body
+  (text : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len text
+  if index < i
+  then
+    let i1 ← Slice.index_usize text index
+    if i1 = 10#u8
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else let index1 := Slice.len text
+       ok (done index1)
+
+/-- [fraktory_tool_decision::gate::bytes::line_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 10:2-17:1 -/
+@[rust_loop]
+def gate.bytes.line_end_loop
+  (text : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun index1 => gate.bytes.line_end_loop.body text index1)
+    index
+
+/-- [fraktory_tool_decision::gate::bytes::line_end]:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 8:0-17:1 -/
+@[reducible]
+def gate.bytes.line_end
+  (text : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  gate.bytes.line_end_loop text start
+
+/-- [fraktory_tool_decision::gate::bytes::holds_range_at]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 34:2-41:1 -/
+@[rust_loop_body]
+def gate.bytes.holds_range_at_loop.body
+  (text : Slice Std.U8) («at» : Std.Usize) (pattern : Slice Std.U8)
+  (pattern_start : Std.Usize) (pattern_end : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i ← pattern_end - pattern_start
+  if index < i
+  then
+    let i1 ← «at» + index
+    let i2 ← Slice.index_usize text i1
+    let i3 ← pattern_start + index
+    let i4 ← Slice.index_usize pattern i3
+    if i2 != i4
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::gate::bytes::holds_range_at]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 34:2-41:1 -/
+@[rust_loop]
+def gate.bytes.holds_range_at_loop
+  (text : Slice Std.U8) («at» : Std.Usize) (pattern : Slice Std.U8)
+  (pattern_start : Std.Usize) (pattern_end : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => gate.bytes.holds_range_at_loop.body text «at» pattern
+      pattern_start pattern_end index1)
+    index
+
+/-- [fraktory_tool_decision::gate::bytes::holds_range_at]:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 20:0-41:1 -/
+def gate.bytes.holds_range_at
+  (text : Slice Std.U8) («at» : Std.Usize) (pattern : Slice Std.U8)
+  (pattern_start : Std.Usize) (pattern_end : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len pattern
+  if pattern_end > i
+  then ok false
+  else
+    if pattern_start > pattern_end
+    then ok false
+    else
+      let i1 := Slice.len text
+      if «at» > i1
+      then ok false
+      else
+        let i2 := Slice.len text
+        let i3 ← i2 - «at»
+        let i4 ← pattern_end - pattern_start
+        if i3 < i4
+        then ok false
+        else
+          gate.bytes.holds_range_at_loop text «at» pattern pattern_start
+            pattern_end 0#usize
+
+/-- [fraktory_tool_decision::gate::bytes::holds_at]:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 44:0-46:1 -/
+def gate.bytes.holds_at
+  (text : Slice Std.U8) («at» : Std.Usize) (pattern : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len pattern
+  gate.bytes.holds_range_at text «at» pattern 0#usize i
+
+/-- [fraktory_tool_decision::gate::bytes::line_ends_with]:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 49:0-54:1 -/
+def gate.bytes.line_ends_with
+  (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (suffix : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i ← «end» - start
+    let i1 := Slice.len suffix
+    if i < i1
+    then ok false
+    else
+      let i2 := Slice.len suffix
+      let i3 ← «end» - i2
+      gate.bytes.holds_at text i3 suffix
+
+/-- [fraktory_tool_decision::gate::bytes::find_byte]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 59:2-66:1 -/
+@[rust_loop_body]
+def gate.bytes.find_byte_loop.body
+  (text : Slice Std.U8) («end» : Std.Usize) (byte : Std.U8)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if index < «end»
+  then
+    let i := Slice.len text
+    if index < i
+    then
+      let i1 ← Slice.index_usize text index
+      if i1 = byte
+      then ok (done index)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else ok (done «end»)
+  else ok (done «end»)
+
+/-- [fraktory_tool_decision::gate::bytes::find_byte]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 59:2-66:1 -/
+@[rust_loop]
+def gate.bytes.find_byte_loop
+  (text : Slice Std.U8) («end» : Std.Usize) (byte : Std.U8)
+  (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => gate.bytes.find_byte_loop.body text «end» byte index1)
+    index
+
+/-- [fraktory_tool_decision::gate::bytes::find_byte]:
+    Source: 'crates/fraktory-tool-decision/src/gate/bytes.rs', lines 57:0-66:1 -/
+@[reducible]
+def gate.bytes.find_byte
+  (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (byte : Std.U8) :
+  Result Std.Usize
+  := do
+  gate.bytes.find_byte_loop text «end» byte start
+
+/-- [fraktory_tool_decision::gate::check::Check]
+    Source: 'crates/fraktory-tool-decision/src/gate/check.rs', lines 5:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.check.Check where
+| RedTests : gate.check.Check
+| Fmt : gate.check.Check
+| Clippy : gate.check.Check
+| Tests : gate.check.Check
+| VerifyModel : gate.check.Check
+| TestModel : gate.check.Check
+| MutateModel : gate.check.Check
+| VerifyLean : gate.check.Check
+
+/-- [fraktory_tool_decision::gate::decide::MUTANTS_MISSED]
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 6:0-6:30 -/
+@[global_simps, irreducible] def gate.decide.MUTANTS_MISSED : Std.U32 := 2#u32
+
+/-- [fraktory_tool_decision::gate::decide::MUTANTS_TIMED_OUT]
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 8:0-8:33 -/
+@[global_simps, irreducible]
+def gate.decide.MUTANTS_TIMED_OUT : Std.U32 := 3#u32
+
+/-- [fraktory_tool_decision::gate::decide::MUTANTS_BASELINE_FAILED]
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 10:0-10:39 -/
+@[global_simps, irreducible]
+def gate.decide.MUTANTS_BASELINE_FAILED : Std.U32 := 4#u32
+
+/-- [fraktory_tool_decision::gate::reason::Reason]
+    Source: 'crates/fraktory-tool-decision/src/gate/reason.rs', lines 7:0-58:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.reason.Reason where
+| NoTestChange : gate.reason.Reason
+| PassedBeforeImplementation : gate.reason.Reason
+| FailureUnrelatedToChange : gate.reason.Reason
+| Red : gate.reason.Reason
+| FormattingDiffers : gate.reason.Reason
+| ClippyWarned : gate.reason.Reason
+| TestsFailed : gate.reason.Reason
+| RustPassed : gate.reason.Reason
+| NoRustOrQuintChange : gate.reason.Reason
+| ModelCheckFailed : gate.reason.Reason
+| ModelConformanceFailed : gate.reason.Reason
+| QuintPassed : gate.reason.Reason
+| NoQntChange : gate.reason.Reason
+| MutateModelTaskMissing : gate.reason.Reason
+| QntMutantSurvived : gate.reason.Reason
+| QntMutantsRejected : gate.reason.Reason
+| NoLeanChange : gate.reason.Reason
+| LeanFailed : gate.reason.Reason
+| LeanPassed : gate.reason.Reason
+| NoProductionChange : gate.reason.Reason
+| AllMutantsCaught : gate.reason.Reason
+| MutantsTimedOut : gate.reason.Reason
+| MutantsMissed : gate.reason.Reason
+| BaselineFailed : gate.reason.Reason
+| MutantsExited : Std.U32 → gate.reason.Reason
+
+/-- [fraktory_tool_decision::gate::target_rule::TargetRule]
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 17:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.target_rule.TargetRule where
+| RustOrQuint : gate.target_rule.TargetRule
+| Qnt : gate.target_rule.TargetRule
+| VerifiedByLean : gate.target_rule.TargetRule
+| ProductionRust : gate.target_rule.TargetRule
+
+/-- [fraktory_tool_decision::gate::need::Need]
+    Source: 'crates/fraktory-tool-decision/src/gate/need.rs', lines 7:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.need.Need where
+| Targets : gate.target_rule.TargetRule → gate.need.Need
+| Run : gate.check.Check → gate.need.Need
+| FailurePointsAtChange : gate.need.Need
+| MutateModelTask : gate.need.Need
+| Mutants : gate.need.Need
+| MissedMutants : gate.need.Need
+
+/-- [fraktory_tool_decision::gate::step::Step]
+    Source: 'crates/fraktory-tool-decision/src/gate/step.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.step.Step where
+| Finish : gate.reason.Reason → gate.step.Step
+| Observe : gate.need.Need → gate.step.Step
+
+/-- [fraktory_tool_decision::gate::run::Run]
+    Source: 'crates/fraktory-tool-decision/src/gate/run.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.run.Run where
+| Passed : gate.run.Run
+| Failed : gate.run.Run
+
+/-- [fraktory_tool_decision::gate::observations::Observations]
+    Source: 'crates/fraktory-tool-decision/src/gate/observations.rs', lines 7:0-34:1
+    Visibility: public -/
+structure gate.observations.Observations where
+  targets : Option Bool
+  red_tests : Option gate.run.Run
+  failure_points_at_change : Option Bool
+  fmt : Option gate.run.Run
+  clippy : Option gate.run.Run
+  tests : Option gate.run.Run
+  verify_model : Option gate.run.Run
+  test_model : Option gate.run.Run
+  mutate_model_task : Option Bool
+  mutate_model : Option gate.run.Run
+  verify_lean : Option gate.run.Run
+  mutants : Option Std.U32
+  missed_mutants : Option Bool
+
+/-- [fraktory_tool_decision::gate::gate_kind::GateKind]
+    Source: 'crates/fraktory-tool-decision/src/gate/gate_kind.rs', lines 7:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.gate_kind.GateKind where
+| Red : gate.gate_kind.GateKind
+| Rust : gate.gate_kind.GateKind
+| Quint : gate.gate_kind.GateKind
+| QntMutants : gate.gate_kind.GateKind
+| Lean : gate.gate_kind.GateKind
+| Mutants : gate.gate_kind.GateKind
+
+/-- [fraktory_tool_decision::gate::decide::decide_mutants]:
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 114:0-142:1 -/
+def gate.decide.decide_mutants
+  (observations : gate.observations.Observations) : Result gate.step.Step := do
+  match observations.targets with
+  | none =>
+    ok (gate.step.Step.Observe (gate.need.Need.Targets
+      gate.target_rule.TargetRule.ProductionRust))
+  | some b =>
+    if b
+    then
+      match observations.mutants with
+      | none => ok (gate.step.Step.Observe gate.need.Need.Mutants)
+      | some status =>
+        if status = gate.decide.MUTANTS_TIMED_OUT
+        then
+          match observations.missed_mutants with
+          | none => ok (gate.step.Step.Observe gate.need.Need.MissedMutants)
+          | some b1 =>
+            if b1
+            then ok (gate.step.Step.Finish gate.reason.Reason.MutantsMissed)
+            else ok (gate.step.Step.Finish gate.reason.Reason.MutantsTimedOut)
+        else
+          if status = 0#u32
+          then ok (gate.step.Step.Finish gate.reason.Reason.AllMutantsCaught)
+          else
+            if status = gate.decide.MUTANTS_MISSED
+            then ok (gate.step.Step.Finish gate.reason.Reason.MutantsMissed)
+            else
+              if status = gate.decide.MUTANTS_BASELINE_FAILED
+              then ok (gate.step.Step.Finish gate.reason.Reason.BaselineFailed)
+              else
+                ok (gate.step.Step.Finish (gate.reason.Reason.MutantsExited
+                  status))
+    else ok (gate.step.Step.Finish gate.reason.Reason.NoProductionChange)
+
+/-- [fraktory_tool_decision::gate::decide::decide_lean]:
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 101:0-112:1 -/
+def gate.decide.decide_lean
+  (observations : gate.observations.Observations) : Result gate.step.Step := do
+  match observations.targets with
+  | none =>
+    ok (gate.step.Step.Observe (gate.need.Need.Targets
+      gate.target_rule.TargetRule.VerifiedByLean))
+  | some b =>
+    if b
+    then
+      match observations.verify_lean with
+      | none =>
+        ok (gate.step.Step.Observe (gate.need.Need.Run
+          gate.check.Check.VerifyLean))
+      | some r =>
+        match r with
+        | gate.run.Run.Passed =>
+          ok (gate.step.Step.Finish gate.reason.Reason.LeanPassed)
+        | gate.run.Run.Failed =>
+          ok (gate.step.Step.Finish gate.reason.Reason.LeanFailed)
+    else ok (gate.step.Step.Finish gate.reason.Reason.NoLeanChange)
+
+/-- [fraktory_tool_decision::gate::decide::decide_qnt_mutants]:
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 83:0-99:1 -/
+def gate.decide.decide_qnt_mutants
+  (observations : gate.observations.Observations) : Result gate.step.Step := do
+  match observations.targets with
+  | none =>
+    ok (gate.step.Step.Observe (gate.need.Need.Targets
+      gate.target_rule.TargetRule.Qnt))
+  | some b =>
+    if b
+    then
+      match observations.mutate_model_task with
+      | none => ok (gate.step.Step.Observe gate.need.Need.MutateModelTask)
+      | some b1 =>
+        if b1
+        then
+          match observations.mutate_model with
+          | none =>
+            ok (gate.step.Step.Observe (gate.need.Need.Run
+              gate.check.Check.MutateModel))
+          | some r =>
+            match r with
+            | gate.run.Run.Passed =>
+              ok (gate.step.Step.Finish gate.reason.Reason.QntMutantsRejected)
+            | gate.run.Run.Failed =>
+              ok (gate.step.Step.Finish gate.reason.Reason.QntMutantSurvived)
+        else
+          ok (gate.step.Step.Finish gate.reason.Reason.MutateModelTaskMissing)
+    else ok (gate.step.Step.Finish gate.reason.Reason.NoQntChange)
+
+/-- [fraktory_tool_decision::gate::decide::decide_quint]:
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 65:0-81:1 -/
+def gate.decide.decide_quint
+  (observations : gate.observations.Observations) : Result gate.step.Step := do
+  match observations.targets with
+  | none =>
+    ok (gate.step.Step.Observe (gate.need.Need.Targets
+      gate.target_rule.TargetRule.RustOrQuint))
+  | some b =>
+    if b
+    then
+      match observations.verify_model with
+      | none =>
+        ok (gate.step.Step.Observe (gate.need.Need.Run
+          gate.check.Check.VerifyModel))
+      | some r =>
+        match r with
+        | gate.run.Run.Passed =>
+          match observations.test_model with
+          | none =>
+            ok (gate.step.Step.Observe (gate.need.Need.Run
+              gate.check.Check.TestModel))
+          | some r1 =>
+            match r1 with
+            | gate.run.Run.Passed =>
+              ok (gate.step.Step.Finish gate.reason.Reason.QuintPassed)
+            | gate.run.Run.Failed =>
+              ok (gate.step.Step.Finish
+                gate.reason.Reason.ModelConformanceFailed)
+        | gate.run.Run.Failed =>
+          ok (gate.step.Step.Finish gate.reason.Reason.ModelCheckFailed)
+    else ok (gate.step.Step.Finish gate.reason.Reason.NoRustOrQuintChange)
+
+/-- [fraktory_tool_decision::gate::decide::decide_rust]:
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 47:0-63:1 -/
+def gate.decide.decide_rust
+  (observations : gate.observations.Observations) : Result gate.step.Step := do
+  match observations.fmt with
+  | none =>
+    ok (gate.step.Step.Observe (gate.need.Need.Run gate.check.Check.Fmt))
+  | some r =>
+    match r with
+    | gate.run.Run.Passed =>
+      match observations.clippy with
+      | none =>
+        ok (gate.step.Step.Observe (gate.need.Need.Run
+          gate.check.Check.Clippy))
+      | some r1 =>
+        match r1 with
+        | gate.run.Run.Passed =>
+          match observations.tests with
+          | none =>
+            ok (gate.step.Step.Observe (gate.need.Need.Run
+              gate.check.Check.Tests))
+          | some r2 =>
+            match r2 with
+            | gate.run.Run.Passed =>
+              ok (gate.step.Step.Finish gate.reason.Reason.RustPassed)
+            | gate.run.Run.Failed =>
+              ok (gate.step.Step.Finish gate.reason.Reason.TestsFailed)
+        | gate.run.Run.Failed =>
+          ok (gate.step.Step.Finish gate.reason.Reason.ClippyWarned)
+    | gate.run.Run.Failed =>
+      ok (gate.step.Step.Finish gate.reason.Reason.FormattingDiffers)
+
+/-- [fraktory_tool_decision::gate::decide::decide_red]:
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 29:0-45:1 -/
+def gate.decide.decide_red
+  (observations : gate.observations.Observations) : Result gate.step.Step := do
+  match observations.targets with
+  | none =>
+    ok (gate.step.Step.Observe (gate.need.Need.Targets
+      gate.target_rule.TargetRule.RustOrQuint))
+  | some b =>
+    if b
+    then
+      match observations.red_tests with
+      | none =>
+        ok (gate.step.Step.Observe (gate.need.Need.Run
+          gate.check.Check.RedTests))
+      | some r =>
+        match r with
+        | gate.run.Run.Passed =>
+          ok (gate.step.Step.Finish
+            gate.reason.Reason.PassedBeforeImplementation)
+        | gate.run.Run.Failed =>
+          match observations.failure_points_at_change with
+          | none =>
+            ok (gate.step.Step.Observe gate.need.Need.FailurePointsAtChange)
+          | some b1 =>
+            if b1
+            then ok (gate.step.Step.Finish gate.reason.Reason.Red)
+            else
+              ok (gate.step.Step.Finish
+                gate.reason.Reason.FailureUnrelatedToChange)
+    else ok (gate.step.Step.Finish gate.reason.Reason.NoTestChange)
+
+/-- [fraktory_tool_decision::gate::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 17:0-27:1
+    Visibility: public -/
+def gate.decide.decide
+  (kind : gate.gate_kind.GateKind)
+  (observations : gate.observations.Observations) :
+  Result gate.step.Step
+  := do
+  match kind with
+  | gate.gate_kind.GateKind.Red => gate.decide.decide_red observations
+  | gate.gate_kind.GateKind.Rust => gate.decide.decide_rust observations
+  | gate.gate_kind.GateKind.Quint => gate.decide.decide_quint observations
+  | gate.gate_kind.GateKind.QntMutants =>
+    gate.decide.decide_qnt_mutants observations
+  | gate.gate_kind.GateKind.Lean => gate.decide.decide_lean observations
+  | gate.gate_kind.GateKind.Mutants => gate.decide.decide_mutants observations
+
+/-- [fraktory_tool_decision::gate::failure_points::RS]
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 5:0-5:25 -/
+@[global_simps, irreducible]
+def gate.failure_points.RS : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 46#u8, 114#u8, 115#u8 ])
+
+/-- [fraktory_tool_decision::gate::failure_points::QNT]
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 6:0-6:27 -/
+@[global_simps, irreducible]
+def gate.failure_points.QNT : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 46#u8, 113#u8, 110#u8, 116#u8 ])
+
+/-- [fraktory_tool_decision::gate::failure_points::ERROR]
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 7:0-7:30 -/
+@[global_simps, irreducible]
+def gate.failure_points.ERROR : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 5#usize [ 101#u8, 114#u8, 114#u8, 111#u8, 114#u8 ])
+
+/-- [fraktory_tool_decision::gate::failure_points::WARNING]
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 8:0-8:34 -/
+@[global_simps, irreducible]
+def gate.failure_points.WARNING : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      119#u8, 97#u8, 114#u8, 110#u8, 105#u8, 110#u8, 103#u8
+      ])
+
+/-- [fraktory_tool_decision::gate::failure_points::ARROW]
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 9:0-9:29 -/
+@[global_simps, irreducible]
+def gate.failure_points.ARROW : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 45#u8, 45#u8, 62#u8, 32#u8 ])
+
+/-- [fraktory_tool_decision::gate::failure_points::PANICKED_AT]
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 10:0-10:43 -/
+@[global_simps, irreducible]
+def gate.failure_points.PANICKED_AT : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      112#u8, 97#u8, 110#u8, 105#u8, 99#u8, 107#u8, 101#u8, 100#u8, 32#u8,
+      97#u8, 116#u8, 32#u8
+      ])
+
+/-- [fraktory_tool_decision::gate::failure_points::ends_with_qnt]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 176:0-178:1 -/
+def gate.failure_points.ends_with_qnt
+  (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  gate.bytes.line_ends_with text start «end» gate.failure_points.QNT
+
+/-- [fraktory_tool_decision::gate::failure_points::ends_with_rs]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 171:0-173:1 -/
+def gate.failure_points.ends_with_rs
+  (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  gate.bytes.line_ends_with text start «end» gate.failure_points.RS
+
+/-- [fraktory_tool_decision::gate::failure_points::arrow_location]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 186:0-192:1 -/
+def gate.failure_points.arrow_location
+  (log : Slice Std.U8) («at» : Std.Usize) (line_stop : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let b ← gate.bytes.holds_at log «at» gate.failure_points.ARROW
+  if b
+  then
+    let i := Slice.len gate.failure_points.ARROW
+    let i1 ← «at» + i
+    if i1 <= line_stop
+    then
+      let i2 := Slice.len gate.failure_points.ARROW
+      let i3 ← «at» + i2
+      ok (some i3)
+    else ok none
+  else ok none
+
+/-- [fraktory_tool_decision::gate::failure_points::starts_with_warning]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 181:0-183:1 -/
+def gate.failure_points.starts_with_warning
+  (log : Slice Std.U8) (line : Std.Usize) : Result Bool := do
+  gate.bytes.holds_at log line gate.failure_points.WARNING
+
+/-- [fraktory_tool_decision::gate::failure_points::location_names]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 152:0-165:1 -/
+def gate.failure_points.location_names
+  (log : Slice Std.U8) (location : Std.Usize) (location_end : Std.Usize)
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let file_end ← gate.bytes.find_byte log location location_end 58#u8
+  if start <= «end»
+  then
+    if file_end >= location
+    then
+      let i ← file_end - location
+      let i1 ← «end» - start
+      if i = i1
+      then gate.bytes.holds_range_at log location path start «end»
+      else ok false
+    else ok false
+  else ok false
+
+/-- [fraktory_tool_decision::gate::failure_points::panic_location]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 195:0-201:1 -/
+def gate.failure_points.panic_location
+  (log : Slice Std.U8) («at» : Std.Usize) (line_stop : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let b ← gate.bytes.holds_at log «at» gate.failure_points.PANICKED_AT
+  if b
+  then
+    let i := Slice.len gate.failure_points.PANICKED_AT
+    let i1 ← «at» + i
+    if i1 <= line_stop
+    then
+      let i2 := Slice.len gate.failure_points.PANICKED_AT
+      let i3 ← «at» + i2
+      ok (some i3)
+    else ok none
+  else ok none
+
+/-- [fraktory_tool_decision::gate::failure_points::panic_names]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 137:2-149:1 -/
+@[rust_loop_body]
+def gate.failure_points.panic_names_loop.body
+  (log : Slice Std.U8) (line_stop : Std.Usize) (path : Slice Std.U8)
+  (start : Std.Usize) («end» : Std.Usize) («at» : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if «at» < line_stop
+  then
+    let o ← gate.failure_points.panic_location log «at» line_stop
+    match o with
+    | none => let at1 ← «at» + 1#usize
+              ok (cont at1)
+    | some location =>
+      let location_end ← gate.bytes.find_byte log location line_stop 32#u8
+      let b ←
+        gate.failure_points.location_names log location location_end path start
+          «end»
+      if b
+      then ok (done true)
+      else ok (cont location_end)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::gate::failure_points::panic_names]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 137:2-149:1 -/
+@[rust_loop]
+def gate.failure_points.panic_names_loop
+  (log : Slice Std.U8) (line_stop : Std.Usize) (path : Slice Std.U8)
+  (start : Std.Usize) («end» : Std.Usize) («at» : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun at1 => gate.failure_points.panic_names_loop.body log line_stop path
+      start «end» at1)
+    «at»
+
+/-- [fraktory_tool_decision::gate::failure_points::panic_names]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 135:0-149:1 -/
+@[reducible]
+def gate.failure_points.panic_names
+  (log : Slice Std.U8) (line : Std.Usize) (line_stop : Std.Usize)
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  gate.failure_points.panic_names_loop log line_stop path start «end» line
+
+/-- [fraktory_tool_decision::gate::failure_points::skip_spaces]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 128:2-130:3 -/
+@[rust_loop_body]
+def gate.failure_points.skip_spaces_loop.body
+  (log : Slice Std.U8) (line_stop : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if index < line_stop
+  then
+    let i ← Slice.index_usize log index
+    if i = 32#u8
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done index)
+  else ok (done index)
+
+/-- [fraktory_tool_decision::gate::failure_points::skip_spaces]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 128:2-130:3 -/
+@[rust_loop]
+def gate.failure_points.skip_spaces_loop
+  (log : Slice Std.U8) (line_stop : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => gate.failure_points.skip_spaces_loop.body log line_stop
+      index1)
+    index
+
+/-- [fraktory_tool_decision::gate::failure_points::skip_spaces]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 126:0-132:1 -/
+@[reducible]
+def gate.failure_points.skip_spaces
+  (log : Slice Std.U8) (line : Std.Usize) (line_stop : Std.Usize) :
+  Result Std.Usize
+  := do
+  gate.failure_points.skip_spaces_loop log line_stop line
+
+/-- [fraktory_tool_decision::gate::failure_points::upper_or_digit]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 121:0-123:1 -/
+def gate.failure_points.upper_or_digit (byte : Std.U8) : Result Bool := do
+  if byte >= 65#u8
+  then
+    if byte <= 90#u8
+    then ok true
+    else if byte >= 48#u8
+         then ok (byte <= 57#u8)
+         else ok false
+  else if byte >= 48#u8
+       then ok (byte <= 57#u8)
+       else ok false
+
+/-- [fraktory_tool_decision::gate::failure_points::code_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 111:2-118:1 -/
+@[rust_loop_body]
+def gate.failure_points.code_end_loop.body
+  (log : Slice Std.U8) (stop : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if index < stop
+  then
+    let i := Slice.len log
+    if index < i
+    then
+      let i1 ← Slice.index_usize log index
+      let b ← gate.failure_points.upper_or_digit i1
+      if b
+      then let index1 ← index + 1#usize
+           ok (cont index1)
+      else ok (done index)
+    else ok (done index)
+  else ok (done index)
+
+/-- [fraktory_tool_decision::gate::failure_points::code_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 111:2-118:1 -/
+@[rust_loop]
+def gate.failure_points.code_end_loop
+  (log : Slice Std.U8) (stop : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => gate.failure_points.code_end_loop.body log stop index1)
+    index
+
+/-- [fraktory_tool_decision::gate::failure_points::code_end]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 109:0-118:1 -/
+@[reducible]
+def gate.failure_points.code_end
+  (log : Slice Std.U8) («from» : Std.Usize) (stop : Std.Usize) :
+  Result Std.Usize
+  := do
+  gate.failure_points.code_end_loop log stop «from»
+
+/-- [fraktory_tool_decision::gate::failure_points::error_heading]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 92:0-106:1 -/
+def gate.failure_points.error_heading
+  (log : Slice Std.U8) (line : Std.Usize) (line_stop : Std.Usize) :
+  Result Bool
+  := do
+  let b ← gate.bytes.holds_at log line gate.failure_points.ERROR
+  if b
+  then
+    let i := Slice.len gate.failure_points.ERROR
+    let i1 ← line + i
+    if i1 >= line_stop
+    then ok false
+    else
+      let i2 := Slice.len gate.failure_points.ERROR
+      let after ← line + i2
+      let i3 ← Slice.index_usize log after
+      if i3 = 58#u8
+      then ok true
+      else
+        if i3 != 91#u8
+        then ok false
+        else
+          let i4 ← after + 1#usize
+          let index ← gate.failure_points.code_end log i4 line_stop
+          if index > i4
+          then
+            if index < line_stop
+            then
+              let i5 ← line_stop - index
+              if i5 > 1#usize
+              then
+                let i6 ← Slice.index_usize log index
+                if i6 = 93#u8
+                then
+                  let i7 ← index + 1#usize
+                  let i8 ← Slice.index_usize log i7
+                  ok (i8 = 58#u8)
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+  else ok false
+
+/-- [fraktory_tool_decision::gate::failure_points::log_names_file]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 67:2-89:1 -/
+@[rust_loop_body]
+def gate.failure_points.log_names_file_loop.body
+  (log : Slice Std.U8) (path : Slice Std.U8) (start : Std.Usize)
+  («end» : Std.Usize) (in_error : Bool) (line : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i := Slice.len log
+  if line < i
+  then
+    let line_stop ← gate.bytes.line_end log line
+    let b ← gate.failure_points.error_heading log line line_stop
+    if b
+    then
+      let b1 ←
+        gate.failure_points.panic_names log line line_stop path start «end»
+      if b1
+      then ok (done true)
+      else
+        let i1 := Slice.len log
+        if line_stop >= i1
+        then ok (done false)
+        else let line1 ← line_stop + 1#usize
+             ok (cont (true, line1))
+    else
+      let b1 ← gate.failure_points.starts_with_warning log line
+      if b1
+      then
+        let b2 ←
+          gate.failure_points.panic_names log line line_stop path start «end»
+        if b2
+        then ok (done true)
+        else
+          let i1 := Slice.len log
+          if line_stop >= i1
+          then ok (done false)
+          else let line1 ← line_stop + 1#usize
+               ok (cont (false, line1))
+      else
+        if in_error
+        then
+          let i1 ← gate.failure_points.skip_spaces log line line_stop
+          let o ← gate.failure_points.arrow_location log i1 line_stop
+          match o with
+          | none =>
+            let b2 ←
+              gate.failure_points.panic_names log line line_stop path start
+                «end»
+            if b2
+            then ok (done true)
+            else
+              let i2 := Slice.len log
+              if line_stop >= i2
+              then ok (done false)
+              else
+                let line1 ← line_stop + 1#usize
+                ok (cont (in_error, line1))
+          | some location =>
+            let b2 ←
+              gate.failure_points.location_names log location line_stop path
+                start «end»
+            if b2
+            then ok (done true)
+            else
+              let b3 ←
+                gate.failure_points.panic_names log line line_stop path start
+                  «end»
+              if b3
+              then ok (done true)
+              else
+                let i2 := Slice.len log
+                if line_stop >= i2
+                then ok (done false)
+                else
+                  let line1 ← line_stop + 1#usize
+                  ok (cont (in_error, line1))
+        else
+          let b2 ←
+            gate.failure_points.panic_names log line line_stop path start
+              «end»
+          if b2
+          then ok (done true)
+          else
+            let i1 := Slice.len log
+            if line_stop >= i1
+            then ok (done false)
+            else let line1 ← line_stop + 1#usize
+                 ok (cont (in_error, line1))
+  else ok (done false)
+
+/-- [fraktory_tool_decision::gate::failure_points::log_names_file]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 67:2-89:1 -/
+@[rust_loop]
+def gate.failure_points.log_names_file_loop
+  (log : Slice Std.U8) (path : Slice Std.U8) (start : Std.Usize)
+  («end» : Std.Usize) (in_error : Bool) (line : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (in_error1, line1) => gate.failure_points.log_names_file_loop.body log
+      path start «end» in_error1 line1)
+    (in_error, line)
+
+/-- [fraktory_tool_decision::gate::failure_points::log_names_file]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 64:0-89:1 -/
+@[reducible]
+def gate.failure_points.log_names_file
+  (log : Slice Std.U8) (path : Slice Std.U8) (start : Std.Usize)
+  («end» : Std.Usize) :
+  Result Bool
+  := do
+  gate.failure_points.log_names_file_loop log path start «end» false 0#usize
+
+/-- [fraktory_tool_decision::gate::failure_points::log_contains]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 54:2-61:1 -/
+@[rust_loop_body]
+def gate.failure_points.log_contains_loop.body
+  (log : Slice Std.U8) (text : Slice Std.U8) (start : Std.Usize)
+  («end» : Std.Usize) («at» : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len log
+  if «at» < i
+  then
+    let b ← gate.bytes.holds_range_at log «at» text start «end»
+    if b
+    then ok (done true)
+    else let at1 ← «at» + 1#usize
+         ok (cont at1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::gate::failure_points::log_contains]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 54:2-61:1 -/
+@[rust_loop]
+def gate.failure_points.log_contains_loop
+  (log : Slice Std.U8) (text : Slice Std.U8) (start : Std.Usize)
+  («end» : Std.Usize) («at» : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun at1 => gate.failure_points.log_contains_loop.body log text start
+      «end» at1)
+    «at»
+
+/-- [fraktory_tool_decision::gate::failure_points::log_contains]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 52:0-61:1 -/
+@[reducible]
+def gate.failure_points.log_contains
+  (log : Slice Std.U8) (text : Slice Std.U8) (start : Std.Usize)
+  («end» : Std.Usize) :
+  Result Bool
+  := do
+  gate.failure_points.log_contains_loop log text start «end» 0#usize
+
+/-- [fraktory_tool_decision::gate::failure_points::base_name_start]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 42:2-49:1 -/
+@[rust_loop_body]
+def gate.failure_points.base_name_start_loop.body
+  (text : Slice Std.U8) (start : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if index > start
+  then
+    let i ← index - 1#usize
+    let i1 ← Slice.index_usize text i
+    if i1 = 47#u8
+    then ok (done index)
+    else ok (cont i)
+  else ok (done start)
+
+/-- [fraktory_tool_decision::gate::failure_points::base_name_start]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 42:2-49:1 -/
+@[rust_loop]
+def gate.failure_points.base_name_start_loop
+  (text : Slice Std.U8) (start : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun index1 => gate.failure_points.base_name_start_loop.body text start
+      index1)
+    index
+
+/-- [fraktory_tool_decision::gate::failure_points::base_name_start]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 40:0-49:1 -/
+@[reducible]
+def gate.failure_points.base_name_start
+  (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  gate.failure_points.base_name_start_loop text start «end»
+
+/-- [fraktory_tool_decision::gate::failure_points::failure_points_at_change]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 20:2-37:1
+    Visibility: public -/
+@[rust_loop_body]
+def gate.failure_points.failure_points_at_change_loop.body
+  (log : Slice Std.U8) (changed : Slice Std.U8) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len changed
+  if start < i
+  then
+    let «end» ← gate.bytes.line_end changed start
+    let b ← gate.failure_points.ends_with_rs changed start «end»
+    if b
+    then
+      let b1 ← gate.failure_points.log_names_file log changed start «end»
+      if b1
+      then ok (done true)
+      else
+        let i1 := Slice.len changed
+        if «end» >= i1
+        then ok (done false)
+        else let start1 ← «end» + 1#usize
+             ok (cont start1)
+    else
+      let b1 ← gate.failure_points.ends_with_qnt changed start «end»
+      if b1
+      then
+        let i1 ← gate.failure_points.base_name_start changed start «end»
+        let b2 ← gate.failure_points.log_contains log changed i1 «end»
+        if b2
+        then ok (done true)
+        else
+          let i2 := Slice.len changed
+          if «end» >= i2
+          then ok (done false)
+          else let start1 ← «end» + 1#usize
+               ok (cont start1)
+      else
+        let i1 := Slice.len changed
+        if «end» >= i1
+        then ok (done false)
+        else let start1 ← «end» + 1#usize
+             ok (cont start1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::gate::failure_points::failure_points_at_change]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 20:2-37:1
+    Visibility: public -/
+@[rust_loop]
+def gate.failure_points.failure_points_at_change_loop
+  (log : Slice Std.U8) (changed : Slice Std.U8) (start : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun start1 => gate.failure_points.failure_points_at_change_loop.body log
+      changed start1)
+    start
+
+/-- [fraktory_tool_decision::gate::failure_points::failure_points_at_change]:
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 18:0-37:1
+    Visibility: public -/
+@[reducible]
+def gate.failure_points.failure_points_at_change
+  (log : Slice Std.U8) (changed : Slice Std.U8) : Result Bool := do
+  gate.failure_points.failure_points_at_change_loop log changed 0#usize
+
+/-- [fraktory_tool_decision::gate::gate_kind::{fraktory_tool_decision::gate::gate_kind::GateKind}::target_rule]:
+    Source: 'crates/fraktory-tool-decision/src/gate/gate_kind.rs', lines 26:2-34:3
+    Visibility: public -/
+def gate.gate_kind.GateKind.target_rule
+  (self : gate.gate_kind.GateKind) :
+  Result (Option gate.target_rule.TargetRule)
+  := do
+  match self with
+  | gate.gate_kind.GateKind.Red =>
+    ok (some gate.target_rule.TargetRule.RustOrQuint)
+  | gate.gate_kind.GateKind.Rust => ok none
+  | gate.gate_kind.GateKind.Quint =>
+    ok (some gate.target_rule.TargetRule.RustOrQuint)
+  | gate.gate_kind.GateKind.QntMutants =>
+    ok (some gate.target_rule.TargetRule.Qnt)
+  | gate.gate_kind.GateKind.Lean =>
+    ok (some gate.target_rule.TargetRule.VerifiedByLean)
+  | gate.gate_kind.GateKind.Mutants =>
+    ok (some gate.target_rule.TargetRule.ProductionRust)
+
+/-- [fraktory_tool_decision::gate::line_span::LineSpan]
+    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 10:0-13:1
+    Visibility: public -/
+structure gate.line_span.LineSpan where
+  start : Std.Usize
+  len : Std.Usize
+
+/-- [fraktory_tool_decision::gate::line_span::{impl core::clone::Clone for fraktory_tool_decision::gate::line_span::LineSpan}::clone]:
+    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 9:16-9:21
+    Visibility: public -/
+def gate.line_span.LineSpan.Insts.CoreCloneClone.clone
+  (self : gate.line_span.LineSpan) : Result gate.line_span.LineSpan := do
+  ok self
+
+/-- Trait implementation: [fraktory_tool_decision::gate::line_span::{impl core::clone::Clone for fraktory_tool_decision::gate::line_span::LineSpan}]
+    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 9:16-9:21 -/
+@[reducible]
+def gate.line_span.LineSpan.Insts.CoreCloneClone : core.clone.Clone
+  gate.line_span.LineSpan := {
+  clone := gate.line_span.LineSpan.Insts.CoreCloneClone.clone
+}
+
+/-- [fraktory_tool_decision::gate::line_span::{fraktory_tool_decision::gate::line_span::LineSpan}::EMPTY]
+    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 17:2-17:59 -/
+@[global_simps, irreducible]
+def gate.line_span.LineSpan.EMPTY : gate.line_span.LineSpan :=
+  { start := 0#usize, len := 0#usize }
+
+/-- [fraktory_tool_decision::gate::outcome::Outcome]
+    Source: 'crates/fraktory-tool-decision/src/gate/outcome.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive gate.outcome.Outcome where
+| Success : gate.outcome.Outcome
+| PartialSuccess : gate.outcome.Outcome
+| Retry : gate.outcome.Outcome
+| Fail : gate.outcome.Outcome
+| Skipped : gate.outcome.Outcome
+
+/-- [fraktory_tool_decision::gate::reason::{fraktory_tool_decision::gate::reason::Reason}::outcome]:
+    Source: 'crates/fraktory-tool-decision/src/gate/reason.rs', lines 63:2-88:3
+    Visibility: public -/
+def gate.reason.Reason.outcome
+  (self : gate.reason.Reason) : Result gate.outcome.Outcome := do
+  match self with
+  | gate.reason.Reason.NoTestChange => ok gate.outcome.Outcome.Retry
+  | gate.reason.Reason.PassedBeforeImplementation =>
+    ok gate.outcome.Outcome.Retry
+  | gate.reason.Reason.FailureUnrelatedToChange =>
+    ok gate.outcome.Outcome.Retry
+  | gate.reason.Reason.Red => ok gate.outcome.Outcome.Success
+  | gate.reason.Reason.FormattingDiffers => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.ClippyWarned => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.TestsFailed => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.RustPassed => ok gate.outcome.Outcome.Success
+  | gate.reason.Reason.NoRustOrQuintChange => ok gate.outcome.Outcome.Skipped
+  | gate.reason.Reason.ModelCheckFailed => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.ModelConformanceFailed => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.QuintPassed => ok gate.outcome.Outcome.Success
+  | gate.reason.Reason.NoQntChange => ok gate.outcome.Outcome.Skipped
+  | gate.reason.Reason.MutateModelTaskMissing => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.QntMutantSurvived => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.QntMutantsRejected => ok gate.outcome.Outcome.Success
+  | gate.reason.Reason.NoLeanChange => ok gate.outcome.Outcome.Skipped
+  | gate.reason.Reason.LeanFailed => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.LeanPassed => ok gate.outcome.Outcome.Success
+  | gate.reason.Reason.NoProductionChange => ok gate.outcome.Outcome.Skipped
+  | gate.reason.Reason.AllMutantsCaught => ok gate.outcome.Outcome.Success
+  | gate.reason.Reason.MutantsTimedOut =>
+    ok gate.outcome.Outcome.PartialSuccess
+  | gate.reason.Reason.MutantsMissed => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.BaselineFailed => ok gate.outcome.Outcome.Fail
+  | gate.reason.Reason.MutantsExited _ => ok gate.outcome.Outcome.Fail
+
+/-- [fraktory_tool_decision::gate::stderr_plan::TAIL_LINES]
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 6:0-6:33
+    Visibility: public -/
+@[global_simps, irreducible]
+def gate.stderr_plan.TAIL_LINES : Std.Usize := 40#usize
+
+/-- [fraktory_tool_decision::gate::stderr_plan::LINE_BYTES]
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 8:0-8:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def gate.stderr_plan.LINE_BYTES : Std.Usize := 300#usize
+
+/-- [fraktory_tool_decision::gate::stderr_plan::STDERR_LIMIT]
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 14:0-14:39
+    Visibility: public -/
+@[global_simps, irreducible]
+def gate.stderr_plan.STDERR_LIMIT : Std.Usize := 21840#usize
+
+/-- [fraktory_tool_decision::gate::stderr_plan::HEADER_LIMIT]
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 17:0-17:81
+    Visibility: public -/
+@[global_simps, irreducible]
+def gate.stderr_plan.HEADER_LIMIT : Result Std.Usize := do
+  let i ← gate.stderr_plan.STDERR_LIMIT - 1#usize
+  let i1 ← gate.stderr_plan.LINE_BYTES + 1#usize
+  let i2 ← gate.stderr_plan.TAIL_LINES * i1
+  i - i2
+
+/-- [fraktory_tool_decision::gate::stderr_plan::StderrPlan]
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 26:0-31:1
+    Visibility: public -/
+structure gate.stderr_plan.StderrPlan where
+  header_len : Std.Usize
+  lines : Array gate.line_span.LineSpan 40#usize
+  count : Std.Usize
+
+/-- [fraktory_tool_decision::gate::stderr_plan::tail_start]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 88:2-98:1 -/
+@[rust_loop_body]
+def gate.stderr_plan.tail_start_loop.body
+  (log : Slice Std.U8) (newlines : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if index > 0#usize
+  then
+    let i ← index - 1#usize
+    let i1 ← Slice.index_usize log i
+    if i1 = 10#u8
+    then
+      let newlines1 ← newlines + 1#usize
+      if newlines1 = gate.stderr_plan.TAIL_LINES
+      then ok (done index)
+      else ok (cont (newlines1, i))
+    else ok (cont (newlines, i))
+  else ok (done 0#usize)
+
+/-- [fraktory_tool_decision::gate::stderr_plan::tail_start]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 88:2-98:1 -/
+@[rust_loop]
+def gate.stderr_plan.tail_start_loop
+  (log : Slice Std.U8) (newlines : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (newlines1, index1) => gate.stderr_plan.tail_start_loop.body log
+      newlines1 index1)
+    (newlines, index)
+
+/-- [fraktory_tool_decision::gate::stderr_plan::tail_start]:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 85:0-98:1 -/
+def gate.stderr_plan.tail_start
+  (log : Slice Std.U8) (content_end : Std.Usize) : Result Std.Usize := do
+  let i := Slice.len log
+  let index ← if content_end > i
+                then ok (Slice.len log)
+                else ok content_end
+  gate.stderr_plan.tail_start_loop log 0#usize index
+
+/-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::new]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 44:4-56:3
+    Visibility: public -/
+@[rust_loop_body]
+def gate.stderr_plan.StderrPlan.new_loop.body
+  (log : Slice Std.U8) (content_end : Std.Usize)
+  (a : Array gate.line_span.LineSpan 40#usize) (i : Std.Usize)
+  (start : Std.Usize) :
+  Result (ControlFlow ((Array gate.line_span.LineSpan 40#usize) × Std.Usize ×
+    Std.Usize) ((Array gate.line_span.LineSpan 40#usize) × Std.Usize))
+  := do
+  if i < gate.stderr_plan.TAIL_LINES
+  then
+    let «end» ← gate.bytes.line_end log start
+    let end1 ← if «end» > content_end
+                 then ok content_end
+                 else ok «end»
+    let len ← end1 - start
+    let i1 ←
+      if len > gate.stderr_plan.LINE_BYTES
+      then ok gate.stderr_plan.LINE_BYTES
+      else ok len
+    let (_, index_mut_back) ← Array.index_mut_usize a i
+    let i2 ← i + 1#usize
+    if end1 >= content_end
+    then let a1 := index_mut_back { start, len := i1 }
+         ok (done (a1, i2))
+    else
+      let start1 ← end1 + 1#usize
+      let a1 := index_mut_back { start, len := i1 }
+      ok (cont (a1, i2, start1))
+  else ok (done (a, i))
+
+/-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::new]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 44:4-56:3
+    Visibility: public -/
+@[rust_loop]
+def gate.stderr_plan.StderrPlan.new_loop
+  (log : Slice Std.U8) (a : Array gate.line_span.LineSpan 40#usize)
+  (i : Std.Usize) (content_end : Std.Usize) (start : Std.Usize) :
+  Result ((Array gate.line_span.LineSpan 40#usize) × Std.Usize)
+  := do
+  loop
+    (fun (a1, i1, start1) => gate.stderr_plan.StderrPlan.new_loop.body log
+      content_end a1 i1 start1)
+    (a, i, start)
+
+/-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::new]:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 36:2-56:3
+    Visibility: public -/
+def gate.stderr_plan.StderrPlan.new
+  (header_len : Std.Usize) (log : Slice Std.U8) :
+  Result gate.stderr_plan.StderrPlan
+  := do
+  let i ← gate.stderr_plan.HEADER_LIMIT
+  let header_len1 ← if header_len > i
+                      then ok i
+                      else ok header_len
+  let a := Array.repeat 40#usize gate.line_span.LineSpan.EMPTY
+  let b ← core.slice.Slice.is_empty log
+  if b
+  then ok { header_len := header_len1, lines := a, count := 0#usize }
+  else
+    let i1 := Slice.len log
+    let i2 ← i1 - 1#usize
+    let i3 ← Slice.index_usize log i2
+    let content_end ←
+      if i3 = 10#u8
+      then let i4 := Slice.len log
+           i4 - 1#usize
+      else ok (Slice.len log)
+    let start ← gate.stderr_plan.tail_start log content_end
+    let (a1, i4) ←
+      gate.stderr_plan.StderrPlan.new_loop log a 0#usize content_end start
+    ok { header_len := header_len1, lines := a1, count := i4 }
+
+/-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::written]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 75:4-78:5
+    Visibility: public -/
+@[rust_loop_body]
+def gate.stderr_plan.StderrPlan.written_loop.body
+  (a : Array gate.line_span.LineSpan 40#usize) (i : Std.Usize)
+  (total : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if index < i
+  then
+    if index < gate.stderr_plan.TAIL_LINES
+    then
+      let ls ← Array.index_usize a index
+      let i1 ← ls.len + 1#usize
+      let total1 ← total + i1
+      let index1 ← index + 1#usize
+      ok (cont (total1, index1))
+    else ok (done total)
+  else ok (done total)
+
+/-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::written]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 75:4-78:5
+    Visibility: public -/
+@[rust_loop]
+def gate.stderr_plan.StderrPlan.written_loop
+  (a : Array gate.line_span.LineSpan 40#usize) (i : Std.Usize)
+  (total : Std.Usize) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (total1, index1) => gate.stderr_plan.StderrPlan.written_loop.body a i
+      total1 index1)
+    (total, index)
+
+/-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::written]:
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 72:2-80:3
+    Visibility: public -/
+def gate.stderr_plan.StderrPlan.written
+  (self : gate.stderr_plan.StderrPlan) : Result Std.Usize := do
+  let total ← self.header_len + 1#usize
+  gate.stderr_plan.StderrPlan.written_loop self.lines self.count total 0#usize
+
+/-- [fraktory_tool_decision::gate::target_rule::RS]
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 8:0-8:25 -/
+@[global_simps, irreducible]
+def gate.target_rule.RS : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 46#u8, 114#u8, 115#u8 ])
+
+/-- [fraktory_tool_decision::gate::target_rule::QNT]
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 9:0-9:27 -/
+@[global_simps, irreducible]
+def gate.target_rule.QNT : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 46#u8, 113#u8, 110#u8, 116#u8 ])
+
+/-- [fraktory_tool_decision::gate::target_rule::LEAN_PROOFS]
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 10:0-10:49 -/
+@[global_simps, irreducible]
+def gate.target_rule.LEAN_PROOFS : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 18#usize [
+      118#u8, 101#u8, 114#u8, 105#u8, 102#u8, 105#u8, 99#u8, 97#u8, 116#u8,
+      105#u8, 111#u8, 110#u8, 47#u8, 108#u8, 101#u8, 97#u8, 110#u8, 47#u8
+      ])
+
+/-- [fraktory_tool_decision::gate::target_rule::CRATES]
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 11:0-11:33 -/
+@[global_simps, irreducible]
+def gate.target_rule.CRATES : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8
+      ])
+
+/-- [fraktory_tool_decision::gate::target_rule::SRC]
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 12:0-12:28 -/
+@[global_simps, irreducible]
+def gate.target_rule.SRC : Slice Std.U8 :=
+  Array.to_slice (Array.make 5#usize [ 47#u8, 115#u8, 114#u8, 99#u8, 47#u8 ])
+
+/-- [fraktory_tool_decision::gate::target_rule::production_rust]:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 91:0-102:1 -/
+def gate.target_rule.production_rust
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len changed
+    if «end» > i
+    then ok false
+    else
+      let b ← gate.bytes.holds_at changed start gate.target_rule.CRATES
+      if b
+      then
+        let i1 := Slice.len gate.target_rule.CRATES
+        let name_start ← start + i1
+        let name_end ← gate.bytes.find_byte changed name_start «end» 47#u8
+        if name_end = name_start
+        then ok false
+        else
+          if name_end >= «end»
+          then ok false
+          else
+            let b1 ←
+              gate.bytes.holds_at changed name_end gate.target_rule.SRC
+            if b1
+            then
+              let i2 := Slice.len gate.target_rule.SRC
+              let rest ← name_end + i2
+              if rest <= «end»
+              then
+                let i3 ← «end» - rest
+                let i4 := Slice.len gate.target_rule.RS
+                if i3 >= i4
+                then
+                  let i5 := Slice.len gate.target_rule.RS
+                  let i6 ← «end» - i5
+                  gate.bytes.holds_at changed i6 gate.target_rule.RS
+                else ok false
+              else ok false
+            else ok false
+      else ok false
+
+/-- [fraktory_tool_decision::gate::translate_dir::TRANSLATE]
+    Source: 'crates/fraktory-tool-decision/src/gate/translate_dir.rs', lines 5:0-5:41 -/
+@[global_simps, irreducible]
+def gate.translate_dir.TRANSLATE : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      32#u8, 32#u8, 116#u8, 114#u8, 97#u8, 110#u8, 115#u8, 108#u8, 97#u8,
+      116#u8, 101#u8, 32#u8
+      ])
+
+/-- [fraktory_tool_decision::gate::translate_dir::dir_start]:
+    Source: 'crates/fraktory-tool-decision/src/gate/translate_dir.rs', lines 55:0-61:1 -/
+def gate.translate_dir.dir_start
+  (script : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let b ← gate.bytes.holds_at script start gate.translate_dir.TRANSLATE
+  if b
+  then
+    let i := Slice.len gate.translate_dir.TRANSLATE
+    let i1 ← start + i
+    if i1 <= «end»
+    then
+      let i2 := Slice.len gate.translate_dir.TRANSLATE
+      let i3 ← start + i2
+      ok (some i3)
+    else ok none
+  else ok none
+
+/-- [fraktory_tool_decision::gate::translate_dir::TranslateDir]
+    Source: 'crates/fraktory-tool-decision/src/gate/translate_dir.rs', lines 10:0-17:1
+    Visibility: public -/
+structure gate.translate_dir.TranslateDir where
+  start : Std.Usize
+  «end» : Std.Usize
+  next : Std.Usize
+
+/-- [fraktory_tool_decision::gate::translate_dir::{fraktory_tool_decision::gate::translate_dir::TranslateDir}::find]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/translate_dir.rs', lines 27:4-39:3
+    Visibility: public -/
+@[rust_loop_body]
+def gate.translate_dir.TranslateDir.find_loop.body
+  (script : Slice Std.U8) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option gate.translate_dir.TranslateDir))
+  := do
+  let i := Slice.len script
+  if start < i
+  then
+    let «end» ← gate.bytes.line_end script start
+    let i1 := Slice.len script
+    let next ← if «end» < i1
+                 then «end» + 1#usize
+                 else ok «end»
+    let o ← gate.translate_dir.dir_start script start «end»
+    match o with
+    | none => ok (cont next)
+    | some dir_start =>
+      let dir_end ← gate.bytes.find_byte script dir_start «end» 32#u8
+      if dir_end < «end»
+      then ok (done (some { start := dir_start, «end» := dir_end, next }))
+      else ok (cont next)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::gate::translate_dir::{fraktory_tool_decision::gate::translate_dir::TranslateDir}::find]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/translate_dir.rs', lines 27:4-39:3
+    Visibility: public -/
+@[rust_loop]
+def gate.translate_dir.TranslateDir.find_loop
+  (script : Slice Std.U8) (start : Std.Usize) :
+  Result (Option gate.translate_dir.TranslateDir)
+  := do
+  loop
+    (fun start1 => gate.translate_dir.TranslateDir.find_loop.body script
+      start1)
+    start
+
+/-- [fraktory_tool_decision::gate::translate_dir::{fraktory_tool_decision::gate::translate_dir::TranslateDir}::find]:
+    Source: 'crates/fraktory-tool-decision/src/gate/translate_dir.rs', lines 25:2-39:3
+    Visibility: public -/
+@[reducible]
+def gate.translate_dir.TranslateDir.find
+  (script : Slice Std.U8) («from» : Std.Usize) :
+  Result (Option gate.translate_dir.TranslateDir)
+  := do
+  gate.translate_dir.TranslateDir.find_loop script «from»
+
+/-- [fraktory_tool_decision::gate::target_rule::under_translated_crate]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 70:2-87:1 -/
+@[rust_loop_body]
+def gate.target_rule.under_translated_crate_loop.body
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (verify_lean : Slice Std.U8) («from» : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len verify_lean
+  if «from» < i
+  then
+    let o ← gate.translate_dir.TranslateDir.find verify_lean «from»
+    match o with
+    | none => ok (done false)
+    | some dir =>
+      let b ←
+        gate.bytes.holds_range_at changed start verify_lean dir.start dir.end
+      if b
+      then
+        if start <= «end»
+        then
+          let i1 := Slice.len changed
+          if «end» <= i1
+          then
+            let i2 ← dir.end - dir.start
+            let i3 ← «end» - start
+            if i2 < i3
+            then
+              let i4 ← start + i2
+              let i5 ← Slice.index_usize changed i4
+              if i5 = 47#u8
+              then ok (done true)
+              else ok (cont dir.next)
+            else ok (cont dir.next)
+          else ok (cont dir.next)
+        else ok (cont dir.next)
+      else ok (cont dir.next)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::gate::target_rule::under_translated_crate]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 70:2-87:1 -/
+@[rust_loop]
+def gate.target_rule.under_translated_crate_loop
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (verify_lean : Slice Std.U8) («from» : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun from1 => gate.target_rule.under_translated_crate_loop.body changed
+      start «end» verify_lean from1)
+    «from»
+
+/-- [fraktory_tool_decision::gate::target_rule::under_translated_crate]:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 68:0-87:1 -/
+@[reducible]
+def gate.target_rule.under_translated_crate
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (verify_lean : Slice Std.U8) :
+  Result Bool
+  := do
+  gate.target_rule.under_translated_crate_loop changed start «end»
+    verify_lean 0#usize
+
+/-- [fraktory_tool_decision::gate::target_rule::proofs_prefix]:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 63:0-65:1 -/
+def gate.target_rule.proofs_prefix
+  (changed : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let b ← gate.bytes.holds_at changed start gate.target_rule.LEAN_PROOFS
+  if b
+  then
+    let i := Slice.len gate.target_rule.LEAN_PROOFS
+    let i1 ← start + i
+    ok (i1 <= «end»)
+  else ok false
+
+/-- [fraktory_tool_decision::gate::target_rule::{fraktory_tool_decision::gate::target_rule::TargetRule}::matches]:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 32:2-41:3
+    Visibility: public -/
+def gate.target_rule.TargetRule.matches
+  (self : gate.target_rule.TargetRule) (changed : Slice Std.U8)
+  (start : Std.Usize) («end» : Std.Usize) (verify_lean : Slice Std.U8) :
+  Result Bool
+  := do
+  match self with
+  | gate.target_rule.TargetRule.RustOrQuint =>
+    let b ←
+      gate.bytes.line_ends_with changed start «end» gate.target_rule.RS
+    if b
+    then ok true
+    else gate.bytes.line_ends_with changed start «end» gate.target_rule.QNT
+  | gate.target_rule.TargetRule.Qnt =>
+    gate.bytes.line_ends_with changed start «end» gate.target_rule.QNT
+  | gate.target_rule.TargetRule.VerifiedByLean =>
+    let b ← gate.target_rule.proofs_prefix changed start «end»
+    if b
+    then ok true
+    else
+      gate.target_rule.under_translated_crate changed start «end» verify_lean
+  | gate.target_rule.TargetRule.ProductionRust =>
+    gate.target_rule.production_rust changed start «end»
+
+/-- [fraktory_tool_decision::gate::target_rule::{fraktory_tool_decision::gate::target_rule::TargetRule}::any]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 48:4-59:3
+    Visibility: public -/
+@[rust_loop_body]
+def gate.target_rule.TargetRule.any_loop.body
+  (self : gate.target_rule.TargetRule) (changed : Slice Std.U8)
+  (verify_lean : Slice Std.U8) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len changed
+  if start < i
+  then
+    let «end» ← gate.bytes.line_end changed start
+    let b ←
+      gate.target_rule.TargetRule.matches self changed start «end»
+        verify_lean
+    if b
+    then ok (done true)
+    else
+      let i1 := Slice.len changed
+      if «end» >= i1
+      then ok (done false)
+      else let start1 ← «end» + 1#usize
+           ok (cont start1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::gate::target_rule::{fraktory_tool_decision::gate::target_rule::TargetRule}::any]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 48:4-59:3
+    Visibility: public -/
+@[rust_loop]
+def gate.target_rule.TargetRule.any_loop
+  (self : gate.target_rule.TargetRule) (changed : Slice Std.U8)
+  (verify_lean : Slice Std.U8) (start : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun start1 => gate.target_rule.TargetRule.any_loop.body self changed
+      verify_lean start1)
+    start
+
+/-- [fraktory_tool_decision::gate::target_rule::{fraktory_tool_decision::gate::target_rule::TargetRule}::any]:
+    Source: 'crates/fraktory-tool-decision/src/gate/target_rule.rs', lines 46:2-59:3
+    Visibility: public -/
+@[reducible]
+def gate.target_rule.TargetRule.any
+  (self : gate.target_rule.TargetRule) (changed : Slice Std.U8)
+  (verify_lean : Slice Std.U8) :
+  Result Bool
+  := do
+  gate.target_rule.TargetRule.any_loop self changed verify_lean 0#usize
+
+/-- [fraktory_tool_decision::gate::translate_dir::{fraktory_tool_decision::gate::translate_dir::TranslateDir}::readable]:
+    Source: 'crates/fraktory-tool-decision/src/gate/translate_dir.rs', lines 44:2-49:3
+    Visibility: public -/
+def gate.translate_dir.TranslateDir.readable
+  (script : Slice Std.U8) : Result Bool := do
+  let o ← gate.translate_dir.TranslateDir.find script 0#usize
+  match o with
+  | none => ok false
+  | some first =>
+    if first.end > first.start
+    then ok true
+    else
+      let o1 ← gate.translate_dir.TranslateDir.find script first.next
+      ok (core.option.Option.is_some o1)
+
 /-- [fraktory_tool_decision::merge_pr::activity_source::ActivitySource]
     Source: 'crates/fraktory-tool-decision/src/merge_pr/activity_source.rs', lines 5:0-12:1
     Visibility: public -/

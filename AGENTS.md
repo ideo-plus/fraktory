@@ -22,7 +22,7 @@
 - 流す前に、5分の load average が35未満であることを確かめる。
 - 流す前に、`/Users/j5ik2o/.local/bin/heavy-queue status` で `--exclusive`（独占）の札が実行中でないことを確かめる。実行中なら、独占の計測の数字の意味を守るため、終わるまで待つ。
 
-2つ目は、`scripts/takt/merge-pr.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。理由は [docs/tooling.md](docs/tooling.md) にあります。
+2つ目は、`scripts/takt/merge-pr.sh` と `scripts/takt/gate.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。`gate.sh` は、中で動かす cargo、Quint、Lean も包まないので、手元で流すときは `heavy-queue run -- scripts/takt/gate.sh <ゲート>` と入口ごと包みます。理由は [docs/tooling.md](docs/tooling.md) にあります。
 
 ## ロジックは Rust に寄せる
 
@@ -49,7 +49,7 @@ TAKT の工程に渡しているコーディングの規則と設計の知識は
 
 規則の中身は次の文書にあります。ここには写しません。
 
-- [docs/tooling.md](docs/tooling.md): `tools/` と `scripts/` のツールの組み方と、merge-pr の移行の記録
+- [docs/tooling.md](docs/tooling.md): `tools/` と `scripts/` のツールの組み方と、merge-pr と gate の移行の記録
 - [docs/syn-check.md](docs/syn-check.md): syn-check で `crates` の Rust のコードに守らせる規則（再エクスポートの形、1ファイル1型など）
 - [docs/requirements/README.md](docs/requirements/README.md): 要求の書き方と、タグによる追跡の検査
 - [docs/lean-verification.md](docs/lean-verification.md): Charon と Aeneas で Lean に変換して証明する手順

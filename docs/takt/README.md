@@ -88,6 +88,8 @@ policy の `coding`、`testing` と knowledge の `architecture` は、`.takt/fa
 
 ## 検査ゲート
 
+`scripts/takt/gate.sh <ゲート>` は `cargo xtask gate <ゲート>` を動かすだけの入口で、判断は `crates/fraktory-tool-decision` の `gate` に、検査を走らせる部分は xtask にある（[tooling.md](../tooling.md)）。引数、標準出力の1語、`.takt/gate-logs/<ゲート>.log`、終了コードの約束は入口が保つ。
+
 `scripts/takt/gate.sh <ゲート>` は、base からの差分で対象を決める。コミットしていない変更と未追跡のファイルも差分に含める（TAKT は workflow の完了までコミットしない）。
 
 TAKT はタスクを `origin` を外した複製で動かし、基点のブランチを、複製元から fetch したときは `refs/takt/base/<基点>` に、しなかったときは `clone --branch` で写した `refs/heads/<基点>` に置く。ゴールのタスクの基点はゴールのブランチ（`takt/<日時>-goal-<ゴールの ID の先頭8桁>`）で、その複製に `main` は無い。基点の名前は固定コマンドに渡らないので、`gate.sh` は `refs/takt/base/*`、`origin/main`、`main`、`takt/*-goal-<ゴールの ID の先頭8桁>` の順に ref を探し、最初に見つかったものと HEAD の merge-base を base にする。同じ順位に候補が複数あれば、推測せずに止まる。複製の形ごとの選び方は `mise run test-takt-gate-base` で確かめられる（CI でも動く）。

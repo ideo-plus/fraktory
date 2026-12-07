@@ -2,5 +2,6 @@ import FraktoryVerification.Attractor.EdgeWeight
 import FraktoryVerification.Attractor.MaxRetries
 import FraktoryVerification.Attractor.NodeId
 import FraktoryVerification.Attractor.Timeout
+import FraktoryVerification.Tooling.Gate
 import FraktoryVerification.Tooling.MergePr
 import FraktoryVerification.Quint.Generated.ValueRulesObligations

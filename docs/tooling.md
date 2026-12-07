@@ -2,7 +2,7 @@
 
 `tools/` と `scripts/` のツールの判断にバグがあると、開発が止まります。fraktor-rs では、シェルや Node で書いたツールの判断がたびたびバグり、テストでも拾い切れませんでした。fraktory では、ツールの処理を Rust に寄せ、判断の部分を入出力を持たない純粋なライブラリに分けて、プロパティベーステストと Aeneas（Lean）の証明の対象にします。
 
-最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。
+最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。2つ目は、TAKT の workflow `fraktory-domain-vo` の検査ゲート（`scripts/takt/gate.sh`）の判断です（#54）。
 
 ## 3つの層
 
@@ -120,3 +120,66 @@ TAKT は `merge` 工程を、ビルドのキャッシュが無い新しい複製
 判断のライブラリ、翻訳のライブラリ、xtask は外部の crate に依存しないので、ビルドは数秒で終わります。期限の 300 秒に対して、再評価を待つ最大の 240 秒を足しても余裕があります。このときの PR は CI の途中だったので、結果はどちらも RETRY で、再評価の待ちは含みません。
 
 入口のビルドは heavy-queue で包みません。heavy-queue の待ちは1時間を超えることがあり、工程の期限を確実に超えるためです。ビルドは数秒で、メモリも小さいので、包まないことにしました。
+
+## 移行の記録（gate）
+
+TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました（#54）。Quint のモデルを先に書き、MBT、Lean の証明の順に進めた最初のツールです。
+
+### 置き場所と分け方
+
+判断は、merge-pr と同じ `crates/fraktory-tool-decision` の `gate` モジュールに置きました。入出力を持たない判断という性質が同じで、同じ crate なら `scripts/verify-lean.sh` の translate の行、Lean の生成物、CI の Lean のジョブの差分の判定、syn-check の対象に、そのまま載るためです。crate を分けると、そのどれにも足す必要がありました。
+
+| 層 | 置いたもの |
+| --- | --- |
+| 判断のライブラリ（`gate`） | 差分から各ゲートの対象を決める規則（`TargetRule`）、検査の結果から Outcome を決める処理（`decide`）、標準エラーに出す量の計画（`StderrPlan`）、`verify-lean.sh` の translate の行の読み方（`TranslateDir`）、red の失敗の場所の読み方（`failure_points_at_change`）、base の候補の選び方（`BaseChoice`） |
+| xtask（`cargo xtask gate`） | git の差分と未追跡のファイル、ref の候補と merge-base、検査のコマンドの実行とログへの書き出し、`mise tasks ls`、`in-diff.patch`、`missed.txt` の有無、利用者に見せる理由の文、`last-failure.txt` |
+| 入口（`scripts/takt/gate.sh`） | `HOME` の補い、xtask のビルド、作業ディレクトリを検査するリポジトリにして xtask を動かすこと |
+
+参照モデルは `models/tooling/gate.qnt`、MBT の driver は `crates/fraktory-tool-decision/tests/gate_mbt.rs`、`.qnt` の変異は `models/tooling/gate.mutants.json`（6つ）、Lean の証明は `verification/lean/FraktoryVerification/Tooling/Gate.lean` です。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+
+前の `gate.sh` の `grep -E`、`sed`、`tail | cut`、`awk` と、移した関数が同じ入力で同じ結果になることは、`crates/fraktory-tool-decision/tests/gate_shell.rs` が前のコマンドを C ロケールで動かして確かめます。
+
+### 移すときに変えたこと
+
+判断の規則は変えていません。次の5点だけ、前の `gate.sh` と出力が変わりえます。
+
+- 標準エラーに出すログの各行は、300 バイトで切ります。前の `gate.sh` の `cut -c1-300` は、UTF-8 のロケールでは 300 文字、C ロケールでは 300 バイトで切っていました。TAKT は固定コマンドに `LANG` を渡さない（渡すのは `PATH`、`SHELL`、`TMPDIR` などだけ）ので、TAKT の中では前から 300 バイトでした。手元の UTF-8 の端末で流したときだけ、日本語を含む行の切れ方が変わります。
+- 理由の行を 9,799 バイトで切ります（`HEADER_LIMIT`）。理由の行は決まった文と、リポジトリのパス（mutants）か `verify-lean.sh` の crate のディレクトリ（lean）だけなので、実際には 1KiB にも届かず、切られることはありません。どの入力でも上限を超えないことを証明するために入れました。上限の 21,840 バイトは、TAKT が出力を UTF-8 として読んで不正なバイトを3バイトの U+FFFD に数えることから決めました（3 × 21,840 + 15 = 65,535）。
+- 使い方の誤りの文は、呼び出したパス（`$0`）ではなく `scripts/takt/gate.sh` と書きます。終了コード 2 は同じです。
+- 変更したファイルを読む `git diff --name-only` か `git ls-files` が失敗したら、Outcome を出さずに終了コード 1 で止まります。前の `gate.sh` は、その失敗が `[[ -z "$(…)" ]]` の中にあって `set -e` が効かず、空の一覧として読んで SKIPPED を返していました（手元で `git diff` を失敗させて確かめました）。変更が分からないまま SKIPPED にすると検査を飛ばしてしまうので、判定できなかったものとして止めるように変えました（#64 のレビュー）。
+- lean の対象は、`verify-lean.sh` の crate のディレクトリを文字どおりの前置きとして比べます。前の `gate.sh` はディレクトリを `grep -E` の式にそのまま埋めていたので、ディレクトリに `.` などがあれば別の意味になりえました。今のディレクトリには特別な文字が無いので、結果は同じです。
+
+入口は xtask をビルドしてから動かすので、タスクが `crates/fraktory-tool-decision` か `xtask` をビルドできない形に壊すと、ゲートは Outcome を返さずに 0 以外で終わり、TAKT の工程は ABORT になります。前の `gate.sh` はビルドに頼らなかったので、これは新しく生まれた止まり方です。merge-pr.sh も同じ形です。
+
+### heavy-queue をどこで包むか
+
+前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます。理由は次の3つです。
+
+- TAKT の工程の期限は 30〜60 分で、heavy-queue の待ちは1時間を超えることがあります。ゲートの中で包むと、待つだけで期限を超えて ABORT になります。
+- TAKT は固定コマンドに `HEAVY_QUEUE_HELD` を渡しません（渡すのは許可した名前の環境変数だけ）。ゲートの中で包むと、外側で包んでいてもそれを知れずに入れ子になり、止まります。
+- AGENTS.md は cargo、Quint、Lean を包むと定めているので、エージェントは入口ごと包みます。ゲートの中でも包むと入れ子になります。
+
+入口の xtask のビルドも、merge-pr.sh と同じ理由で包みません。TAKT が動かすゲートが順番待ちの外で走るのは、移行の前と同じです。
+
+### docs/aeneas-guide.md と違う書き方を選んだところ
+
+- ループは `-loops-to-rec` で抽出していません。`verify-lean.sh` は crate ごとに Aeneas を1回動かすので、付けると merge_pr のループの証明（`loop.spec_decr_nat`）も書き直しになります。gate の証明も同じ `loop.spec_decr_nat` で書きました。切り替えるときは crate 全体をまとめて行います。
+- 判断の型に `#[derive(Debug, Clone, Copy, PartialEq, Eq)]` を付けました。Charon は `--start-from` から辿れるものだけを変換し、これらの実装は判断の関数から呼ばれないので、生成物に入りません（生成物に `PartialEq` と `Debug` は現れません）。テストの `assert_eq!` に使います。merge_pr と同じです。
+- ループの中の早い `return` を、補助の関数に分けていません（`line_end` など）。固定した版の Aeneas は `loop` の形でそのまま変換し、証明も書けました。
+
+### 判断をわざと崩したときの結果
+
+1か所ずつ崩し、proptest と例のテスト、MBT、Lean の証明がどれも落ちることを確かめました（#54）。
+
+| 崩し方 | proptest と例のテスト | MBT | Lean |
+| --- | --- | --- | --- |
+| `decide` の rust のゲートで、clippy の失敗を見ない（`Some(Run::Failed)` と `Some(Run::Passed)` の腕を `Some(_) => {}` の1つにまとめる） | `a_failed_check_never_succeeds`、`success_needs_every_check` | `runGate` で `outcome` が `FAIL` と `SUCCESS`、`reason` が `ClippyWarned` と `RustPassed` に食い違う | `decide_rust_failed`、`decide_rust_success` |
+| `StderrPlan::new` で、理由の行を `STDERR_LIMIT` を超えるときだけ切る | `stderr_stays_within_the_limit`（最小の反例は理由の行が 11,643 バイト）、`stderr_shows_the_last_forty_lines_cut_to_three_hundred_bytes` | `planStderr` で `stderr_bytes` が 9,839 と 9,840 に食い違う | `new_spec` |
+
+`.qnt` を崩したときは、`quint verify` か MBT が落ちます。lean のゲートが対象の無いときに SUCCESS を返すように崩すと、`quint verify --invariant gateInvariant` と `--inductive-invariant gateInductive` がどちらも違反を見つけ、MBT は `runGate` で `outcome` が `SUCCESS` と `SKIPPED` に食い違いました。`mise run mutate-model` の6つの変異は、どれも宣言した不変条件と action、項目で拒否されます（手元で 225 秒）。
+
+### 移行の前と後の Outcome
+
+TAKT と同じ形の複製（`origin` を外し、base を `refs/takt/base/` に置く）で、同じ変更に main の `gate.sh` と移した `gate.sh` を順に流し、標準出力の語と終了コードを比べました（#54）。変更なし、`fraktory-domain` の本番コードと `.qnt` の変更、整形していない失敗するテストの3つの場面で、6つのゲートのどれも同じ Outcome を返しました（red の SUCCESS と RETRY、rust の SUCCESS と FAIL、quint、qnt-mutants、lean、mutants の SUCCESS と SKIPPED）。手順と結果の表は #64 にあります。
+
+流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、同じマシンの別の Apalache とのポート 8822 の取り合いです。ゲートを並行に流すと、`quint verify` は同じポートを取り合って落ちることがあります。

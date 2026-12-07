@@ -292,7 +292,10 @@ dependencies = [
 name = "fraktory-tool-decision"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "proptest",
+ "quint-connect",
+ "serde",
 ]
 
 [[package]]

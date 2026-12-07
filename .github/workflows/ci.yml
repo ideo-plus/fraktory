@@ -139,14 +139,14 @@ jobs:
         id: workspace_tests
         run: mise exec -- cargo test --workspace --locked
 
-  # .qnt の変異検査は CI で約25分かかるので、check と並べて別のジョブで動かし、関係するファイルが
-  # 変わったときだけ走らせる。トリガーの paths で絞ると、スキップされたジョブが必須の検査を満たしてしまう。
-  # ジョブの中で判定する（scripts/mutate-model-changes.sh）。
+  # .qnt の変異検査は CI で約25分（Attractor の値の規則）と、手元で約4分（検査ゲートの判断）かかるので、check と並べて
+  # 別のジョブで動かし、関係するファイルが変わったときだけ走らせる。トリガーの paths で絞ると、スキップされたジョブが
+  # 必須の検査を満たしてしまう。ジョブの中で判定する（scripts/mutate-model-changes.sh）。
   qnt-mutants:
     name: Quint model mutations
     if: ${{ !inputs.lean-only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     outputs:
       check-result: ${{ steps.mutate.outcome }}
     steps:

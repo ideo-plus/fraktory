@@ -20,6 +20,10 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `merge_pr::decide`（マージの判断。中で呼ぶ `CommitId::same` も辿られる）
 - `merge_pr::CheckState::of`（必須のチェックの実行ごとの bucket の要約）
 - `merge_pr::Reason::outcome`（理由ごとの結果の語）
+- `gate::decide`、`gate::Reason::outcome`、`gate::GateKind::target_rule`（検査ゲートの Outcome の判断）
+- `gate::TargetRule::any`、`gate::TranslateDir::readable`（差分から対象を決める処理と、`verify-lean.sh` の translate の行の読み方）
+- `gate::StderrPlan::new` と `written`（標準エラーに出す量）
+- `gate::failure_points_at_change`、`gate::BaseChoice::of`（red の失敗の場所の読み方と、base の候補の選び方）
 
 `crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
@@ -31,7 +35,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
-- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に置きます。
+- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に置きます。`Gate.lean` の定理は `models/tooling/gate.qnt` の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。
 - `verification/lean/FraktoryVerification/Quint/` は、Quint のモデルから生成した命題と、その証明です。Aeneas の生成物とは別の仕組みで、生成物は `Quint/Generated/` に置きます。翻訳の表と検査は [quint-lean.md](quint-lean.md) にあります。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
@@ -98,10 +102,18 @@ mise run verify-lean
 | `merge_pr::decide` | 未解決のスレッドが1件でもあれば、マージを求めず、SUCCESS も PARTIAL_SUCCESS も返さない | `MergePr.lean` の `decide_unresolved_spec` |
 | `merge_pr::decide` | PR が OPEN で HEAD の確認を通り、必須のチェックのどれかが終わっておらず、失敗したチェックが無ければ RETRY。Fraktory CI Gate が終わっていなければ、Check unresolved comments に関係なく RETRY | `MergePr.lean` の `decide_not_finished_spec`、`decide_ci_gate_not_finished_spec` |
 | `merge_pr::decide` | 求めるのは、まだ観測していないものだけ（呼び出し側のループが止まる） | `MergePr.lean` の `decide_observe_spec` |
+| `gate::Reason::outcome` | 理由ごとの結果の語は、証明の側に書いた表（`GateOutcomeOf`）と一致する | `Gate.lean` の `Reason.outcome_spec` |
+| `gate::decide` | どの入力でも panic しない | `Gate.lean` の `decide_no_panic` |
+| `gate::decide` | 対象のファイルが1つも無いゲートは、red なら RETRY、rust 以外のほかのゲートなら SKIPPED で終わり、SUCCESS にならない（Quint の `noTargetIsSkipped`） | `Gate.lean` の `noTargetIsSkipped` |
+| `gate::decide` | 検査が1つでも失敗したら、SUCCESS も PARTIAL_SUCCESS も返さない（Quint の `failedCheckNeverSucceeds`） | `Gate.lean` の `failedCheckNeverSucceeds` |
+| `gate::decide` | SUCCESS は、ゲートのすべての検査が通ったときだけ返す（Quint の `successNeedsEveryCheck`） | `Gate.lean` の `successNeedsEveryCheck` |
+| `gate::decide` | 求めるのは、まだ観測していないものだけ（`cargo xtask gate` のループが止まる） | `Gate.lean` の `decide_observe_spec` |
+| `gate::StderrPlan::new` と `written` | どの理由の行の長さとログでも panic せず（`StderrPlan` と `LineSpan` のフィールドは crate の外から書けないので、`written` に渡る計画は必ず `new` が作ったもの）、書く量は 21,840 バイト以下で、その3倍に標準出力の語を足しても 65,536 バイトを超えない（Quint の `stderrWithinLimit`） | `Gate.lean` の `stderrWithinLimit`（補題 `new_spec`、`written_spec`、`tail_start_spec`、`line_end_spec`） |
+| `gate::TargetRule::any`、`gate::TranslateDir::find` と `readable`、`gate::failure_points_at_change`、`gate::BaseChoice::of`、`gate::GateKind::target_rule` | どの入力（変更したファイルの一覧、`verify-lean.sh`、ログ、ref の候補の数）でも panic しない | `Gate.lean` の `any_no_panic`、`find_spec`、`readable_no_panic`、`failure_points_no_panic`、`base_choice_no_panic`、`target_rule_spec` |
 
-単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。Rust の側を壊すと証明が落ちるようにするためです。
+単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。
 
-証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、それ以外は PR2 で確認）。
+証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、`gate` の行は #54、それ以外は PR2 で確認）。
 
 | 壊し方 | 落ちた証明 |
 | --- | --- |
@@ -114,6 +126,8 @@ mise run verify-lean
 | `check_identifier` のループの開始を `index = 2` にする（2文字目を見ない） | `NodeId.lean` の `check_identifier_spec` |
 | `check_identifier` の先頭の検査に `is_identifier_continue` を使う | `NodeId.lean` の `is_identifier_start_spec`（`is_identifier_start` が使われなくなり生成されない）と `check_identifier_spec` |
 | `merge_pr::decide` から未解決のスレッドの判定（`if threads.unresolved > 0`）を外す（#46） | `MergePr.lean` の `decide_success_spec` と `decide_merge_spec`（`↑threads.unresolved = 0` を示せない） |
+| `gate::decide` の rust のゲートで、clippy の失敗を見ない（`Some(Run::Failed)` と `Some(Run::Passed)` の腕を `Some(_) => {}` の1つにまとめる）（#54） | `Gate.lean` の `decide_rust_failed` と `decide_rust_success`（`failedCheckNeverSucceeds` と `successNeedsEveryCheck` の補題） |
+| `gate::StderrPlan::new` で、理由の行を `STDERR_LIMIT` を超えるときだけ切る（#54） | `Gate.lean` の `new_spec`（理由の行が 9,799 バイト以下であることを示せない） |
 
 ## 導入方式の比較
 
@@ -181,6 +195,8 @@ schedule の実行が失敗したときは、issue を立てます。この job 
 - 配列の `==`（`[u8; 20]` の比較）は標準ライブラリの trait の実装を呼ぶので使わず、添字の `while` で1バイトずつ比べます（`CommitId::same`）。固定長の配列の添字は `Array.index_usize` になり、axiom になりません。
 - `if !cond { match … }` の後に続く処理は、Aeneas が `if` の両方の枝に複製します（`decide` の、番号を渡したときと渡さないときの枝）。生成物は長くなりますが、証明は場合分けの数が増えるだけです。
 - `match` の分岐ごとに別の借用（スライスの切れ端）を返して合流させる書き方は、`Could not match the contexts` で変換が止まります。分岐では長さなどの値だけを決め、切り分けは1か所で行います。
+- スライスの定数（`const RS: &[u8] = b".rs";`）を、ループを持つ関数の中で読むと、Aeneas が `Joining region abstractions containing shared loans whose shared value contains borrows is not supported yet` か、`InterpBorrows.ml` の `Unreachable` で止まります（#54）。定数はループを持たない小さな関数の中だけで読み、ループのある関数はその関数を呼びます（`gate::target_rule` の `production_rust`、`gate::translate_dir` の `dir_start`）。
+- 関数の引数の名前が crate の最上位のモジュールの名前と同じ（`gate` モジュールの関数の引数 `gate`）だと、生成物の `match` で `gate.gate_kind.GateKind.Red` が引数のフィールドの参照と解釈され、Lean でビルドできません（#54）。引数の名前を変えます（`decide` の `kind`）。
 - derive した `Ord`（i64 の newtype）の `cmp` は、Aeneas のライブラリの `core.cmp.impls.OrdI64.cmp`（`compare x.val y.val`）を呼ぶ定義になり、そのまま証明できます。`u64::from(u32)` は `FromU64U32.from` になり、値の補題 `from_val_eq` があります。
 
 Aeneas の lakefile は、環境変数 `CI` があると `AeneasMeta` を共有ライブラリにしません。Aeneas のリリースのビルド済みファイルは `CI` なしで作られているため、`CI` があると各モジュールの trace の入力（`import dynlibs`）が食い違い、Lake が Aeneas の Lean ライブラリをソースからビルドし直します（GitHub Actions で約6分）。そのため `scripts/verify-lean.sh` は `CI` を外して Lake を実行します。

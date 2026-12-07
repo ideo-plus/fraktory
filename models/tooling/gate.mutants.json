@@ -1,0 +1,63 @@
+{
+  "spec": "models/tooling/gate.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "gate_mbt",
+  "actions": ["init", "runGate", "planStderr"],
+  "state_fields": ["gate_name", "has_target", "outcome", "reason", "stderr_bytes"],
+  "invariants": [
+    "noTargetIsSkipped",
+    "failedCheckNeverSucceeds",
+    "successNeedsEveryCheck",
+    "stderrWithinLimit"
+  ],
+  "mutants": [
+    {
+      "id": "quint-without-target-succeeds",
+      "replace": { "from": "if (not(targets)) (Skipped, \"NoRustOrQuintChange\")", "to": "if (not(targets)) (Success, \"NoRustOrQuintChange\")" },
+      "expect": {
+        "violated_invariants": ["noTargetIsSkipped", "successNeedsEveryCheck"],
+        "mbt": { "action": "runGate", "item": "outcome" }
+      }
+    },
+    {
+      "id": "lean-failure-partially-succeeds",
+      "replace": { "from": "else if (not(o.verify_lean)) (Fail, \"LeanFailed\")", "to": "else if (not(o.verify_lean)) (PartialSuccess, \"LeanFailed\")" },
+      "expect": {
+        "violated_invariants": ["failedCheckNeverSucceeds"],
+        "mbt": { "action": "runGate", "item": "outcome" }
+      }
+    },
+    {
+      "id": "rust-ignores-clippy",
+      "replace": { "from": "else if (not(o.clippy)) (Fail, \"ClippyWarned\")", "to": "else if (false) (Fail, \"ClippyWarned\")" },
+      "expect": {
+        "violated_invariants": ["failedCheckNeverSucceeds", "successNeedsEveryCheck"],
+        "mbt": { "action": "runGate", "item": "outcome" }
+      }
+    },
+    {
+      "id": "header-not-cut",
+      "replace": { "from": "min(headerLen, HEADER_LIMIT) + 1", "to": "headerLen + 1" },
+      "expect": {
+        "violated_invariants": ["stderrWithinLimit"],
+        "mbt": { "action": "planStderr", "item": "stderr_bytes" }
+      }
+    },
+    {
+      "id": "qnt-mutants-named-with-underscore",
+      "replace": { "from": "| QntMutants => \"qnt-mutants\"", "to": "| QntMutants => \"qnt_mutants\"" },
+      "expect": {
+        "violated_invariants": [],
+        "mbt": { "action": "runGate", "item": "parse" }
+      }
+    },
+    {
+      "id": "production-rust-outside-src",
+      "replace": { "from": "p.dirs[2] == \"src\"", "to": "p.dirs[2] != \"src\"" },
+      "expect": {
+        "violated_invariants": [],
+        "mbt": { "action": "runGate", "item": "has_target" }
+      }
+    }
+  ]
+}

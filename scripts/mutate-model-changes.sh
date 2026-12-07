@@ -5,7 +5,7 @@
 #
 # 標準出力に true（走らせる）か false（飛ばす）を書き、比べたファイルを標準エラーに書く。
 # pull_request と merge_group では、base から HEAD までに、参照モデル、変異の定義、変異検査の本体、
-# MBT の driver、MBT が照合する値オブジェクト、検査の道具のどれかが変わったときだけ true にする。
+# MBT の driver、MBT が照合する値オブジェクトとゲートの判断、検査の道具のどれかが変わったときだけ true にする。
 # main への push、手動の実行、定期実行、比べられる base がないときは、変更に関係なく true にする。
 set -euo pipefail
 
@@ -35,6 +35,9 @@ files=$(git diff --name-only "$base" HEAD -- \
   crates/fraktory-domain/tests/value_rules_mbt.rs \
   crates/fraktory-domain/src/attractor.rs \
   crates/fraktory-domain/src/attractor \
+  crates/fraktory-tool-decision/tests/gate_mbt.rs \
+  crates/fraktory-tool-decision/src/gate.rs \
+  crates/fraktory-tool-decision/src/gate \
   .github/workflows/ci.yml \
   .github/actions/quint-evaluator \
   mise.toml)
