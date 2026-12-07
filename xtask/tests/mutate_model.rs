@@ -113,6 +113,7 @@ impl Repo {
       .args(args)
       .current_dir(&self.dir)
       .env("PATH", path)
+      .env("FRAKTORY_HEAVY_QUEUE", "")
       .output()
       .expect("xtask runs")
   }
@@ -199,4 +200,43 @@ fn usage_errors_exit_with_their_codes() {
   assert_eq!(repo.run(&["mutate-model"]).status.code(), Some(2));
   assert_eq!(repo.run(&["mutate-model-changes"]).status.code(), Some(1));
   assert_eq!(repo.run(&["mutate-model-changes", ""]).status.code(), Some(1));
+}
+
+#[test]
+fn mutate_model_wraps_quint_verify_with_heavy_queue_when_local() {
+  let repo = Repo::new("hq-wrap", SPEC, &definition(&rejected_mutants()));
+  let log = repo.dir.join("hq.log");
+  let hq = repo.dir.join("bin/heavy-queue");
+  fs::write(
+    &hq,
+    "#!/bin/sh\n\
+     printf '%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
+     while [ $# -gt 0 ]; do\n\
+       if [ \"$1\" = \"--\" ]; then shift; break; fi\n\
+       shift\n\
+     done\n\
+     exec \"$@\"\n",
+  )
+  .expect("heavy-queue stub is written");
+  fs::set_permissions(&hq, fs::Permissions::from_mode(0o755)).expect("heavy-queue stub is executable");
+
+  let path = format!("{}:{}", repo.dir.join("bin").display(), env::var("PATH").unwrap_or_default());
+  let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["mutate-model", "def.json"])
+    .current_dir(&repo.dir)
+    .env("PATH", path)
+    .env("FRAKTORY_HEAVY_QUEUE", &hq)
+    .env("HQ_LOG", &log)
+    .env_remove("CI")
+    .env_remove("HEAVY_QUEUE_HELD")
+    .output()
+    .expect("xtask runs");
+  assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+  let calls = fs::read_to_string(&log).expect("hq log is written");
+  let lines: Vec<&str> = calls.lines().collect();
+  assert_eq!(lines.len(), 6, "3 mutants x 2 invariants: {calls}");
+  for line in lines {
+    assert!(line.starts_with("run --kind apalache -- "), "unexpected heavy-queue call: {line}");
+    assert!(line.contains("quint verify --max-steps 5 --invariant "), "missing quint verify: {line}");
+  }
 }

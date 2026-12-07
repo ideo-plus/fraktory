@@ -87,10 +87,10 @@ run = [
 description = "Attractor、検査ゲート、変異検査の参照モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）。ゲートと変異検査の不変条件は帰納的な不変条件としても確かめる"
 depends = ["check-model"]
 run = [
-  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant valueRulesInvariant models/attractor/value_rules.qnt",
-  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant gateInvariant models/tooling/gate.qnt",
-  "quint verify --inductive-invariant gateInductive models/tooling/gate.qnt",
-  "quint verify --inductive-invariant mutateModelInductive models/tooling/mutate_model.qnt",
+  "cargo xtask quint-verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant valueRulesInvariant models/attractor/value_rules.qnt",
+  "cargo xtask quint-verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant gateInvariant models/tooling/gate.qnt",
+  "cargo xtask quint-verify --inductive-invariant gateInductive models/tooling/gate.qnt",
+  "cargo xtask quint-verify --inductive-invariant mutateModelInductive models/tooling/mutate_model.qnt",
 ]
 
 [tasks.mutate-model]

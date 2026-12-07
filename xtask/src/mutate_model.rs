@@ -34,7 +34,7 @@ use fraktory_tool_decision::mutate_model::{
 };
 use quint_lean::Json;
 
-use crate::quint_lean::repository_root;
+use crate::{quint_lean::repository_root, quint_verify};
 
 const USAGE: &str = "使い方: cargo xtask mutate-model <変異の定義の JSON>";
 const PARSE_ITEM: &str = "parse";
@@ -580,8 +580,7 @@ fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String
   let mut violated = Vec::new();
   for invariant in &definition.invariants {
     let ran = run_tool(
-      Command::new("quint")
-        .args(["verify", "--max-steps", VERIFY_MAX_STEPS, "--invariant", invariant, &definition.spec])
+      quint_verify::command(["--max-steps", VERIFY_MAX_STEPS, "--invariant", invariant, &definition.spec])
         .current_dir(copy),
     )?;
     if ran.success {
