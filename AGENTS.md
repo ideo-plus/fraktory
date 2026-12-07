@@ -4,9 +4,9 @@
 
 この Mac では、重い処理を `heavy-queue` に渡し、マシン全体の順番待ちに並べて動かします。
 
-- 重い処理は、すべて `/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>` で包みます。cargo のビルドと試験、clippy を動かす aislop、Quint、Lean の lake・Charon・Aeneas、計測、ベンチ、Docker のビルドなどがこれに当たります。
-- `quint verify`（Apalache）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...` で包みます。`mise run verify-model` と `mise run mutate-model` は、手元の Mac では `cargo xtask quint-verify` を通じて自動でこの形に包みます。同じ種類の札は Mac 全体で同時1本になり、ほかの種類の札や通常の札とは上限まで並んで走ります。`--kind` と `--priority`、および `--kind` と `--exclusive` は併用できません。
-- 計測とベンチ、および Lean のビルド・変換（今のところ独占の札のまま）には `--exclusive` を付けます。ほかに何も走っていないときに単独で動きます。
+- 重い処理は、すべて `/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>` で包みます。cargo のビルドと試験、clippy を動かす aislop、Quint（`quint run` など）、Docker のビルドなどがこれに当たります（`quint verify` と Lean・計測・ベンチは下の専用の札を使います）。
+- `quint verify`（Apalache）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...` で包みます。`mise run verify-model` と `mise run mutate-model` は、手元の Mac では `cargo xtask verify-model`・`cargo xtask mutate-model` を通じて、実行全体で `--kind apalache` の札を1枚だけ取って流します。同じ種類の札は Mac 全体で同時1本になり、ほかの種類の札や通常の札とは上限まで並んで走ります。`--kind` と `--priority`、および `--kind` と `--exclusive` は併用できません。
+- 計測とベンチ、および Lean のビルド・変換（`lake build`・Charon・Aeneas・`mise run verify-lean`・`mise run lean-build`。今のところ独占の札のまま）には `--exclusive` を付けます。ほかに何も走っていないときに単独で動きます。
 - 重い処理を列の外で、裏で流しっぱなしにしません。
 - 列の状態は `/Users/j5ik2o/.local/bin/heavy-queue status` で見ます。同時数の上限の設定ファイルには触りません。
 - `heavy-queue run` の中から `heavy-queue run` を呼ぶと、新しく並ばずに親の枠で動きます。ただし、通常の枠の中から `--exclusive` を付けて呼ぶとエラーで終わります。`--kind <種類>` も、親が同じ種類か `--exclusive` の枠でない限り終了コード 2 で終わります。そのため、`--exclusive` や `--kind apalache` が要る処理（`mise run verify-model`、`mise run mutate-model`、`scripts/takt/gate.sh quint`、`scripts/takt/gate.sh qnt-mutants` など）を外側で包むときは、外側の `heavy-queue run` に同じ札（`--exclusive` や `--kind apalache`）を付けます。`env -i` などで環境変数 `HEAVY_QUEUE_HELD` が引き継がれないと、親の枠で動けずに並び直し、枠が埋まっていれば自分の枠が空くのを待って止まります。
