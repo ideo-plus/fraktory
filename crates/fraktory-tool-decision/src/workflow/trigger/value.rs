@@ -25,7 +25,13 @@ impl Value {
   /// Whether the value counts as true: everything but `undefined`, `null`, `false`, `0`, and the empty string.
   #[must_use]
   pub const fn truthy(self) -> bool {
-    !matches!(self, Self::Undefined | Self::Null | Self::Bool(false) | Self::Number(0) | Self::Text(0))
+    match self {
+      | Self::Undefined | Self::Null => false,
+      | Self::Bool(value) => value,
+      | Self::Number(value) => value != 0,
+      | Self::Text(id) => id != 0,
+      | Self::Object(_) => true,
+    }
   }
 
   /// Whether `==` holds: two strings equal ignoring case, or two values of the same kind with the same content. A

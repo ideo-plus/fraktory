@@ -117,3 +117,5 @@ const fn equal_range(text: &[u8], start: usize, end: usize, expected: &[u8]) -> 
   }
   true
 }
+
+const _: () = assert!(PARENT_LEN == PARENT.len());

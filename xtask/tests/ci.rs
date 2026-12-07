@@ -332,7 +332,13 @@ fn the_gate_decides_and_prints_as_before() {
       }
     }
   }
-  let all = [("CI_RESULT", "success"), ("CHECK_RESULT", "success"), ("AISLOP_RESULT", "success"), ("LEAN_RESULT", "success"), ("QNT_MUTANTS_RESULT", "success")];
+  let all = [
+    ("CI_RESULT", "success"),
+    ("CHECK_RESULT", "success"),
+    ("AISLOP_RESULT", "success"),
+    ("LEAN_RESULT", "success"),
+    ("QNT_MUTANTS_RESULT", "success"),
+  ];
   let passed = new(&dir.0, &dir.0, &["ci-gate", "success", "success", "success", "success", "success"], &all);
   assert_eq!(passed, old(&dir.0, &dir.0, GATE, &all));
   assert!(passed.success);
@@ -379,8 +385,12 @@ fn the_merge_group_status_is_published_as_before() {
           ("GITHUB_REPOSITORY", "o/r"),
           ("GH_FAIL", fail),
         ];
-        let mut after =
-          new(&dir.0, &dir.0, &["merge-group-status", result, number, "abc123", "https://github.com/o/r/actions/runs/1"], &env);
+        let mut after = new(
+          &dir.0,
+          &dir.0,
+          &["merge-group-status", result, number, "abc123", "https://github.com/o/r/actions/runs/1"],
+          &env,
+        );
         let before = old(&dir.0, &dir.0, STATUS, &env);
         // 新しい命令は、GitHub が受け取った後に published=true を書く（失敗のときだけ動く段が上書きしないため）。
         let published = if fail.is_empty() { "published=true\n" } else { "" };

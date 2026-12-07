@@ -10,7 +10,7 @@ name: Review Thread Resolution
 # workflow_dispatch も通す）。merge_group は merge-group-pr で受け、PR 番号を取り出して再評価し、
 # マージキューのコミット（merge_group.head_sha）にも Check unresolved comments を載せる。
 # ボットの本文の無いレビューとレビューの edited も評価する。
-# 購読の形は scripts/test-workflow-triggers.mjs で確かめる。
+# 購読の形は cargo xtask workflow-triggers（mise run test-workflow-triggers）で確かめる。
 on:
   pull_request:
     branches: [main]
@@ -53,25 +53,26 @@ jobs:
         chatgpt-codex-connector	Codex Review Summary
       ci_ref: v2
 
+  # 判断は cargo xtask merge-group-pr と merge-group-status にある。xtask を動かすので checkout する。
+  # この job が落ちると merge-group-review は飛ばされ、merge-group-status が failure を載せる。
   merge-group-pr:
     name: Resolve queued PR
     if: ${{ github.event_name == 'merge_group' }}
-    permissions: {}
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       number: ${{ steps.parse.outputs.number }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Parse PR number from the merge group ref
         id: parse
         env:
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
-        run: |
-          if [[ ! "$HEAD_REF" =~ ^refs/heads/gh-readonly-queue/main/pr-([0-9]+)-[0-9a-f]+$ ]]; then
-            printf '::error::Unexpected merge group ref: %s\n' "$HEAD_REF"
-            exit 1
-          fi
-          echo "number=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+        run: cargo xtask merge-group-pr "$HEAD_REF"
 
   merge-group-review:
     needs: merge-group-pr
@@ -85,33 +86,47 @@ jobs:
       extra_ignored_auto_report_author_patterns: *ignored_report_authors
       ci_ref: v2
 
+  # 判断の段が status を載せられなかったときは、最後の段が failure を理由つきで載せ、必ず結果を出す。判断の段が
+  # 載せた後（published が true）には動かず、載せた status を上書きしない。
   merge-group-status:
     name: Publish merge group status
     needs: [merge-group-pr, merge-group-review]
     if: ${{ always() && github.event_name == 'merge_group' }}
     permissions:
+      contents: read
       statuses: write
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v6
+        id: checkout
+        with:
+          persist-credentials: false
+      - name: Build xtask
+        id: build
+        run: cargo build --quiet --locked --package xtask
       - name: Publish Check unresolved comments on the merge group head
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           REVIEW_RESULT: ${{ needs.merge-group-review.result }}
           PR_NUMBER: ${{ needs.merge-group-pr.outputs.number }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: cargo xtask merge-group-status "$REVIEW_RESULT" "$PR_NUMBER" "$HEAD_SHA" "$RUN_URL"
+      - name: Publish failure when the review state was not published
+        if: ${{ failure() && steps.publish.outputs.published != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DESCRIPTION: >-
+            ${{ steps.checkout.outcome != 'success' && 'The checkout failed before the review state was published.'
+            || steps.build.outcome != 'success' && 'Building cargo xtask failed before the review state was published.'
+            || 'Publishing the review state failed.' }}
         run: |
-          if [[ "$REVIEW_RESULT" == success ]]; then
-            state=success
-            description="PR #${PR_NUMBER} has no unresolved review state."
-          else
-            state=failure
-            description="PR #${PR_NUMBER:-?} review-state check returned ${REVIEW_RESULT:-<missing>}."
-          fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
-            -f state="$state" \
+            -f state=failure \
             -f context='Check unresolved comments' \
-            -f description="$description" \
+            -f description="$DESCRIPTION" \
             -f target_url="$RUN_URL" >/dev/null
-          printf 'Published %s on %s\n' "$state" "$HEAD_SHA"
