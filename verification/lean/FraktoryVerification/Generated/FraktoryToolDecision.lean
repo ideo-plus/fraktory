@@ -255,10 +255,19 @@ inductive gate.check.Check where
 | MutateModel : gate.check.Check
 | VerifyLean : gate.check.Check
 
+/-- [fraktory_tool_decision::gate::decide::MUTANTS_MISSED]
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 6:0-6:30 -/
+@[global_simps, irreducible] def gate.decide.MUTANTS_MISSED : Std.U32 := 2#u32
+
 /-- [fraktory_tool_decision::gate::decide::MUTANTS_TIMED_OUT]
     Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 8:0-8:33 -/
 @[global_simps, irreducible]
 def gate.decide.MUTANTS_TIMED_OUT : Std.U32 := 3#u32
+
+/-- [fraktory_tool_decision::gate::decide::MUTANTS_BASELINE_FAILED]
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 10:0-10:39 -/
+@[global_simps, irreducible]
+def gate.decide.MUTANTS_BASELINE_FAILED : Std.U32 := 4#u32
 
 /-- [fraktory_tool_decision::gate::reason::Reason]
     Source: 'crates/fraktory-tool-decision/src/gate/reason.rs', lines 7:0-58:1
@@ -360,7 +369,7 @@ inductive gate.gate_kind.GateKind where
 | Mutants : gate.gate_kind.GateKind
 
 /-- [fraktory_tool_decision::gate::decide::decide_mutants]:
-    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 114:0-138:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/decide.rs', lines 114:0-142:1 -/
 def gate.decide.decide_mutants
   (observations : gate.observations.Observations) : Result gate.step.Step := do
   match observations.targets with
@@ -382,16 +391,17 @@ def gate.decide.decide_mutants
             then ok (gate.step.Step.Finish gate.reason.Reason.MutantsMissed)
             else ok (gate.step.Step.Finish gate.reason.Reason.MutantsTimedOut)
         else
-          match status with
-          | 0#uscalar =>
-            ok (gate.step.Step.Finish gate.reason.Reason.AllMutantsCaught)
-          | 2#uscalar =>
-            ok (gate.step.Step.Finish gate.reason.Reason.MutantsMissed)
-          | 4#uscalar =>
-            ok (gate.step.Step.Finish gate.reason.Reason.BaselineFailed)
-          | _ =>
-            ok (gate.step.Step.Finish (gate.reason.Reason.MutantsExited
-              status))
+          if status = 0#u32
+          then ok (gate.step.Step.Finish gate.reason.Reason.AllMutantsCaught)
+          else
+            if status = gate.decide.MUTANTS_MISSED
+            then ok (gate.step.Step.Finish gate.reason.Reason.MutantsMissed)
+            else
+              if status = gate.decide.MUTANTS_BASELINE_FAILED
+              then ok (gate.step.Step.Finish gate.reason.Reason.BaselineFailed)
+              else
+                ok (gate.step.Step.Finish (gate.reason.Reason.MutantsExited
+                  status))
     else ok (gate.step.Step.Finish gate.reason.Reason.NoProductionChange)
 
 /-- [fraktory_tool_decision::gate::decide::decide_lean]:
@@ -1148,21 +1158,21 @@ def gate.gate_kind.GateKind.target_rule
     ok (some gate.target_rule.TargetRule.ProductionRust)
 
 /-- [fraktory_tool_decision::gate::line_span::LineSpan]
-    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 5:0-10:1
+    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 10:0-13:1
     Visibility: public -/
 structure gate.line_span.LineSpan where
   start : Std.Usize
   len : Std.Usize
 
 /-- [fraktory_tool_decision::gate::line_span::{impl core::clone::Clone for fraktory_tool_decision::gate::line_span::LineSpan}::clone]:
-    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 4:16-4:21
+    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 9:16-9:21
     Visibility: public -/
 def gate.line_span.LineSpan.Insts.CoreCloneClone.clone
   (self : gate.line_span.LineSpan) : Result gate.line_span.LineSpan := do
   ok self
 
 /-- Trait implementation: [fraktory_tool_decision::gate::line_span::{impl core::clone::Clone for fraktory_tool_decision::gate::line_span::LineSpan}]
-    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 4:16-4:21 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 9:16-9:21 -/
 @[reducible]
 def gate.line_span.LineSpan.Insts.CoreCloneClone : core.clone.Clone
   gate.line_span.LineSpan := {
@@ -1170,8 +1180,7 @@ def gate.line_span.LineSpan.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- [fraktory_tool_decision::gate::line_span::{fraktory_tool_decision::gate::line_span::LineSpan}::EMPTY]
-    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 14:2-14:52
-    Visibility: public -/
+    Source: 'crates/fraktory-tool-decision/src/gate/line_span.rs', lines 17:2-17:59 -/
 @[global_simps, irreducible]
 def gate.line_span.LineSpan.EMPTY : gate.line_span.LineSpan :=
   { start := 0#usize, len := 0#usize }
@@ -1251,7 +1260,7 @@ def gate.stderr_plan.HEADER_LIMIT : Result Std.Usize := do
   i - i2
 
 /-- [fraktory_tool_decision::gate::stderr_plan::StderrPlan]
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 26:0-33:1
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 26:0-31:1
     Visibility: public -/
 structure gate.stderr_plan.StderrPlan where
   header_len : Std.Usize
@@ -1259,7 +1268,7 @@ structure gate.stderr_plan.StderrPlan where
   count : Std.Usize
 
 /-- [fraktory_tool_decision::gate::stderr_plan::tail_start]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 78:2-88:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 88:2-98:1 -/
 @[rust_loop_body]
 def gate.stderr_plan.tail_start_loop.body
   (log : Slice Std.U8) (newlines : Std.Usize) (index : Std.Usize) :
@@ -1279,7 +1288,7 @@ def gate.stderr_plan.tail_start_loop.body
   else ok (done 0#usize)
 
 /-- [fraktory_tool_decision::gate::stderr_plan::tail_start]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 78:2-88:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 88:2-98:1 -/
 @[rust_loop]
 def gate.stderr_plan.tail_start_loop
   (log : Slice Std.U8) (newlines : Std.Usize) (index : Std.Usize) :
@@ -1291,7 +1300,7 @@ def gate.stderr_plan.tail_start_loop
     (newlines, index)
 
 /-- [fraktory_tool_decision::gate::stderr_plan::tail_start]:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 75:0-88:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 85:0-98:1 -/
 def gate.stderr_plan.tail_start
   (log : Slice Std.U8) (content_end : Std.Usize) : Result Std.Usize := do
   let i := Slice.len log
@@ -1301,7 +1310,7 @@ def gate.stderr_plan.tail_start
   gate.stderr_plan.tail_start_loop log 0#usize index
 
 /-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::new]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 46:4-58:3
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 44:4-56:3
     Visibility: public -/
 @[rust_loop_body]
 def gate.stderr_plan.StderrPlan.new_loop.body
@@ -1334,7 +1343,7 @@ def gate.stderr_plan.StderrPlan.new_loop.body
   else ok (done (a, i))
 
 /-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::new]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 46:4-58:3
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 44:4-56:3
     Visibility: public -/
 @[rust_loop]
 def gate.stderr_plan.StderrPlan.new_loop
@@ -1348,7 +1357,7 @@ def gate.stderr_plan.StderrPlan.new_loop
     (a, i, start)
 
 /-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::new]:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 38:2-58:3
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 36:2-56:3
     Visibility: public -/
 def gate.stderr_plan.StderrPlan.new
   (header_len : Std.Usize) (log : Slice Std.U8) :
@@ -1377,7 +1386,7 @@ def gate.stderr_plan.StderrPlan.new
     ok { header_len := header_len1, lines := a1, count := i4 }
 
 /-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::written]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 65:4-68:5
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 75:4-78:5
     Visibility: public -/
 @[rust_loop_body]
 def gate.stderr_plan.StderrPlan.written_loop.body
@@ -1398,7 +1407,7 @@ def gate.stderr_plan.StderrPlan.written_loop.body
   else ok (done total)
 
 /-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::written]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 65:4-68:5
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 75:4-78:5
     Visibility: public -/
 @[rust_loop]
 def gate.stderr_plan.StderrPlan.written_loop
@@ -1412,7 +1421,7 @@ def gate.stderr_plan.StderrPlan.written_loop
     (total, index)
 
 /-- [fraktory_tool_decision::gate::stderr_plan::{fraktory_tool_decision::gate::stderr_plan::StderrPlan}::written]:
-    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 62:2-70:3
+    Source: 'crates/fraktory-tool-decision/src/gate/stderr_plan.rs', lines 72:2-80:3
     Visibility: public -/
 def gate.stderr_plan.StderrPlan.written
   (self : gate.stderr_plan.StderrPlan) : Result Std.Usize := do

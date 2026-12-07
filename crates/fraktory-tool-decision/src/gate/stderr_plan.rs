@@ -24,12 +24,10 @@ pub const HEADER_LIMIT: usize = STDERR_LIMIT - 1 - TAIL_LINES * (LINE_BYTES + 1)
 /// are far shorter: the longest holds a path of the repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StderrPlan {
-  /// How many bytes of the reason line to write.
-  pub header_len: usize,
-  /// The lines of the log to write. Only the first `count` are used.
-  pub lines: [LineSpan; TAIL_LINES],
-  /// How many lines of the log to write.
-  pub count: usize,
+  // 値を作るのは new だけにする。フィールドを公開すると、header_len や len の大きな値で written があふれうる。
+  header_len: usize,
+  lines: [LineSpan; TAIL_LINES],
+  count: usize,
 }
 
 impl StderrPlan {
@@ -55,6 +53,18 @@ impl StderrPlan {
       start = end + 1;
     }
     plan
+  }
+
+  /// How many bytes of the reason line to write.
+  #[must_use]
+  pub const fn header_len(&self) -> usize {
+    self.header_len
+  }
+
+  /// The lines of the log to write, in order.
+  #[must_use]
+  pub fn lines(&self) -> &[LineSpan] {
+    &self.lines[..self.count]
   }
 
   /// How many bytes the plan writes: the reason line, the lines of the log, and a newline after each.

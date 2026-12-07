@@ -148,12 +148,12 @@ fn stderr_shows_the_last_forty_lines_cut_to_three_hundred_bytes() {
     log.push(b'\n');
   }
   let plan = StderrPlan::new(10, &log);
-  assert_eq!(plan.count, TAIL_LINES);
-  assert_eq!(&log[plan.lines[0].start..plan.lines[0].start + plan.lines[0].len], b"010");
-  assert_eq!(plan.lines[TAIL_LINES - 1].len, LINE_BYTES);
-  assert_eq!(StderrPlan::new(5, b"").count, 0);
-  assert_eq!(StderrPlan::new(5, b"\n").count, 1);
-  assert_eq!(StderrPlan::new(HEADER_LIMIT + 7, b"").header_len, HEADER_LIMIT);
+  assert_eq!(plan.lines().len(), TAIL_LINES);
+  assert_eq!(&log[plan.lines()[0].range()], b"010");
+  assert_eq!(plan.lines()[TAIL_LINES - 1].range().len(), LINE_BYTES);
+  assert_eq!(StderrPlan::new(5, b"").lines().len(), 0);
+  assert_eq!(StderrPlan::new(5, b"\n").lines().len(), 1);
+  assert_eq!(StderrPlan::new(HEADER_LIMIT + 7, b"").header_len(), HEADER_LIMIT);
 }
 
 fn arbitrary_run() -> impl Strategy<Value = Option<Run>> {
@@ -317,10 +317,10 @@ proptest! {
     let plan = StderrPlan::new(header_len, &log);
     prop_assert!(plan.written() <= STDERR_LIMIT);
     prop_assert!(3 * plan.written() + "PARTIAL_SUCCESS".len() <= 65_536);
-    prop_assert!(plan.count <= TAIL_LINES);
-    for line in &plan.lines[..plan.count] {
-      prop_assert!(line.len <= LINE_BYTES);
-      prop_assert!(line.start + line.len <= log.len());
+    prop_assert!(plan.lines().len() <= TAIL_LINES);
+    for line in plan.lines() {
+      prop_assert!(line.range().len() <= LINE_BYTES);
+      prop_assert!(line.range().end <= log.len());
     }
   }
 }

@@ -58,6 +58,23 @@ def EveryCheckPassed : GateKind → Observations → Prop
   | .Lean, o => o.targets = some true ∧ o.verify_lean = some .Passed
   | .Mutants, o => o.targets = some true ∧ ∃ s : Std.U32, o.mutants = some s ∧ s.val = 0
 
+/-- 求めたものが、まだ観測していないものである。xtask は観測を1つずつ埋めるので、`decide` を呼ぶループは
+観測の項目の数（13）以内で止まる。 -/
+def NotObserved (o : Observations) : Need → Prop
+  | .Targets _ => o.targets = none
+  | .Run .RedTests => o.red_tests = none
+  | .Run .Fmt => o.fmt = none
+  | .Run .Clippy => o.clippy = none
+  | .Run .Tests => o.tests = none
+  | .Run .VerifyModel => o.verify_model = none
+  | .Run .TestModel => o.test_model = none
+  | .Run .MutateModel => o.mutate_model = none
+  | .Run .VerifyLean => o.verify_lean = none
+  | .FailurePointsAtChange => o.failure_points_at_change = none
+  | .MutateModelTask => o.mutate_model_task = none
+  | .Mutants => o.mutants = none
+  | .MissedMutants => o.missed_mutants = none
+
 /-- 理由ごとの結果の語は、上の表と一致する。 -/
 theorem Reason.outcome_spec (r : Reason) : Reason.outcome r ⦃ x => x = GateOutcomeOf r ⦄ := by
   unfold Reason.outcome
@@ -67,12 +84,20 @@ theorem Reason.outcome_spec (r : Reason) : Reason.outcome r ⦃ x => x = GateOut
 
 `decide` は、ゲートごとの関数（`decide_red` など）に振り分けるだけである。性質はゲートごとに示し、`decide` の定理は
 ゲートで場合分けしてそれらを使う（全部を一度に展開すると、Lean の whnf が heartbeat の上限に達する）。
-どの補題も、関数を展開して `match` と `if` を残らず場合分けし、観測の仮定と矛盾する枝を `simp_all` で閉じる。 -/
+どの補題も、関数を展開して `match` と `if` を残らず場合分けし、`simp only` で結果の語の表と仮定を開いてから、
+観測の仮定と枝の条件が矛盾する枝を `agrind` で閉じる。 -/
 
-/-- ゲートごとの関数の `match` と `if` を残らず場合分けし、仮定から各枝を閉じる。 -/
+-- ゲートごとの関数の `match` と `if` を残らず場合分けし、仮定から各枝を閉じる。観測を項目ごとの変数に分けておくと、
+-- 枝の条件（`o.fmt = some .Passed` など）が `subst_vars` で仮定に代入され、矛盾が等式の形で見える。
+-- 補題の引数 `o` を名前で指すので、hygiene を切る。
+set_option hygiene false in
 local macro "gate_cases" : tactic =>
-  `(tactic| ((repeat' split) <;> simp_all [GateOutcomeOf, CheckFailed, EveryCheckPassed, gate.decide.MUTANTS_TIMED_OUT]
-    <;> first | scalar_tac | rfl))
+  `(tactic| (cases o <;> (repeat' split) <;> subst_vars <;>
+    simp only [WP.spec_ok, Step.Finish.injEq, Step.Observe.injEq, reduceCtorEq, forall_eq', forall_const,
+      Option.some.injEq, GateOutcomeOf, CheckFailed, EveryCheckPassed, NotObserved, gate.decide.MUTANTS_TIMED_OUT,
+      gate.decide.MUTANTS_MISSED, gate.decide.MUTANTS_BASELINE_FAILED, true_and, exists_eq_left, exists_eq_left']
+      at * <;>
+    agrind))
 
 theorem decide_red_no_panic (o : Observations) : gate.decide.decide_red o ⦃ _ => True ⦄ := by
   unfold gate.decide.decide_red
@@ -82,6 +107,11 @@ theorem decide_red_failed (o : Observations) (hf : CheckFailed .Red o) :
     gate.decide.decide_red o ⦃ s => ∀ r, s = .Finish r →
       GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
   simp only [CheckFailed] at hf
+  unfold gate.decide.decide_red
+  gate_cases
+
+theorem decide_red_observe (o : Observations) :
+    gate.decide.decide_red o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
   unfold gate.decide.decide_red
   gate_cases
 
@@ -106,6 +136,11 @@ theorem decide_rust_failed (o : Observations) (hf : CheckFailed .Rust o) :
   unfold gate.decide.decide_rust
   gate_cases
 
+theorem decide_rust_observe (o : Observations) :
+    gate.decide.decide_rust o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
+  unfold gate.decide.decide_rust
+  gate_cases
+
 theorem decide_rust_success (o : Observations) :
     gate.decide.decide_rust o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .Rust o ⦄ := by
   unfold gate.decide.decide_rust
@@ -119,6 +154,11 @@ theorem decide_quint_failed (o : Observations) (hf : CheckFailed .Quint o) :
     gate.decide.decide_quint o ⦃ s => ∀ r, s = .Finish r →
       GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
   simp only [CheckFailed] at hf
+  unfold gate.decide.decide_quint
+  gate_cases
+
+theorem decide_quint_observe (o : Observations) :
+    gate.decide.decide_quint o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
   unfold gate.decide.decide_quint
   gate_cases
 
@@ -143,6 +183,11 @@ theorem decide_qnt_mutants_failed (o : Observations) (hf : CheckFailed .QntMutan
   unfold gate.decide.decide_qnt_mutants
   gate_cases
 
+theorem decide_qnt_mutants_observe (o : Observations) :
+    gate.decide.decide_qnt_mutants o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
+  unfold gate.decide.decide_qnt_mutants
+  gate_cases
+
 theorem decide_qnt_mutants_success (o : Observations) :
     gate.decide.decide_qnt_mutants o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .QntMutants o ⦄ := by
   unfold gate.decide.decide_qnt_mutants
@@ -161,6 +206,11 @@ theorem decide_lean_failed (o : Observations) (hf : CheckFailed .Lean o) :
     gate.decide.decide_lean o ⦃ s => ∀ r, s = .Finish r →
       GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
   simp only [CheckFailed] at hf
+  unfold gate.decide.decide_lean
+  gate_cases
+
+theorem decide_lean_observe (o : Observations) :
+    gate.decide.decide_lean o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
   unfold gate.decide.decide_lean
   gate_cases
 
@@ -183,9 +233,12 @@ theorem decide_mutants_failed (o : Observations) (hf : CheckFailed .Mutants o) :
       GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
   simp only [CheckFailed] at hf
   unfold gate.decide.decide_mutants
-  -- 終了コード 0 の枝では、hf の `0 ≠ 0` が矛盾する。
-  (repeat' split) <;> simp_all [GateOutcomeOf, gate.decide.MUTANTS_TIMED_OUT]
-  exact absurd rfl hf
+  gate_cases
+
+theorem decide_mutants_observe (o : Observations) :
+    gate.decide.decide_mutants o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
+  unfold gate.decide.decide_mutants
+  gate_cases
 
 theorem decide_mutants_success (o : Observations) :
     gate.decide.decide_mutants o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .Mutants o ⦄ := by
@@ -240,6 +293,19 @@ theorem failedCheckNeverSucceeds (g : GateKind) (o : Observations) (hf : CheckFa
   · exact decide_qnt_mutants_failed o hf
   · exact decide_lean_failed o hf
   · exact decide_mutants_failed o hf
+
+/-- 求めるのは、まだ観測していないものだけ。xtask の `cargo xtask gate` は観測を1つずつ埋めるので、ループは止まる
+（`MergePr.lean` の `decide_observe_spec` と同じ形）。 -/
+theorem decide_observe_spec (g : GateKind) (o : Observations) :
+    gate.decide.decide g o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
+  unfold gate.decide.decide
+  cases g
+  · exact decide_red_observe o
+  · exact decide_rust_observe o
+  · exact decide_quint_observe o
+  · exact decide_qnt_mutants_observe o
+  · exact decide_lean_observe o
+  · exact decide_mutants_observe o
 
 /-- SUCCESS は、ゲートのすべての検査が通ったときだけ返す。
 
@@ -413,7 +479,10 @@ theorem written_loop_spec (a : Array LineSpan 40#usize) (count total index : Std
       scalar_tac
   · exact ⟨hi, ht⟩
 
-/-- `new` が作った計画について、`written` は panic せず、21,840 バイト以下を返す。 -/
+/-- `new` が作った計画について、`written` は panic せず、21,840 バイト以下を返す。
+
+前提の `PlanBounded` は、Rust の型が守る。`StderrPlan` のフィールドは非公開、`LineSpan` のフィールドは crate の中だけに
+公開で、crate の外で `StderrPlan` を得る道は `new` だけなので、`written` に渡る計画は `new_spec` の結論を満たす。 -/
 @[step]
 theorem written_spec (p : StderrPlan) (hp : PlanBounded p) :
     StderrPlan.written p ⦃ w => w.val ≤ 21840 ⦄ := by

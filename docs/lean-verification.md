@@ -106,7 +106,8 @@ mise run verify-lean
 | `gate::decide` | 対象のファイルが1つも無いゲートは、red なら RETRY、rust 以外のほかのゲートなら SKIPPED で終わり、SUCCESS にならない（Quint の `noTargetIsSkipped`） | `Gate.lean` の `noTargetIsSkipped` |
 | `gate::decide` | 検査が1つでも失敗したら、SUCCESS も PARTIAL_SUCCESS も返さない（Quint の `failedCheckNeverSucceeds`） | `Gate.lean` の `failedCheckNeverSucceeds` |
 | `gate::decide` | SUCCESS は、ゲートのすべての検査が通ったときだけ返す（Quint の `successNeedsEveryCheck`） | `Gate.lean` の `successNeedsEveryCheck` |
-| `gate::StderrPlan::new` と `written` | どの理由の行の長さとログでも panic せず、書く量は 21,840 バイト以下で、その3倍に標準出力の語を足しても 65,536 バイトを超えない（Quint の `stderrWithinLimit`） | `Gate.lean` の `stderrWithinLimit`（補題 `new_spec`、`written_spec`、`tail_start_spec`、`line_end_spec`） |
+| `gate::decide` | 求めるのは、まだ観測していないものだけ（`cargo xtask gate` のループが止まる） | `Gate.lean` の `decide_observe_spec` |
+| `gate::StderrPlan::new` と `written` | どの理由の行の長さとログでも panic せず（`StderrPlan` と `LineSpan` のフィールドは crate の外から書けないので、`written` に渡る計画は必ず `new` が作ったもの）、書く量は 21,840 バイト以下で、その3倍に標準出力の語を足しても 65,536 バイトを超えない（Quint の `stderrWithinLimit`） | `Gate.lean` の `stderrWithinLimit`（補題 `new_spec`、`written_spec`、`tail_start_spec`、`line_end_spec`） |
 | `gate::TargetRule::any`、`gate::TranslateDir::find` と `readable`、`gate::failure_points_at_change`、`gate::BaseChoice::of`、`gate::GateKind::target_rule` | どの入力（変更したファイルの一覧、`verify-lean.sh`、ログ、ref の候補の数）でも panic しない | `Gate.lean` の `any_no_panic`、`find_spec`、`readable_no_panic`、`failure_points_no_panic`、`base_choice_no_panic`、`target_rule_spec` |
 
 単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。

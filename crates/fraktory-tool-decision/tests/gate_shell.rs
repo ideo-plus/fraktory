@@ -145,7 +145,7 @@ proptest! {
     let expected = if log.is_empty() { Vec::new() } else { expected };
     let plan = StderrPlan::new(0, &log);
     let shown: Vec<u8> =
-      plan.lines[..plan.count].iter().flat_map(|line| log[line.start..line.start + line.len].iter().copied().chain(*b"\n")).collect();
+      plan.lines().iter().flat_map(|line| log[line.range()].iter().copied().chain(*b"\n")).collect();
     prop_assert_eq!(shown, expected);
   }
 

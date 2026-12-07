@@ -129,10 +129,14 @@ const fn decide_mutants(observations: &Observations) -> Step {
       | Some(false) => return Step::Finish(Reason::MutantsTimedOut),
     }
   }
-  match status {
-    | 0 => Step::Finish(Reason::AllMutantsCaught),
-    | MUTANTS_MISSED => Step::Finish(Reason::MutantsMissed),
-    | MUTANTS_BASELINE_FAILED => Step::Finish(Reason::BaselineFailed),
-    | other => Step::Finish(Reason::MutantsExited(other)),
+  // 整数の値で match すると、Lean の証明で `0#32#uscalar` の形の値が残って扱いにくいので、if で比べる。
+  if status == 0 {
+    Step::Finish(Reason::AllMutantsCaught)
+  } else if status == MUTANTS_MISSED {
+    Step::Finish(Reason::MutantsMissed)
+  } else if status == MUTANTS_BASELINE_FAILED {
+    Step::Finish(Reason::BaselineFailed)
+  } else {
+    Step::Finish(Reason::MutantsExited(status))
   }
 }

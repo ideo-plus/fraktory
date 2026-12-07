@@ -188,7 +188,7 @@ fn exact_ref(name: &str) -> Vec<String> {
 impl Gate {
   fn observe(&self, need: Need, observations: &mut Observations) -> Result<(), Stop> {
     match need {
-      | Need::Targets(rule) => observations.targets = Some(self.targets(rule)),
+      | Need::Targets(rule) => observations.targets = Some(self.targets(rule)?),
       | Need::Run(check) => {
         let run = if self.run_logged(&check_command(check)) { Run::Passed } else { Run::Failed };
         let slot = match check {
@@ -205,7 +205,7 @@ impl Gate {
       },
       | Need::FailurePointsAtChange => {
         let log = fs::read(&self.log).unwrap_or_default();
-        observations.failure_points_at_change = Some(failure_points_at_change(&log, &self.changed_files()));
+        observations.failure_points_at_change = Some(failure_points_at_change(&log, &self.changed_files()?));
       },
       | Need::MutateModelTask => observations.mutate_model_task = Some(has_mise_task("mutate-model")),
       | Need::Mutants => observations.mutants = Some(self.run_mutants()?),
@@ -218,15 +218,15 @@ impl Gate {
   }
 
   /// Whether a changed file matches the rule.
-  fn targets(&self, rule: TargetRule) -> bool {
-    rule.any(&self.changed_files(), &self.verify_lean)
+  fn targets(&self, rule: TargetRule) -> Result<bool, Stop> {
+    Ok(rule.any(&self.changed_files()?, &self.verify_lean))
   }
 
   /// The paths that differ from the base, including uncommitted changes and untracked files, one per line.
-  fn changed_files(&self) -> Vec<u8> {
-    let mut changed = git_stdout(&["diff", "--name-only", &self.base]);
-    changed.extend(git_stdout(&["ls-files", "--others", "--exclude-standard"]));
-    changed
+  fn changed_files(&self) -> Result<Vec<u8>, Stop> {
+    let mut changed = git_stdout(&["diff", "--name-only", &self.base])?;
+    changed.extend(git_stdout(&["ls-files", "--others", "--exclude-standard"])?);
+    Ok(changed)
   }
 
   /// Appends `$ <command>` and the output of the command to the log, and reports whether it exited with 0.
@@ -279,10 +279,10 @@ impl Gate {
     let log = fs::read(&self.log).unwrap_or_default();
     let plan = StderrPlan::new(header.len(), &log);
     let mut stderr = Vec::with_capacity(plan.written());
-    stderr.extend_from_slice(&header.as_bytes()[..plan.header_len]);
+    stderr.extend_from_slice(&header.as_bytes()[..plan.header_len()]);
     stderr.push(b'\n');
-    for line in &plan.lines[..plan.count] {
-      stderr.extend_from_slice(&log[line.start..line.start + line.len]);
+    for line in plan.lines() {
+      stderr.extend_from_slice(&log[line.range()]);
       stderr.push(b'\n');
     }
     let _ = io::stderr().write_all(&stderr);
@@ -364,8 +364,18 @@ fn check_command(check: Check) -> Vec<String> {
 }
 
 /// What git prints on standard output. Its standard error goes to ours, as `$(git ...)` does in a shell.
-fn git_stdout(args: &[&str]) -> Vec<u8> {
-  Command::new("git").args(args).stderr(Stdio::inherit()).output().map(|output| output.stdout).unwrap_or_default()
+///
+/// A git that cannot start or exits with anything but 0 stops the gate without an outcome. Without the changed files
+/// the gate cannot tell whether it has anything to check; `gate.sh` before #54 read an empty list and returned
+/// `SKIPPED`.
+fn git_stdout(args: &[&str]) -> Result<Vec<u8>, Stop> {
+  let output =
+    Command::new("git").args(args).stderr(Stdio::inherit()).output().map_err(|error| fail(&format!("git: {error}")))?;
+  if !output.status.success() {
+    eprintln!("git {} が終了コード {} で失敗した", args.join(" "), exit_code(output.status));
+    return Err(Stop(1));
+  }
+  Ok(output.stdout)
 }
 
 /// Whether `mise tasks ls` lists the task.
@@ -383,7 +393,7 @@ fn write_diff(base: &str, patch: &Path) -> Result<(), Stop> {
   if !diff.status.success() {
     return Err(Stop(exit_code(diff.status)));
   }
-  for file in String::from_utf8_lossy(&git_stdout(&["ls-files", "--others", "--exclude-standard"])).lines() {
+  for file in String::from_utf8_lossy(&git_stdout(&["ls-files", "--others", "--exclude-standard"])?).lines() {
     if let Ok(added) =
       Command::new("git").args(["diff", "--no-index", "/dev/null", file]).stderr(Stdio::inherit()).output()
     {

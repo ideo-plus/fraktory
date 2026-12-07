@@ -273,3 +273,22 @@ fn a_fail_whose_marker_cannot_be_written_stops_without_an_outcome() {
   assert_eq!(output.status.code(), Some(1));
   assert!(output.stdout.is_empty());
 }
+
+#[test]
+fn a_failing_git_stops_without_an_outcome() {
+  let repo = Repo::new("git-fails");
+  repo.write("crates/x/src/lib.rs", "\n");
+  let real = String::from_utf8(Command::new("sh").args(["-c", "command -v git"]).output().unwrap().stdout).unwrap();
+  let git = repo.stubs.join("git");
+  let stub = format!(
+    "#!/bin/sh\ncase \"$1\" in diff|ls-files) echo 'fatal: simulated' >&2; exit 128 ;; esac\nexec {} \"$@\"\n",
+    real.trim()
+  );
+  fs::write(&git, stub).unwrap();
+  fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+  for gate in ["quint", "qnt-mutants", "mutants"] {
+    let output = repo.gate(&[gate]);
+    assert_eq!(output.status.code(), Some(1), "{gate}: {}", stderr(&output));
+    assert!(output.stdout.is_empty(), "{gate}");
+  }
+}
