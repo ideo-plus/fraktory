@@ -2578,10 +2578,11 @@ def merge_pr.reason.Reason.outcome
   | merge_pr.reason.Reason.Merged => ok merge_pr.outcome.Outcome.Success
 
 /-- [fraktory_tool_decision::merge_pr::run_read::RunRead]
-    Source: 'crates/fraktory-tool-decision/src/merge_pr/run_read.rs', lines 7:0-19:1
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/run_read.rs', lines 7:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive merge_pr.run_read.RunRead where
+| NotFound : merge_pr.run_read.RunRead
 | Unreadable : merge_pr.run_read.RunRead
 | InProgress : merge_pr.run_read.RunRead
 | Completed :
@@ -2598,7 +2599,7 @@ inductive merge_pr.run_wait.RunWait where
 | Finish : merge_pr.reevaluation.Reevaluation → merge_pr.run_wait.RunWait
 
 /-- [fraktory_tool_decision::merge_pr::run_wait::{fraktory_tool_decision::merge_pr::run_wait::RunWait}::after]:
-    Source: 'crates/fraktory-tool-decision/src/merge_pr/run_wait.rs', lines 22:2-42:3
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/run_wait.rs', lines 23:2-44:3
     Visibility: public -/
 def merge_pr.run_wait.RunWait.after
   (read : merge_pr.run_read.RunRead) (elapsed_seconds : Std.U64)
@@ -2606,12 +2607,15 @@ def merge_pr.run_wait.RunWait.after
   Result merge_pr.run_wait.RunWait
   := do
   match read with
-  | merge_pr.run_read.RunRead.Unreadable =>
+  | merge_pr.run_read.RunRead.NotFound =>
     if elapsed_seconds >= timeout_seconds
     then
       ok (merge_pr.run_wait.RunWait.Finish
         merge_pr.reevaluation.Reevaluation.RunUnreadable)
     else ok merge_pr.run_wait.RunWait.ReadAgain
+  | merge_pr.run_read.RunRead.Unreadable =>
+    ok (merge_pr.run_wait.RunWait.Finish
+      merge_pr.reevaluation.Reevaluation.RunUnreadable)
   | merge_pr.run_read.RunRead.InProgress =>
     if elapsed_seconds >= timeout_seconds
     then
