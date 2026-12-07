@@ -20,6 +20,7 @@ use std::{
 const USAGE: &str = "使い方: cargo xtask quint-verify <quint verify の引数...>";
 const HEAVY_QUEUE_ENV: &str = "FRAKTORY_HEAVY_QUEUE";
 const APALACHE_SLOT_ENV: &str = "FRAKTORY_APALACHE_SLOT";
+const LEAN_SLOT_ENV: &str = "FRAKTORY_LEAN_SLOT";
 const TIMEOUT_ENV: &str = "QUINT_VERIFY_TIMEOUT_SECS";
 const DEFAULT_TIMEOUT_SECONDS: &str = "300";
 const DEFAULT_MAX_STEPS: &str = "5";
@@ -46,11 +47,18 @@ pub(crate) fn timeout_seconds() -> String {
 
 /// Ensures an `xtask` subcommand that runs multiple `quint verify` calls acquires a single
 /// `--kind apalache` ticket up front on local machines with `heavy-queue`.
-///
-/// Returns `Some(code)` when it re-executed the current `xtask` binary through `heavy-queue`,
-/// or `None` when the caller should continue in-process (CI, no `heavy-queue`, or already entered).
 pub(crate) fn enter_apalache_slot(subcommand: &str, args: &[String]) -> Option<ExitCode> {
-  if is_ci() || env::var_os(APALACHE_SLOT_ENV).is_some() {
+  enter_kind_slot("apalache", APALACHE_SLOT_ENV, subcommand, args)
+}
+
+/// Ensures an `xtask` subcommand that runs Lean acquires a single `--kind lean` ticket up front on
+/// local machines with `heavy-queue`.
+pub(crate) fn enter_lean_slot(subcommand: &str, args: &[String]) -> Option<ExitCode> {
+  enter_kind_slot("lean", LEAN_SLOT_ENV, subcommand, args)
+}
+
+fn enter_kind_slot(kind: &str, guard_env: &str, subcommand: &str, args: &[String]) -> Option<ExitCode> {
+  if is_ci() || env::var_os(guard_env).is_some() {
     return None;
   }
   let hq = find_heavy_queue()?;
@@ -62,11 +70,11 @@ pub(crate) fn enter_apalache_slot(subcommand: &str, args: &[String]) -> Option<E
     },
   };
   let mut cmd = Command::new(&hq);
-  cmd.args(["run", "--kind", "apalache", "--"]);
+  cmd.args(["run", "--kind", kind, "--"]);
   cmd.arg(&exe);
   cmd.arg(subcommand);
   cmd.args(args);
-  cmd.env(APALACHE_SLOT_ENV, "1");
+  cmd.env(guard_env, "1");
   match cmd.status() {
     | Ok(status) => Some(exit_code(status)),
     | Err(error) => {
