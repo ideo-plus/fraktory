@@ -125,6 +125,42 @@ build() {
   env -u CI lake build "$cache_mode" --wfail
 }
 
+find_heavy_queue() {
+  if [[ -n "${FRAKTORY_HEAVY_QUEUE+x}" ]]; then
+    [[ -n "$FRAKTORY_HEAVY_QUEUE" && -x "$FRAKTORY_HEAVY_QUEUE" ]] && printf '%s\n' "$FRAKTORY_HEAVY_QUEUE"
+    return 0
+  fi
+  if [[ -n "${HOME:-}" && -x "$HOME/.local/bin/heavy-queue" ]]; then
+    printf '%s\n' "$HOME/.local/bin/heavy-queue"
+    return 0
+  fi
+  command -v heavy-queue 2>/dev/null || true
+}
+
+enter_lean_slot() {
+  if [[ -n "${CI:-}" && "${CI:-}" != "false" && "${CI:-}" != "0" ]]; then
+    return 0
+  fi
+  if [[ -n "${FRAKTORY_LEAN_SLOT:-}" ]]; then
+    return 0
+  fi
+  local hq
+  hq=$(find_heavy_queue)
+  if [[ -n "$hq" ]]; then
+    FRAKTORY_LEAN_SLOT=1 exec "$hq" run --kind lean -- "$0" "$@"
+  fi
+}
+
+case "${1:-all}" in
+  all|generate|check-generated|build)
+    enter_lean_slot "$@"
+    ;;
+  *)
+    printf '使い方: %s [all|generate|check-generated|build [--no-cache]]\n' "$0" >&2
+    exit 2
+    ;;
+esac
+
 case "${1:-all}" in
   all)
     generate
@@ -133,8 +169,4 @@ case "${1:-all}" in
   generate) generate ;;
   check-generated) check_generated ;;
   build) build "${2:-}" ;;
-  *)
-    printf '使い方: %s [all|generate|check-generated|build [--no-cache]]\n' "$0" >&2
-    exit 2
-    ;;
 esac

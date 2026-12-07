@@ -185,3 +185,32 @@ fn empty_args_returns_usage_exit_code_2() {
   let out = run(box_.cmd(&["quint-verify"]));
   assert_eq!(out.status.code(), Some(2));
 }
+
+#[test]
+fn quint_lean_itf_acquires_lean_slot_when_local_and_skips_in_ci() {
+  let box_ = Sandbox::new("quint-lean-slot");
+  fs::create_dir_all(box_.dir.join("xtask")).expect("xtask marker dir");
+  fs::write(box_.dir.join("xtask/Cargo.toml"), "").expect("xtask marker");
+
+  // Local run: enters `--kind lean` before running `itf`.
+  let mut local = box_.cmd(&["quint-lean", "itf"]);
+  local.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue()).env("STUB_HQ_EXIT", "42").env_remove("FRAKTORY_LEAN_SLOT");
+  let out = run(local);
+  assert_eq!(out.status.code(), Some(42));
+  let log = box_.read_log();
+  assert!(log.starts_with("heavy-queue(new):run --kind lean -- "), "expected --kind lean:\n{log}");
+  assert!(log.contains(" quint-lean itf\n"), "expected quint-lean itf:\n{log}");
+
+  // CI run: skips heavy-queue completely (does not hit STUB_HQ_EXIT=42).
+  let _ = fs::remove_file(box_.log_file());
+  let mut ci = box_.cmd(&["quint-lean", "itf"]);
+  ci.env("CI", "true")
+    .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
+    .env("STUB_HQ_EXIT", "42")
+    .env_remove("FRAKTORY_LEAN_SLOT");
+  let out_ci = run(ci);
+  assert_ne!(out_ci.status.code(), Some(42));
+  let ci_log = box_.read_log();
+  assert!(!ci_log.contains("heavy-queue"), "CI should skip heavy-queue:\n{ci_log}");
+  assert!(ci_log.contains("quint:--version\n"), "CI should proceed directly to quint:\n{ci_log}");
+}
