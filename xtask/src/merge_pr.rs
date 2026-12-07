@@ -139,7 +139,7 @@ const fn describe_malformation(malformation: RepositoryMalformation) -> &'static
   match malformation {
     | RepositoryMalformation::SegmentCount => "/ で区切った部分が2つか3つでない",
     | RepositoryMalformation::EmptySegment => "空の部分がある",
-    | RepositoryMalformation::InvalidSegment => "英数字と - _ . のほかの文字を含む部分か、. や .. の部分がある",
+    | RepositoryMalformation::InvalidSegment => "英数字と - _ .（ホストでは : も）のほかの文字を含む部分か、. や .. の部分がある",
   }
 }
 

@@ -4,7 +4,8 @@ use super::{RepositoryMalformation, Segment};
 
 /// Where the merge step takes the owner and the name of the repository from, decided by `GH_REPO`.
 ///
-/// TAKT runs the merge step in a clone without `origin` and names the repository in `GH_REPO`. `gh` takes it as
+/// TAKT runs the merge step in a working clone and names the repository in `GH_REPO`. The clone may have no remote,
+/// or an `origin` that points at another repository (the head of a pull request from a fork). `gh` takes `GH_REPO` as
 /// `OWNER/REPO` or `HOST/OWNER/REPO`, but `gh repo view` without an argument ignores it and reads the remotes, so the
 /// merge step reads `GH_REPO` itself. The host is not kept: `gh api` sends every query to its default host whatever
 /// `GH_REPO` names, and gh reads a host such as `j5ik2o.github.com` (an SSH alias that TAKT derives from `origin`)

@@ -409,7 +409,8 @@ run_json 102 completed success "$next_reeval_at"
 expect RETRY - '1回目: 再評価の実行の後にコメントがあれば待つ' --
 expect SUCCESS "$(merged 30 "$feature_head")" '2回目: 新しい再評価がそのコメントより後ならマージする' --
 
-# TAKT はマージ工程を origin を外した複製で動かし、gh に対象のリポジトリを GH_REPO で渡す（#51）。
+# TAKT はマージ工程を作業用の複製で動かし、gh に対象のリポジトリを GH_REPO で渡す（#51）。複製には remote が
+# 無いか、別のリポジトリ（fork の PR の head）を指す origin がある。
 # GH_REPO は、手元の origin から TAKT が作る HOST/OWNER/REPO の形（ホストは SSH の別名のこともある）でも渡る。
 git remote remove origin
 setup gh-repo-no-remote feature pass pass 0
