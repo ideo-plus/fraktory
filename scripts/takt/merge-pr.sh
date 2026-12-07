@@ -8,16 +8,17 @@
 #
 # 標準出力には Outcome（SUCCESS、PARTIAL_SUCCESS、RETRY、FAIL）の1語だけを改行なしで書き、理由は標準エラーに書く。
 #   SUCCESS          マージした（MERGED を確かめた）
-#   PARTIAL_SUCCESS  自動マージを設定したか、マージキューに入れた。マージはまだ終わっていない
+#   PARTIAL_SUCCESS  自動マージを設定したか、マージキューに入れた（すでにキューにあった）。マージはまだ終わっていない
 #   RETRY            必須のチェックがまだ終わっていないか、まだ無い。再評価が期限までに終わらないか、
 #                    取り消された。再評価の実行が作られた後にコメントやレビューが付いた
 #   FAIL             PR を読めない、必須のチェックが通っていない、未解決のレビュースレッドがある、
 #                    再評価を起こせないか、再評価で未返信のコメントが見つかった、HEAD が食い違う、
-#                    マージを拒否された
+#                    マージかマージキューへの投入を拒否された
 # --dry-run は再評価までを行ってマージの前で止まり、確認の結果だけを返す。引数の誤りは Outcome を書かずに
 # 終了コード 2 で止まる。
 # 再評価の実行を読む間隔は MERGE_PR_REEVAL_POLL_SECONDS（既定 5）、待つ期限は MERGE_PR_REEVAL_TIMEOUT_SECONDS
 # （既定 240）で変えられる。どちらも単位を付けない秒数で渡す（間隔は 0.5 のような小数でもよい。期限は整数）。
+# 期限は dispatch の前から測る。dispatch の直後に GitHub がまだ実行を返さない（404）ときも、この期限の中で読み直す。
 #
 # Check unresolved comments は次に review-thread-resolution が走るまで前の結果のまま残るので、success でも
 # その後に付いたコメントを見ていないことがある。そこでマージの直前に review-thread-resolution.yml を
@@ -32,10 +33,12 @@
 # ある。このファイルは xtask の merge-pr を動かすだけの入口で、上の引数、出力、終了コードの約束を保つ。
 # 組み方は docs/tooling.md にある。
 #
-# マージはマージキューと自動マージを前提にする。gh pr merge --auto を試し、自動マージが設定されたか、
-# キューに入ったかを確かめる。今の fraktory（Free の非公開）では --auto が拒否されるので、そのときは
-# --match-head-commit で HEAD を固定した通常のマージに落とす。どちらの経路でも、先に必須のチェックと
-# 未解決のレビュースレッドを確かめる（自動マージが無効な場では --auto がすぐマージすることがあるため）。
+# base にマージキューがあれば、GraphQL の enqueuePullRequest で HEAD を固定してキューに入れ、gh pr merge は使わない。
+# キューのある base では gh pr merge は自動マージを頼み、GitHub が PR をマージできないと見ると、自動マージが
+# 付いたままキューに入らずに残るため（#65）。キューが無ければ gh pr merge --auto を試し、拒否されたら
+# --match-head-commit で HEAD を固定した通常のマージに落とす。どの経路でも、最後に PR がキューにあれば
+# PARTIAL_SUCCESS を返す。先に必須のチェックと未解決のレビュースレッドを確かめる（自動マージが無効な場では
+# --auto がすぐマージすることがあるため）。
 set -euo pipefail
 
 if [[ -z "${HOME:-}" ]]; then
