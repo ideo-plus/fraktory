@@ -254,7 +254,7 @@ workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）�
 | xtask | `cargo xtask workflow-triggers`（workflow の `on:` と入口のジョブの `if:` の読み方、`if:` の式の字句と構文、イベントの中身の読み方、イベントの表と負の対照）、`ci-checkout`、`lean-changes`、`ci-gate`、`merge-group-pr`、`merge-group-status`（git と `gh api`、`$GITHUB_OUTPUT`、利用者に見せる文と終了コード） |
 | 入口 | `mise.toml` の `test-workflow-triggers` タスクと、workflow の `run:`。どちらも `cargo xtask <命令>` の1行 |
 
-`if:` の式の字句と構文を xtask に置き、判断のライブラリには、葉に値を入れた節の並び（`trigger::Node`）を渡します。構文は再帰の下降で書くのが自然で、Aeneas の変換が難しいためです。節の並びは、子が前の節を指すので、1つの `while` で評価でき、証明もループ1つで済みます。式の読み方が前の mjs と同じことは、`xtask/tests/workflow_triggers.rs` が mjs の関数を node で動かして確かめます（[testing.md](testing.md)）。
+`if:` の式の字句と構文を xtask に置き、判断のライブラリには、葉に値を入れた節の並び（`trigger::Node`）を渡します。構文の読み取りは再帰下降で書くのが自然で、Aeneas で変換しにくいためです。節の並びは、子が前の節を指すので、1つの `while` で評価でき、証明もループ1つで済みます。式の読み方が前の mjs と同じことは、`xtask/tests/workflow_triggers.rs` が mjs の関数を node で動かして確かめます（[testing.md](testing.md)）。
 
 参照モデルは `models/tooling/workflow.qnt`、MBT の driver は `crates/fraktory-tool-decision/tests/workflow_mbt.rs`、Lean の証明は `verification/lean/FraktoryVerification/Tooling/Workflow.lean` です。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
 
@@ -280,7 +280,7 @@ workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）�
 `Fraktory CI Gate` と、merge_group の `Check unresolved comments` は、xtask を動かすので checkout し、`contents: read` を持つようにしました。checkout か xtask のビルドが落ちても、必須の検査は結果を出します。
 
 - `Fraktory CI Gate` は job の結果がそのまま検査の結果なので、checkout かビルドが落ちれば failure になります。
-- `Resolve queued PR`（`merge-group-pr`）が落ちると、`merge-group-review` は飛ばされ、`Publish merge group status` が failure を載せます。前と同じ道です。
+- `Resolve queued PR`（`merge-group-pr`）が落ちると、`merge-group-review` は飛ばされ、`Publish merge group status` が failure を載せます。移す前と同じ動きです。
 - `Publish merge group status` は、判断の段（`cargo xtask merge-group-status`）が status を載せられなかったとき、最後の段が `gh api` で failure を載せます。description には、checkout の失敗、xtask のビルドの失敗、status を載せる段の失敗のどれかを書きます。判断の段は、GitHub が status を受け取った後に `published=true` を `$GITHUB_OUTPUT` に書き、最後の段はそれを見て、載せた status を上書きしません。
 
 xtask は外部の crate に依存しないので、キャッシュの無いランナーでもビルドは十数秒で終わります（`qnt-mutants` の `Detect changes` の段は、xtask のビルドと git の差分で12秒）。
