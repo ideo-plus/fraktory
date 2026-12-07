@@ -234,10 +234,12 @@ jobs:
       - name: Quint to Lean mutation testing
         run: mise run quint-lean-mutants
 
+  # ジョブの時間切れは needs.<job>.result が cancelled になるが、workflow run 自体は取り消されないため !cancelled() が真になる。
+  # 手動取り消しや concurrency による置き換えでは workflow run 自体が取り消されるため !cancelled() が偽になり、issue は立たない。
   report:
     name: Open an issue on failure
     needs: [changes, model, veil, mutations, lean-from-scratch]
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    if: ${{ github.event_name == 'schedule' && !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -247,7 +249,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
+          set -euo pipefail
+          failed_jobs=$(printf '%s' "$NEEDS_JSON" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- \(.key): \(.value.result)"')
           gh issue create --repo "$GITHUB_REPOSITORY" \
-            --title "週1回の検証が失敗しました（$(date -u +%Y-%m-%d)）" \
-            --body "Verification Weekly が失敗しました。ログを確認してください: $RUN_URL"
+            --title "週1回の検証が失敗または時間切れになりました（$(date -u +%Y-%m-%d)）" \
+            --body "$(printf 'Verification Weekly で次のジョブが失敗または時間切れになりました。\n\n%s\n\nログを確認してください: %s\n' "$failed_jobs" "$RUN_URL")"
