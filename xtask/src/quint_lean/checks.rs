@@ -245,6 +245,10 @@ pub(super) fn mutants(root: &Path, definition: &Path) -> Result<(), String> {
       let started = Instant::now();
       let (passed, text) = lean_output(root, &file)?;
       let names = failed_declarations(&text, &file);
+      // 宣言を名指しできない失敗（依存の読み込みの失敗など）は、変異を捕まえたことにしない。
+      if !passed && names.is_empty() {
+        return Err(format!("{id}: {part}.lean が、どの宣言でもない理由で落ちた:\n{text}"));
+      }
       killed |= !passed;
       let names = if names.is_empty() { String::new() } else { format!("（{}）", names.join(", ")) };
       report.push(format!(

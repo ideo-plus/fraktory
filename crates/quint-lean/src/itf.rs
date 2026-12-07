@@ -59,7 +59,7 @@ pub(crate) fn checks(
       let value =
         if holds { format!("{} {state}", ident(invariant)) } else { format!("¬{} {state}", ident(invariant)) };
       let proposition = if translator.signature_partial(invariant) {
-        format!("{}_defined {state} ∧ {value}", ident(invariant))
+        format!("{} {state} ∧ {value}", ident(&format!("{invariant}_defined")))
       } else {
         value
       };

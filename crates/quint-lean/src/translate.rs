@@ -69,11 +69,11 @@ impl Scope {
   }
 
   /// A binder name for an eta expansion that no local uses.
-  fn fresh(&self) -> String {
+  fn fresh(&self, avoid: &str) -> String {
     let mut index = 0usize;
     loop {
       let name = if index == 0 { "x".to_string() } else { format!("x{index}") };
-      if self.find(&name).is_none() {
+      if self.find(&name).is_none() && name != avoid {
         return name;
       }
       index += 1;
@@ -84,9 +84,13 @@ impl Scope {
 /// A sum type: its name and its constructors with their payload types (`Tuple([])` for none).
 #[derive(Clone, Debug)]
 struct SumType {
+  id: u64,
   name: String,
   variants: Vec<(String, Ty)>,
 }
+
+/// The names the generated file declares besides the translated definitions.
+pub(crate) const GENERATED_NAMES: &[&str] = &["State", "Init", "Next", "Reachable", "QMap", "Init_exists_stmt"];
 
 /// How a top-level definition is used in Lean.
 #[derive(Clone, Debug)]
@@ -150,8 +154,8 @@ impl<'a> Translator<'a> {
           },
           | Decl::Var { name, ty, .. } if main => translator.vars.push((name.clone(), ty.clone())),
           | Decl::Var { id, .. } => return Err(translator.at(*id, "取り込んだモジュールの状態変数")),
-          | Decl::TypeDef { name, ty: Some(Ty::Sum(variants)), .. } => {
-            translator.sums.push(SumType { name: name.clone(), variants: variants.clone() })
+          | Decl::TypeDef { id, name, ty: Some(Ty::Sum(variants)) } => {
+            translator.sums.push(SumType { id: *id, name: name.clone(), variants: variants.clone() })
           },
           | Decl::TypeDef { name, ty: Some(ty), .. } => {
             translator.aliases.insert(name.clone(), ty.clone());
@@ -354,7 +358,7 @@ impl<'a> Translator<'a> {
     }
     parts.extend(arg_texts.iter().cloned());
     if signature.partial {
-      let mut guard = vec![format!("{}_defined", ident(name))];
+      let mut guard = vec![ident(&format!("{name}_defined"))];
       guard.extend(state.map(str::to_string));
       guard.extend(arg_texts);
       defined.push(guard.join(" "));
@@ -389,10 +393,13 @@ impl<'a> Translator<'a> {
       | "isub" => self.binary(e, args, scope, "-", Kind::Value),
       | "imul" => self.binary(e, args, scope, "*", Kind::Value),
       | "idiv" | "imod" => {
-        let mut term = self.binary(e, args, scope, if opcode == "idiv" { "/" } else { "%" }, Kind::Value)?;
-        let divisor = self.expr(&args[1], scope)?.into_value();
-        term.defined.push(format!("{} ≠ 0", wrap(&divisor.text)));
-        Ok(term)
+        let terms = self.values(args, scope)?;
+        let [dividend, divisor] = <[Term; 2]>::try_from(terms).map_err(|_| self.at(e.id, "引数の数が違う演算"))?;
+        let op = if opcode == "idiv" { "/" } else { "%" };
+        let text = format!("{} {op} {}", wrap(&dividend.text), wrap(&divisor.text));
+        let mut defined = [dividend.defined, divisor.defined].concat();
+        defined.push(format!("{} ≠ 0", wrap(&divisor.text)));
+        Ok(Term::value(text).with_defined(defined))
       },
       | "iuminus" => {
         let [operand] =
@@ -543,7 +550,8 @@ impl<'a> Translator<'a> {
         Ok((binder, self.expr(body, &inner)?))
       },
       | ExprKind::Name(name) => {
-        let binder = scope.fresh();
+        // 束縛変数が述語の名前を隠さないように、述語の名前も避ける。
+        let binder = scope.fresh(name);
         let (inner, lean) = scope.with(&binder, Kind::Value);
         let argument = Expr { id: operator.id, kind: ExprKind::Name(binder) };
         let call = Expr { id: operator.id, kind: ExprKind::App(name.clone(), vec![argument]) };
@@ -642,18 +650,32 @@ impl<'a> Translator<'a> {
 }
 
 fn collect_names(e: &Expr, out: &mut Vec<String>) {
+  collect_free_names(e, &mut Vec::new(), out);
+}
+
+// lambda の引数と let で束縛した名前は、その中では大域の定義を指さないので集めない。
+fn collect_free_names(e: &Expr, bound: &mut Vec<String>, out: &mut Vec<String>) {
   match &e.kind {
-    | ExprKind::Name(name) => out.push(name.clone()),
+    | ExprKind::Name(name) if !bound.contains(name) => out.push(name.clone()),
     | ExprKind::App(opcode, args) => {
-      out.push(opcode.clone());
+      if !bound.contains(opcode) {
+        out.push(opcode.clone());
+      }
       for arg in args {
-        collect_names(arg, out);
+        collect_free_names(arg, bound, out);
       }
     },
-    | ExprKind::Lambda(_, body) => collect_names(body, out),
+    | ExprKind::Lambda(params, body) => {
+      let depth = bound.len();
+      bound.extend(params.iter().map(|param| param.name.clone()));
+      collect_free_names(body, bound, out);
+      bound.truncate(depth);
+    },
     | ExprKind::Let(def, body) => {
-      collect_names(&def.expr, out);
-      collect_names(body, out);
+      collect_free_names(&def.expr, bound, out);
+      bound.push(def.name.clone());
+      collect_free_names(body, bound, out);
+      bound.pop();
     },
     | _ => {},
   }

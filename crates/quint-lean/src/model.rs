@@ -99,7 +99,7 @@ impl Model {
     out.push_str(TRANSITIONS);
     for invariant in self.invariants() {
       let holds = if translator.signature_partial(&invariant) {
-        format!("{}_defined σ ∧ {} σ", ident(&invariant), ident(&invariant))
+        format!("{} σ ∧ {} σ", ident(&format!("{invariant}_defined")), ident(&invariant))
       } else {
         format!("{} σ", ident(&invariant))
       };

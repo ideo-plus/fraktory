@@ -194,7 +194,12 @@ fn generate(root: &Path, check: bool) -> Result<(), String> {
 
 /// Copies the `.qnt` files beside `qnt` and writes the probe module there. Returns the path of the probe module.
 fn write_probe(qnt: &Path, model: &Model, dir: &Path) -> Result<(PathBuf, quint_lean::Probe), String> {
-  let source_dir = qnt.parent().ok_or_else(|| format!("{} の置き場所が分からない", qnt.display()))?;
+  // `value_rules.qnt` のように名前だけを渡されると、親は空のパスになる。そのときは作業ディレクトリを指す。
+  let source_dir = match qnt.parent() {
+    | Some(parent) if parent.as_os_str().is_empty() => Path::new("."),
+    | Some(parent) => parent,
+    | None => return Err(format!("{} の置き場所が分からない", qnt.display())),
+  };
   fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
   for entry in fs::read_dir(source_dir).map_err(|error| format!("{}: {error}", source_dir.display()))? {
     let path = entry.map_err(|error| error.to_string())?.path();

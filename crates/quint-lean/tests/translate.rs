@@ -44,15 +44,18 @@ fn a_boolean_state_variable_is_bool_data() {
 #[test]
 fn a_map_lookup_and_a_division_carry_the_condition_that_quint_raises_no_error() {
   let lean = definitions();
-  assert!(lean.contains("def half_defined (n : Int) (d : Int) : Prop :=\n  d ≠ 0"), "{lean}");
+  assert!(lean.contains("def axiom_defined (n : Int) (d : Int) : Prop :=\n  d ≠ 0"), "{lean}");
+  assert!(lean.contains("axiom_defined (QMap.get LIMITS key) «opaque»"), "{lean}");
   assert!(lean.contains("key ∈ QMap.keys LIMITS"), "{lean}");
 }
 
 #[test]
 fn every_boolean_val_of_the_main_module_is_an_invariant_with_a_statement() {
   let model = small();
-  // 中間表現の宣言の順（.qnt に書いた順とは限らない）。
-  assert_eq!(model.invariants(), ["limitIsBounded", "onlyRedWhenOff"]);
+  // 並びは中間表現の宣言の順で、.qnt に書いた順とは限らないので、集まりで比べる。
+  let mut invariants = model.invariants();
+  invariants.sort();
+  assert_eq!(invariants, ["allPositive", "limitIsBounded", "onlyRedWhenOff"]);
   let lean = definitions();
   assert!(lean.contains("def onlyRedWhenOff_stmt : Prop :=\n  ∀ σ, Reachable σ → onlyRedWhenOff σ"), "{lean}");
   assert!(lean.contains("def Init_exists_stmt : Prop :=\n  ∃ σ, Init σ"), "{lean}");
@@ -61,31 +64,34 @@ fn every_boolean_val_of_the_main_module_is_an_invariant_with_a_statement() {
 #[test]
 fn the_obligations_name_every_statement() {
   let obligations = small().obligations().expect("small.qnt uses only supported constructs");
-  assert!(obligations.contains(
-    "#check_quint_proofs [Quint.Small.Gen.Init_exists_stmt, Quint.Small.Gen.limitIsBounded_stmt, \
-     Quint.Small.Gen.onlyRedWhenOff_stmt]"
-  ));
+  assert!(obligations.contains("#check_quint_proofs [Quint.Small.Gen.Init_exists_stmt, "), "{obligations}");
+  for invariant in ["allPositive", "limitIsBounded", "onlyRedWhenOff"] {
+    assert!(obligations.contains(&format!("Quint.Small.Gen.{invariant}_stmt")), "{obligations}");
+  }
 }
 
 #[test]
 fn the_probe_records_every_invariant_of_the_state_before() {
   let probe = small().probe("./small").expect("no name of small.qnt starts with lean_probe_");
-  assert_eq!(probe.variables, ["lean_probe_limitIsBounded", "lean_probe_onlyRedWhenOff"]);
-  assert!(probe.text.contains(
-    "action lean_probe_step = all { step, lean_probe_limitIsBounded' = limitIsBounded, \
-     lean_probe_onlyRedWhenOff' = onlyRedWhenOff }"
-  ));
+  let mut variables = probe.variables.clone();
+  variables.sort();
+  assert_eq!(variables, ["lean_probe_allPositive", "lean_probe_limitIsBounded", "lean_probe_onlyRedWhenOff"]);
+  for invariant in ["allPositive", "limitIsBounded", "onlyRedWhenOff"] {
+    assert!(probe.text.contains(&format!("lean_probe_{invariant}' = {invariant}")), "{}", probe.text);
+    assert!(probe.text.contains(&format!("lean_probe_{invariant}' = false")), "{}", probe.text);
+  }
 }
 
 const TRACE: &str = r##"{
   "#meta": {},
-  "vars": ["light", "limit", "on", "lean_probe_onlyRedWhenOff", "lean_probe_limitIsBounded"],
+  "vars": ["light", "limit", "on", "lean_probe_onlyRedWhenOff", "lean_probe_limitIsBounded", "lean_probe_allPositive"],
   "states": [
     { "#meta": { "index": 0 }, "light": { "tag": "Red", "value": { "#tup": [] } }, "limit": { "#bigint": "0" },
-      "on": false, "lean_probe_onlyRedWhenOff": false, "lean_probe_limitIsBounded": false },
+      "on": false, "lean_probe_onlyRedWhenOff": false, "lean_probe_limitIsBounded": false,
+      "lean_probe_allPositive": false },
     { "#meta": { "index": 1 }, "light": { "tag": "Blinking", "value": { "#bigint": "18446744073709551616" } },
       "limit": { "#bigint": "9223372036854775808" }, "on": true, "lean_probe_onlyRedWhenOff": true,
-      "lean_probe_limitIsBounded": false }
+      "lean_probe_limitIsBounded": false, "lean_probe_allPositive": true }
   ]
 }"##;
 
@@ -104,4 +110,24 @@ fn a_trace_becomes_states_and_the_propositions_each_state_and_step_must_satisfy(
   assert!(checks.contains("theorem t0_s0_onlyRedWhenOff : onlyRedWhenOff t0_s0 := by decide"));
   assert!(checks.contains("theorem t0_s0_limitIsBounded : ¬limitIsBounded t0_s0 := by decide"));
   assert!(!checks.contains("t0_s1_onlyRedWhenOff"), "the last state has no recorded value");
+}
+
+#[test]
+fn lean_keywords_are_quoted_where_they_are_declared_and_used() {
+  let lean = definitions();
+  assert!(lean.contains("def «axiom» (n : Int) (d : Int) : Int :="), "{lean}");
+  assert!(lean.contains("def «opaque» : Int :="), "{lean}");
+  assert!(lean.contains("«axiom» (QMap.get LIMITS key) «opaque»"), "{lean}");
+}
+
+#[test]
+fn the_binder_of_an_eta_expansion_does_not_hide_the_predicate() {
+  let lean = definitions();
+  assert!(lean.contains("∀ x1 ∈ "), "{lean}");
+  assert!(lean.contains(", x x1"), "{lean}");
+}
+
+#[test]
+fn a_parameter_named_like_its_definition_is_not_recursion() {
+  assert!(definitions().contains("def succ (succ : Int) : Int :="));
 }

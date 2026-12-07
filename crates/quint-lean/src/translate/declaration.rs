@@ -8,7 +8,7 @@ use alloc::{
   vec::Vec,
 };
 
-use super::{collect_ids, collect_names, Mode, Scope, Signature, Translated, Translator, Unsupported};
+use super::{collect_ids, collect_names, Mode, Scope, Signature, Translated, Translator, Unsupported, GENERATED_NAMES};
 use crate::{
   ir::{Decl, Def, Ty},
   term::{conjunction, ident, wrap, Kind},
@@ -43,6 +43,16 @@ impl Translator<'_> {
     let mut roots = vec!["init".to_string(), "step".to_string()];
     roots.extend(invariants.iter().cloned());
     let order = self.ordered(&roots)?;
+    // 生成するファイルが別に宣言する名前と同じ名前の定義や型があると、Lean が二重の宣言で拒むので、ここで場所を示して止める。
+    let statements: Vec<String> = invariants.iter().map(|invariant| format!("{invariant}_stmt")).collect();
+    let taken = |name: &str| GENERATED_NAMES.contains(&name) || statements.iter().any(|statement| statement == name);
+    if let Some(def) = order.iter().find(|def| taken(&def.name)) {
+      self.current = def.name.clone();
+      return Err(self.at(def.id, &format!("変換器が作る名前 `{}` と同じ名前の定義", def.name)));
+    }
+    if let Some(sum) = self.sums.iter().find(|sum| taken(&sum.name)) {
+      return Err(self.at(sum.id, &format!("変換器が作る名前 `{}` と同じ名前の型", sum.name)));
+    }
     let init_actions = self.actions_from("init");
     let step_actions = self.actions_from("step");
     let mut blocks = Vec::new();

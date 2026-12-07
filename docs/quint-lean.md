@@ -161,7 +161,7 @@ mise run quint-lean itf        # 訳の正しさの検査（先に lean-build �
 - 各手が `Next` を満たす
 - 各状態の各不変条件の真偽が、Quint の記録と一致する（最後の状態の値は記録がないので見ない）
 
-種は 1〜5 の5つで、手数は 12 です（`xtask/src/quint_lean.rs` の `SEEDS` と `MAX_STEPS`）。実行記録は5本、状態は65、Lean の検査は665件になり、手元で約30秒かかりました。`quint run` が実行時のエラーで止まっても、そこまでの実行記録が書かれていれば照合します。
+種は 1〜5 の5つで、手数は 12 です（`xtask/src/quint_lean.rs` の `SEEDS` と `MAX_STEPS`）。実行記録は5本、状態は65、Lean の検査は665件になり、手元で約30秒かかりました。`quint run` が実行時のエラーで止まっても、そこまでの実行記録が書かれていれば照合します。#52 で、`resolveMaxRetries` の `get` を写像にない鍵に替えた写しで確かめたところ、Quint はエラーの手前の状態までの実行記録を書き、照合はそれで通りました。Lean の `Next` は、鍵があることを条件にしているので、その遷移を含みません。
 
 ### 証明
 
@@ -238,7 +238,7 @@ mise run quint-lean-mutants
 3. `verification/lean/FraktoryVerification/Quint/<名前>.lean` に証明を書きます。冒頭に翻訳元の `.qnt` を書き、`Gen.<不変条件>_stmt` と `Gen.Init_exists_stmt` を型に持つ定理を置きます。
 4. `verification/lean/FraktoryVerification.lean` に `import FraktoryVerification.Quint.Generated.<名前>Obligations` を足します。
 5. `mise run lean-build` と `mise run quint-lean itf` が通ることを確かめます。
-6. 変異の一覧があれば、`mise.toml` の `quint-lean-mutants` タスクに一覧を足します。
+6. 変異の一覧があれば、`cargo xtask quint-lean mutants <一覧>` を一覧ごとに1回ずつ流すように、`mise.toml` の `quint-lean-mutants` タスクの `run` に行を足します。1回の実行が読む一覧は1つだけです。
 7. CI の `Lean proofs` のジョブの変更の判定（`.github/workflows/ci.yml`）が、その `.qnt` の置き場所を見ていることを確かめます。
 
 ## CI
