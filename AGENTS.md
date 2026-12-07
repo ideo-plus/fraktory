@@ -5,6 +5,7 @@
 この Mac では、重い処理を `heavy-queue` に渡し、マシン全体の順番待ちに並べて動かします。
 
 - 重い処理は、すべて `/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>` で包みます。cargo のビルドと試験、clippy を動かす aislop、Quint（`quint run` など）、Docker のビルドなどがこれに当たります（`quint verify`・Lean・計測とベンチは下の専用の札を使います）。
+- PR 前の Rust の検査（fmt、clippy、Quint 以外のワークスペーステスト、要求の追跡、ツールとスクリプトの試験）は、`mise run check`（`cargo xtask check`）から流します。手元の Mac では `heavy-queue-remote-check` を通じて DGX Spark の `fraktor-rs` コンテナで走り、Mac の `heavy-queue` の枠を取りません（外側から `heavy-queue run` で包まないでください）。`fraktor-rs` イメージに無い道具が要る検査（`syn-check`、Quint の MBT・`verify-model`・`mutate-model`、Lean、Aislop、`test-takt-gate-base`）は引き続き Mac の `heavy-queue` で流します。詳しくは [docs/tooling.md](docs/tooling.md) にあります。
 - `quint verify`（Apalache）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...` で包みます。`mise run verify-model` と `mise run mutate-model` は、手元の Mac では `cargo xtask verify-model`・`cargo xtask mutate-model` を通じて、実行全体で `--kind apalache` の札を1枚だけ取って流します。
 - Lean の実行（`lake build`・`lake env lean`・Charon・Aeneas・`mise run verify-lean`・`mise run lean-build`・`mise run quint-lean itf` 等）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind lean -- <コマンド>` で包みます（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの種類の札や通常の札とは上限まで並んで走ります）。`scripts/verify-lean.sh` と `cargo xtask quint-lean`（`itf`・`controls`・`mutants`）は、手元の Mac では入口で実行全体に対して `--kind lean` の札を1枚だけ取って流します。
 - 同じ種類の札（`--kind lean`・`--kind apalache`）は Mac 全体で同時1本になり、ほかの種類の札や通常の札とは上限まで並んで走ります。`--kind` と `--priority`、および `--kind` と `--exclusive` は併用できません。
