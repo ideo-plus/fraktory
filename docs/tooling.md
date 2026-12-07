@@ -361,6 +361,7 @@ Trivy のルールの ID は、文字列のまま判断のライブラリに渡�
 - `weekly-changes`：今のコミットを `$GITHUB_SHA` の環境変数ではなく引数で受けます。`GITHUB_REPOSITORY` が無ければ、`gh` を呼ぶ前に失敗します（前の段は `repos//actions/...` を問い合わせていました）。GitHub Actions では必ずあります。
 - `veil-check`：`$RUNNER_TEMP/veil-check.log` と `$RUNNER_TEMP/veil-build-end.txt` を書かなくなりました。どちらも後の段で読んでいませんでした。ログは xtask の中に持ちます。所要時間は、前と同じく epoch の秒の差で、i64 に収まらない差だけ `n/a` にします（bash の算術は、あふれると符号つき64ビットの範囲で折り返します。epoch の秒の差があふれることはありません）。`mise` を起動できないときは、bash と同じく終了コード 127 で要約を書きます。前の段と同じく、改行で終わらない最後の行と NUL のバイトは、表示にもログにも入れません。
 - `weekly-issue`：`NEEDS_JSON` が object でなければ失敗にします（jq の `to_entries` は配列も読みます）。GitHub は object を渡します。
+- 4つの段は、xtask をビルドしてから判断を始めます。ビルドが失敗すると段は失敗し、`Summarize findings` ではレポートが消されずに残ります。レポートは使い捨てのランナーの `$RUNNER_TEMP` にあり、ジョブが終われば消えます。
 
 ### 移行の前と後の比較
 
@@ -371,7 +372,7 @@ Trivy のルールの ID は、文字列のまま判断のライブラリに渡�
 | 移す前（run 47919291819） | 8230de2（`security.yml` は main の 77b3c59 と同じ） | success | success |
 | 移した後（run 47922782528） | f6d0727 | success | success |
 
-要約（`$GITHUB_STEP_SUMMARY`）は GitHub の API で読めません。そこで、`Summarize findings` の後で要約を表示するだけの一時ブランチを、移す前と後に1本ずつ作り、`workflow_dispatch` で比べました（移す前は main の 77b3c59 に表示を足した run 47922955974、移した後は f6d0727 に表示を足した run 47922962101。どちらのブランチも確かめた後に消しました）。2つのスキャンとも、要約は `## Trivy (secrets)` か `## Trivy (vulnerabilities)` と `検出なし` で、前と後で同じでした。検出ありの場合は、`xtask/tests/security_weekly.rs` が前の jq の段と同じ入力で比べます（下の「テスト」）。
+要約（`$GITHUB_STEP_SUMMARY`）は GitHub の API で読めません。そこで、`Summarize findings` の後で要約を表示するだけの一時ブランチを、移す前と後に1本ずつ作り、`workflow_dispatch` で比べました（移す前は main の 77b3c59 に表示を足した run 47922955974、移した後は f6d0727 に表示を足した run 47922962101。どちらのブランチも確かめた後に消しました）。2つのスキャンとも、要約は `## Trivy (secrets)` か `## Trivy (vulnerabilities)` と `検出なし` で、前と後で同じでした。検出ありの場合は、`xtask/tests/security_weekly.rs` が前の jq の段と同じ入力で比べます（下の「テスト」）。pull_request の run そのものの要約は読めないので、要約の文の比較は、この一時ブランチの run と照合のテストに頼っています。
 
 `verification-weekly.yml` は、PR #74 と同じく `gh workflow run verification-weekly.yml --ref <ブランチ>` で比べました。
 
@@ -393,7 +394,7 @@ Veil の要約は、到達状態数 `3360`、終了コード `0`、文の形が�
 
 `xtask/tests/security_weekly.rs` は、移す前の4つの `run:`（main の 77b3c59）を GitHub Actions と同じ `bash --noprofile --norc -eo pipefail` で動かし、同じ入力で新しい命令と比べます。`gh` と `mise` はスタブで、issue は立てません。
 
-- `trivy-summary`：無いレポート、空のレポート、空白だけのレポート、`.Results` の無いレポート、`.Results` が null のレポート、検出なし、FAIL でない設定の誤りだけ、3つの区分の検出が混ざり ID が並んでいないレポート、`.Results` が object で ID が真偽値、数、null、大小の違う文字列、空の文字列のレポート、同じキーが2回あるレポート、JSON でないレポート、形の違うレポート3つの14通りです。標準出力、`$GITHUB_STEP_SUMMARY`、終了コード、レポートが消えることを比べ、秘密の値（`Match` と `Code` に入れた値）がどの出力にも出ないことを確かめます。
+- `trivy-summary`：無いレポート、空のレポート、空白だけのレポート、`.Results` の無いレポート、`.Results` が null のレポート、検出なし、FAIL でない設定の誤りだけ、3つの区分の検出が混ざり ID が並んでいないレポート、`.Results` が object で ID が真偽値、数、null、大小の違う文字列、空の文字列のレポート、同じキーが2回あるレポート、実際の Trivy の検出に近いレポート（小数と指数と負の数、`\u` のエスケープとサロゲートペア、`\/`、日本語の説明を含む）、JSON でないレポート、秘密の値を含む JSON でないレポート、秘密の値がそのまま並ぶ形の違うレポート、形の違うレポート3つの17通りです。標準出力、`$GITHUB_STEP_SUMMARY`、終了コード、レポートが消えることを比べ、秘密の値（`Match` と `Code` に入れた値）が、読めないレポートの場合も含めて、どの出力にも出ないことを確かめます。
 - `weekly-changes`：workflow_dispatch と push（`gh` を呼ばない）、schedule で前回の head が同じ、違う、無い、今のコミットも空、`gh` の失敗の7通りです。workflow_dispatch では通らない schedule の道をここで確かめます。
 - `veil-check`：`mise` のスタブが、渡された `bash -c` の命令をそのまま動かし、`quint` のスタブがログを出します。通る検査、標準エラーへの出力を含む違反、チェッカーの起動の行も数も無いログ、改行で終わらない最後の行、NUL のバイト、空のログ（終了コード 137）の6通りです。時計で決まる秒の数だけを伏せて、表示と要約と終了コードを比べます。
 - `weekly-issue`：needs の並びがアルファベット順でない結果、全部が失敗、どれも失敗でない、`gh` の失敗、JSON でない、ジョブが object でないの6通りです。`gh issue create` に渡した引数（題の日付、本文の改行を含む）を比べます。schedule でしか通らない issue の作成の道を、ここで確かめます。

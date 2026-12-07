@@ -283,7 +283,20 @@ fn trivy_reports() -> Vec<(&'static str, Option<String>)> {
       "a repeated key keeps the last value",
       Some(r#"{"Results":[{"Secrets":[{"RuleID":"first","RuleID":"last"}]}]}"#.to_owned()),
     ),
+    (
+      "a realistic report",
+      Some(format!(
+        r#"{{"SchemaVersion":2,"CreatedAt":"2026-12-07T21:07:50.123456789Z","Results":[{{"Target":"Cargo.lock",
+          "Class":"lang-pkgs","Type":"cargo","Vulnerabilities":[{{"VulnerabilityID":"RUSTSEC-2024-0421",
+          "PkgName":"idna","InstalledVersion":"0.5.0","Severity":"HIGH","Title":"\u300cidna\u300d \ud83d\ude00 \/x",
+          "Description":"説明\n\t\"引用\"","CVSS":{{"nvd":{{"V3Score":7.5,"V2Score":5e0,"Delta":-1.25E-3}}}},
+          "References":[],"PublishedDate":null,"Fixed":true}}]}},
+          {{"Target":"src/config.rs","Class":"secret","Secrets":[{SECRET}]}}]}}"#
+      )),
+    ),
     ("not JSON", Some(r#"{"Results":[{"Secrets":[{"RuleID":"x"}]"#.to_owned())),
+    ("not JSON with a secret", Some(format!(r#"{{"Results":[{{"Secrets":[{SECRET},"#))),
+    ("a secret that is not an object", Some(r#"{"Results":[{"Secrets":["AKIASUPERSECRETVALUE1"]}]}"#.to_owned())),
     ("a finding that is not an object", Some(r#"{"Results":[{"Vulnerabilities":["CVE-1"]}]}"#.to_owned())),
     ("a result that is not an object", Some(r#"{"Results":["Cargo.lock"]}"#.to_owned())),
     ("a report that is not an object", Some(r#"[{"Results":[]}]"#.to_owned())),
@@ -315,6 +328,8 @@ fn the_trivy_summary_matches_the_former_jq() {
     }
     let unreadable = [
       "not JSON",
+      "not JSON with a secret",
+      "a secret that is not an object",
       "a finding that is not an object",
       "a result that is not an object",
       "a report that is not an object",
