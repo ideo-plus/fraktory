@@ -439,7 +439,7 @@ theorem andKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (ind
     exact ⟨fun _ => hc, fun hn => absurd (hb.mp hbt) hn⟩
   · rename_i hbf
     simp only [WP.spec_ok]
-    exact ⟨fun ht => absurd (hb.mpr ht) hbf, fun _ => rfl⟩
+    exact ⟨fun ht => absurd (hb.mpr ht) hbf, fun _ => trivial⟩
 
 /-- `||` の節は、左が真なら左の値、偽なら右の値そのもの。
 
@@ -454,7 +454,7 @@ theorem orKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (inde
   split
   · rename_i hbt
     simp only [WP.spec_ok]
-    exact ⟨fun _ => rfl, fun hn => absurd (hb.mp hbt) hn⟩
+    exact ⟨fun _ => trivial, fun hn => absurd (hb.mp hbt) hn⟩
   · rename_i hbf
     step as ⟨ c, hc ⟩
     exact ⟨fun ht => absurd (hb.mpr ht) hbf, fun _ => hc⟩
