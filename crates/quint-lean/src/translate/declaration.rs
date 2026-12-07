@@ -107,12 +107,18 @@ impl Translator<'_> {
       | Mode::Step => binders.push("(σ σ' : State)".to_string()),
       | Mode::Init => binders.push("(σ' : State)".to_string()),
     }
-    let mut arg_names = Vec::new();
-    for (param, ty) in params.iter().zip(&param_tys) {
+    // インスタンスの見出しでは、引数を Quint の名前にならない名前（x₀ など）で束縛する。引数と定義が同じ名前だと
+    // （`pure def p(p: int): bool`）、`Decidable (p p)` の関数の位置が引数を指してしまうため。
+    let mut instance_binders = binders.clone();
+    let mut instance_args = Vec::new();
+    for (index, (param, ty)) in params.iter().zip(&param_tys).enumerate() {
       let (inner, lean) = scope.with(&param.name, Kind::Value);
       scope = inner;
-      binders.push(format!("({lean} : {})", self.lean_ty(ty, def.id)?));
-      arg_names.push(lean);
+      let ty = self.lean_ty(ty, def.id)?;
+      binders.push(format!("({lean} : {ty})"));
+      let instance_arg = format!("x{}", subscript(index));
+      instance_binders.push(format!("({instance_arg} : {ty})"));
+      instance_args.push(instance_arg);
     }
     let name = ident(&def.name);
     let head = if binders.is_empty() { name.clone() } else { format!("{name} {}", binders.join(" ")) };
@@ -125,7 +131,7 @@ impl Translator<'_> {
     let applied = {
       let mut parts = vec![name.clone()];
       parts.extend(state_args.iter().map(|state| (*state).to_string()));
-      parts.extend(arg_names.iter().cloned());
+      parts.extend(instance_args.iter().cloned());
       parts.join(" ")
     };
     let mut blocks = Vec::new();
@@ -145,14 +151,14 @@ impl Translator<'_> {
           def.name,
           conjunction(&term.defined)
         ));
-        blocks.push(decidable(&binders, &guard_name, &applied.replacen(&name, &ident(&guard_name), 1)));
+        blocks.push(decidable(&instance_binders, &guard_name, &applied.replacen(&name, &ident(&guard_name), 1)));
       }
       (term.text, partial, is_prop)
     };
     let result_ty = if is_prop { "Prop".to_string() } else { self.lean_ty(&result, def.id)? };
     blocks.insert(0, format!("def {head} : {result_ty} :=\n  {text}"));
     if is_prop {
-      blocks.insert(1, decidable(&binders, &def.name, &applied));
+      blocks.insert(1, decidable(&instance_binders, &def.name, &applied));
     }
     self.signatures.insert(def.name.clone(), Signature { mode, params: param_tys, result, partial });
     Ok(blocks)
@@ -221,7 +227,12 @@ impl Translator<'_> {
           if *payload == Ty::Tuple(Vec::new()) {
             lines.push(format!("  | {}", ident(label)));
           } else {
-            lines.push(format!("  | {} : {} → {}", ident(label), wrap(&self.lean_ty(payload, 0)?), ident(&sum.name)));
+            lines.push(format!(
+              "  | {} : {} → {}",
+              ident(label),
+              wrap(&self.lean_ty(payload, sum.id)?),
+              ident(&sum.name)
+            ));
           }
         }
         // Repr は導出しない。集合や写像を引数に持つ構成子で、Finset と Finmap に Repr がないため導出が失敗する。
@@ -266,7 +277,14 @@ impl Translator<'_> {
 
   /// The fields of `structure State`.
   pub(crate) fn state_fields(&self) -> Translated<Vec<String>> {
-    self.vars.iter().map(|(name, ty)| Ok(format!("  {} : {}", ident(name), self.lean_ty(ty, 0)?))).collect()
+    self
+      .vars
+      .iter()
+      .map(|(name, ty)| {
+        let id = self.var_ids.get(name).copied().unwrap_or(0);
+        Ok(format!("  {} : {}", ident(name), self.lean_ty(ty, id)?))
+      })
+      .collect()
   }
 
   pub(crate) fn vars(&self) -> &[(String, Ty)] {
@@ -294,4 +312,13 @@ impl Translator<'_> {
 fn decidable(binders: &[String], name: &str, applied: &str) -> String {
   let binders = if binders.is_empty() { String::new() } else { format!(" {}", binders.join(" ")) };
   format!("instance{binders} : Decidable ({applied}) := by\n  unfold {}; infer_instance", ident(name))
+}
+
+// 0 → ₀、12 → ₁₂。
+fn subscript(index: usize) -> String {
+  index
+    .to_string()
+    .chars()
+    .map(|digit| char::from_u32(0x2080 + digit.to_digit(10).unwrap_or(0)).unwrap_or('₀'))
+    .collect()
 }

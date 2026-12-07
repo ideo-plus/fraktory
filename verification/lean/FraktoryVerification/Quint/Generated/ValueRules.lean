@@ -132,7 +132,7 @@ def millisWords (amountHigh : Int) (amountLow : Int) (u : TimeUnit) : (Int × In
 def millisWords_defined (amountHigh : Int) (amountLow : Int) (u : TimeUnit) : Prop :=
   let lowProduct := amountLow * (unitMillis u); WORD ≠ 0
 
-instance (amountHigh : Int) (amountLow : Int) (u : TimeUnit) : Decidable (millisWords_defined amountHigh amountLow u) := by
+instance (x₀ : Int) (x₁ : Int) (x₂ : TimeUnit) : Decidable (millisWords_defined x₀ x₁ x₂) := by
   unfold millisWords_defined; infer_instance
 
 def U32_MAX : Int :=
@@ -141,7 +141,7 @@ def U32_MAX : Int :=
 def timeoutFits (millisHigh : Int) : Prop :=
   millisHigh ≤ U32_MAX
 
-instance (millisHigh : Int) : Decidable (timeoutFits millisHigh) := by
+instance (x₀ : Int) : Decidable (timeoutFits x₀) := by
   unfold timeoutFits; infer_instance
 
 def resolveTimeout (σ σ' : State) : Prop :=

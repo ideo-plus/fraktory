@@ -17,7 +17,7 @@ module small {
 
   pure val opaque: int = 2
 
-  pure def x(n: int): bool = n > 0
+  pure def x(x: int): bool = x > 0
 
   pure def succ(succ: int): int = succ + 1
 

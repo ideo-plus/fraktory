@@ -175,3 +175,10 @@ fn a_state_and_a_sum_type_with_sets_and_maps_derive_no_repr() {
     "{lean}"
   );
 }
+
+#[test]
+fn a_parameter_named_like_its_predicate_does_not_hide_it_in_the_instance() {
+  let lean = definitions();
+  assert!(lean.contains("def x (x : Int) : Prop :=\n  x > (0 : Int)"), "{lean}");
+  assert!(lean.contains("instance (x₀ : Int) : Decidable (x x₀) := by"), "{lean}");
+}

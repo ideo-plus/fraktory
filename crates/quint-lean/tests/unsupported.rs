@@ -91,3 +91,18 @@ fn an_operator_with_missing_arguments_is_named_instead_of_panicking() {
     );
   }
 }
+
+#[test]
+fn an_unsupported_payload_type_is_named_at_its_type_declaration() {
+  let model = Model::read(
+    include_str!("fixtures/unsupported_payload.ir.json"),
+    include_str!("fixtures/unsupported_payload.map.json"),
+    target("unsupported_payload.qnt"),
+  )
+  .expect("the fixture is the IR of quint compile");
+  let Error::Unsupported { construct, location } = model.definitions().expect_err("lists are outside the table") else {
+    panic!("not an unsupported construct");
+  };
+  assert_eq!(construct, "リスト（List）");
+  assert!(location.starts_with("crates/quint-lean/tests/fixtures/unsupported_payload.qnt:3:"), "{location}");
+}

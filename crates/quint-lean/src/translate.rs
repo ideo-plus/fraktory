@@ -129,6 +129,8 @@ pub(crate) struct Translator<'a> {
   source_map: &'a SourceMap,
   defs: BTreeMap<String, &'a Def>,
   vars: Vec<(String, Ty)>,
+  /// The declaration of every state variable, for the location of an unsupported type.
+  var_ids: BTreeMap<String, u64>,
   aliases: BTreeMap<String, Ty>,
   sums: Vec<SumType>,
   /// Constructor definitions: the name of the definition to (sum type index, label).
@@ -145,6 +147,7 @@ impl<'a> Translator<'a> {
       source_map,
       defs: BTreeMap::new(),
       vars: Vec::new(),
+      var_ids: BTreeMap::new(),
       aliases: BTreeMap::new(),
       sums: Vec::new(),
       constructors: BTreeMap::new(),
@@ -161,7 +164,10 @@ impl<'a> Translator<'a> {
               return Err(translator.at(def.id, &format!("同じ名前の定義 `{}` が2つある", def.name)));
             }
           },
-          | Decl::Var { name, ty, .. } if main => translator.vars.push((name.clone(), ty.clone())),
+          | Decl::Var { id, name, ty } if main => {
+            translator.vars.push((name.clone(), ty.clone()));
+            translator.var_ids.insert(name.clone(), *id);
+          },
           | Decl::Var { id, .. } => return Err(translator.at(*id, "取り込んだモジュールの状態変数")),
           | Decl::TypeDef { id, name, ty: Some(Ty::Sum(variants)) } => {
             translator.sums.push(SumType { id: *id, name: name.clone(), variants: variants.clone() })
