@@ -142,3 +142,14 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 - 判断の型に `#[derive(Debug, Clone, Copy, PartialEq, Eq)]` を付けました。Charon は `--start-from` から辿れるものだけを変換し、これらの実装は判断の関数から呼ばれないので、生成物に入りません（生成物に `PartialEq` と `Debug` は現れません）。テストの `assert_eq!` に使います。merge_pr と同じです。
 - ループの中の早い `return` を、補助の関数に分けていません（`line_end` など）。固定した版の Aeneas は `loop` の形でそのまま変換し、証明も書けました。
 - `decide` の証明で `simp_all` を使いました（`Gate.lean` の `gate_cases`）。ゲートごとの関数を `split` で場合分けすると、観測の仮定（`o.targets = some false` など）と枝の条件が別の仮定に分かれます。`simp_all` は仮定どうしを書き換えて矛盾を見つけるので、これで閉じました。
+
+### 判断をわざと崩したときの結果
+
+1か所ずつ崩し、proptest と例のテスト、MBT、Lean の証明がどれも落ちることを確かめました（#54）。
+
+| 崩し方 | proptest と例のテスト | MBT | Lean |
+| --- | --- | --- | --- |
+| `decide` の rust のゲートで、clippy の失敗を見ない | `a_failed_check_never_succeeds`、`success_needs_every_check` | `runGate` で `outcome` が `FAIL` と `SUCCESS`、`reason` が `ClippyWarned` と `RustPassed` に食い違う | `decide_rust_failed`、`decide_rust_success` |
+| `StderrPlan::new` で、理由の行を `STDERR_LIMIT` を超えるときだけ切る | `stderr_stays_within_the_limit`（最小の反例は理由の行が 11,643 バイト）、`stderr_shows_the_last_forty_lines_cut_to_three_hundred_bytes` | `planStderr` で `stderr_bytes` が 9,839 と 9,840 に食い違う | `new_spec` |
+
+`.qnt` を崩したときは、`quint verify` か MBT が落ちます。lean のゲートが対象の無いときに SUCCESS を返すように崩すと、`quint verify --invariant gateInvariant` と `--inductive-invariant gateInductive` がどちらも違反を見つけ、MBT は `runGate` で `outcome` が `SUCCESS` と `SKIPPED` に食い違いました。`mise run mutate-model` の6つの変異は、どれも宣言した不変条件と action、項目で拒否されます（手元で 225 秒）。
