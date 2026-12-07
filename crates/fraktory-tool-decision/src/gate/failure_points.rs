@@ -101,7 +101,8 @@ const fn error_heading(log: &[u8], line: usize, line_stop: usize) -> bool {
     return false;
   }
   let index = code_end(log, after + 1, line_stop);
-  index > after + 1 && index + 1 < line_stop && log[index] == b']' && log[index + 1] == b':'
+  // `index + 1 < line_stop` と書くと、長さが usize::MAX のスライスで index + 1 があふれうる。
+  index > after + 1 && index < line_stop && line_stop - index > 1 && log[index] == b']' && log[index + 1] == b':'
 }
 
 /// The end of the run of `[A-Z0-9]` in `log[from..stop]` that starts at `from`.

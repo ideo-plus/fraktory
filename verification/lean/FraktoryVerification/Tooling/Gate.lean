@@ -429,4 +429,153 @@ theorem stderrWithinLimit (header_len : Std.Usize) (log : Slice Std.U8) :
     (do let p ← StderrPlan.new header_len log; StderrPlan.written p) ⦃ w => 3 * w.val + 15 ≤ 65536 ⦄ := by
   step*
 
+/-! ### バイト列を読む判断が panic しないこと
+
+非形式の筋: どのループも、添字を1つずつ進めるか（`while index < len`）、次の行の先頭へ進める（`start = end + 1`、
+`end < len`）。測度は「長さ − 添字」で、各手で減る。読む位置は、ループの条件か、`holds_range_at` が `true` のときに
+返す「`at + 長さ ≤ len`」で範囲に収まる。足し算は、あふれる前に長さ以下であることを確かめてから行う。 -/
+
+open gate.bytes gate.translate_dir gate.base_choice
+
+/-- `holds_range_at` の比べるループは panic しない。 -/
+theorem holds_range_at_loop_spec (text : Slice Std.U8) («at» : Std.Usize) (pattern : Slice Std.U8)
+    (ps pe index : Std.Usize) (hpe : pe.val ≤ pattern.length) (hps : ps.val ≤ pe.val)
+    (hfit : «at».val + (pe.val - ps.val) ≤ text.length) (hi : index.val ≤ pe.val - ps.val) :
+    holds_range_at_loop text «at» pattern ps pe index ⦃ _ => True ⦄ := by
+  unfold holds_range_at_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => pe.val - ps.val - i.val)
+    (fun (i : Std.Usize) => i.val ≤ pe.val - ps.val)
+  · intro i hi'
+    unfold holds_range_at_loop.body
+    step*
+    scalar_tac
+  · exact hi
+
+/-- `holds_range_at` は panic せず、`true` なら比べた範囲が両方のスライスに収まっている。 -/
+@[step]
+theorem holds_range_at_spec (text : Slice Std.U8) («at» : Std.Usize) (pattern : Slice Std.U8) (ps pe : Std.Usize) :
+    holds_range_at text «at» pattern ps pe ⦃ b => b = true →
+      ps.val ≤ pe.val ∧ pe.val ≤ pattern.length ∧ «at».val + (pe.val - ps.val) ≤ text.length ⦄ := by
+  unfold holds_range_at
+  step*
+  apply WP.spec_mono (holds_range_at_loop_spec text «at» pattern ps pe 0#usize (by scalar_tac) (by scalar_tac)
+    (by scalar_tac) (by simp))
+  intro _ _ _
+  scalar_tac
+
+/-- `holds_at` は panic せず、`true` なら `at + pattern.len ≤ text.len`。 -/
+@[step]
+theorem holds_at_spec (text : Slice Std.U8) («at» : Std.Usize) (pattern : Slice Std.U8) :
+    holds_at text «at» pattern ⦃ b => b = true → «at».val + pattern.length ≤ text.length ⦄ := by
+  unfold holds_at
+  step*
+
+/-- `line_ends_with` は panic しない。 -/
+@[step]
+theorem line_ends_with_spec (text : Slice Std.U8) (start «end» : Std.Usize) (suffix : Slice Std.U8) :
+    line_ends_with text start «end» suffix ⦃ _ => True ⦄ := by
+  unfold line_ends_with
+  step*
+
+/-- `find_byte` のループは panic せず、`end` 以下で、`index` 以上の位置を返す。 -/
+theorem find_byte_loop_spec (text : Slice Std.U8) (start «end» : Std.Usize) (byte : Std.U8) (index : Std.Usize)
+    (hi : start.val ≤ index.val) :
+    find_byte_loop text «end» byte index ⦃ r => r.val ≤ «end».val ∧ (start.val ≤ «end».val → start.val ≤ r.val) ⦄ := by
+  unfold find_byte_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => «end».val - i.val) (fun (i : Std.Usize) => start.val ≤ i.val)
+  · intro i hi'
+    unfold find_byte_loop.body
+    step*
+  · exact hi
+
+/-- `find_byte` は panic せず、`end` 以下で、`start ≤ end` なら `start` 以上の位置を返す。 -/
+@[step]
+theorem find_byte_spec (text : Slice Std.U8) (start «end» : Std.Usize) (byte : Std.U8) :
+    find_byte text start «end» byte ⦃ r => r.val ≤ «end».val ∧ (start.val ≤ «end».val → start.val ≤ r.val) ⦄ :=
+  find_byte_loop_spec text start «end» byte start (le_refl _)
+
+/-- `production_rust` は panic しない。 -/
+@[step]
+theorem production_rust_spec (changed : Slice Std.U8) (start «end» : Std.Usize) :
+    gate.target_rule.production_rust changed start «end» ⦃ _ => True ⦄ := by
+  unfold gate.target_rule.production_rust
+  step*
+
+/-- `dir_start` は panic せず、見つけた位置は `end` 以下。 -/
+@[step]
+theorem dir_start_spec (script : Slice Std.U8) (start «end» : Std.Usize) :
+    dir_start script start «end» ⦃ o => ∀ d, o = some d → d.val ≤ «end».val ⦄ := by
+  unfold dir_start
+  step*
+
+/-- `find` のループは panic せず、見つけた行の次の行の位置は、`from` より後で、長さ以下。 -/
+theorem find_loop_spec (script : Slice Std.U8) («from» start : Std.Usize) (h : «from».val ≤ start.val) :
+    TranslateDir.find_loop script start ⦃ o => ∀ d, o = some d →
+      «from».val < d.next.val ∧ d.next.val ≤ script.length ⦄ := by
+  unfold TranslateDir.find_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => script.length - i.val) (fun (i : Std.Usize) => «from».val ≤ i.val)
+  · intro i hi
+    unfold TranslateDir.find_loop.body
+    dsimp only
+    split
+    · step as ⟨ e, he1, he2 ⟩
+      split <;> step*
+    · simp
+  · exact h
+
+/-- `find` は panic せず、見つけた行の次の行の位置は、`from` より後で、長さ以下。 -/
+@[step]
+theorem find_spec (script : Slice Std.U8) («from» : Std.Usize) :
+    TranslateDir.find script «from» ⦃ o => ∀ d, o = some d → «from».val < d.next.val ∧ d.next.val ≤ script.length ⦄ :=
+  find_loop_spec script «from» «from» (le_refl _)
+
+/-- `readable` は panic しない。 -/
+theorem readable_no_panic (script : Slice Std.U8) : TranslateDir.readable script ⦃ _ => True ⦄ := by
+  unfold TranslateDir.readable
+  step*
+
+/-- `under_translated_crate` は panic しない。 -/
+@[step]
+theorem under_translated_crate_spec (changed : Slice Std.U8) (start : Std.Usize) (verify_lean : Slice Std.U8) :
+    gate.target_rule.under_translated_crate changed start verify_lean ⦃ _ => True ⦄ := by
+  unfold gate.target_rule.under_translated_crate gate.target_rule.under_translated_crate_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => verify_lean.length - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold gate.target_rule.under_translated_crate_loop.body
+    step*
+  · trivial
+
+/-- `matches` は panic しない。 -/
+@[step]
+theorem matches_spec (rule : TargetRule) (changed : Slice Std.U8) (start «end» : Std.Usize)
+    (verify_lean : Slice Std.U8) : TargetRule.matches rule changed start «end» verify_lean ⦃ _ => True ⦄ := by
+  unfold TargetRule.matches
+  cases rule <;> step*
+
+/-- `TargetRule::any` は、どの変更したファイルの一覧と `verify-lean.sh` でも panic しない。 -/
+theorem any_no_panic (rule : TargetRule) (changed verify_lean : Slice Std.U8) :
+    TargetRule.any rule changed verify_lean ⦃ _ => True ⦄ := by
+  unfold TargetRule.any TargetRule.any_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => changed.length - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold TargetRule.any_loop.body
+    step*
+  · trivial
+
+/-- `BaseChoice::of` は panic しない。 -/
+theorem base_choice_no_panic (counts : Array Std.Usize 4#usize) : BaseChoice.of counts ⦃ _ => True ⦄ := by
+  unfold BaseChoice.of BaseChoice.of_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => 4 - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold BaseChoice.of_loop.body
+    simp only [CANDIDATE_KINDS]
+    step*
+  · trivial
+
+/-- `GateKind::target_rule` は panic せず、rust だけが規則を持たない。 -/
+theorem target_rule_spec (g : GateKind) :
+    gate.gate_kind.GateKind.target_rule g ⦃ r => r = none ↔ g = .Rust ⦄ := by
+  unfold gate.gate_kind.GateKind.target_rule
+  cases g <;> simp
+
 end fraktory_tool_decision

@@ -606,7 +606,7 @@ def gate.failure_points.PANICKED_AT : Slice Std.U8 :=
       ])
 
 /-- [fraktory_tool_decision::gate::failure_points::ends_with_qnt]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 175:0-177:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 176:0-178:1 -/
 def gate.failure_points.ends_with_qnt
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -614,7 +614,7 @@ def gate.failure_points.ends_with_qnt
   gate.bytes.line_ends_with text start «end» gate.failure_points.QNT
 
 /-- [fraktory_tool_decision::gate::failure_points::ends_with_rs]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 170:0-172:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 171:0-173:1 -/
 def gate.failure_points.ends_with_rs
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -622,7 +622,7 @@ def gate.failure_points.ends_with_rs
   gate.bytes.line_ends_with text start «end» gate.failure_points.RS
 
 /-- [fraktory_tool_decision::gate::failure_points::arrow_location]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 185:0-191:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 186:0-192:1 -/
 def gate.failure_points.arrow_location
   (log : Slice Std.U8) («at» : Std.Usize) (line_stop : Std.Usize) :
   Result (Option Std.Usize)
@@ -641,13 +641,13 @@ def gate.failure_points.arrow_location
   else ok none
 
 /-- [fraktory_tool_decision::gate::failure_points::starts_with_warning]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 180:0-182:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 181:0-183:1 -/
 def gate.failure_points.starts_with_warning
   (log : Slice Std.U8) (line : Std.Usize) : Result Bool := do
   gate.bytes.holds_at log line gate.failure_points.WARNING
 
 /-- [fraktory_tool_decision::gate::failure_points::location_names]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 151:0-164:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 152:0-165:1 -/
 def gate.failure_points.location_names
   (log : Slice Std.U8) (location : Std.Usize) (location_end : Std.Usize)
   (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -667,7 +667,7 @@ def gate.failure_points.location_names
   else ok false
 
 /-- [fraktory_tool_decision::gate::failure_points::panic_location]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 194:0-200:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 195:0-201:1 -/
 def gate.failure_points.panic_location
   (log : Slice Std.U8) («at» : Std.Usize) (line_stop : Std.Usize) :
   Result (Option Std.Usize)
@@ -686,7 +686,7 @@ def gate.failure_points.panic_location
   else ok none
 
 /-- [fraktory_tool_decision::gate::failure_points::panic_names]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 136:2-148:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 137:2-149:1 -/
 @[rust_loop_body]
 def gate.failure_points.panic_names_loop.body
   (log : Slice Std.U8) (line_stop : Std.Usize) (path : Slice Std.U8)
@@ -710,7 +710,7 @@ def gate.failure_points.panic_names_loop.body
   else ok (done false)
 
 /-- [fraktory_tool_decision::gate::failure_points::panic_names]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 136:2-148:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 137:2-149:1 -/
 @[rust_loop]
 def gate.failure_points.panic_names_loop
   (log : Slice Std.U8) (line_stop : Std.Usize) (path : Slice Std.U8)
@@ -723,7 +723,7 @@ def gate.failure_points.panic_names_loop
     «at»
 
 /-- [fraktory_tool_decision::gate::failure_points::panic_names]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 134:0-148:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 135:0-149:1 -/
 @[reducible]
 def gate.failure_points.panic_names
   (log : Slice Std.U8) (line : Std.Usize) (line_stop : Std.Usize)
@@ -733,7 +733,7 @@ def gate.failure_points.panic_names
   gate.failure_points.panic_names_loop log line_stop path start «end» line
 
 /-- [fraktory_tool_decision::gate::failure_points::skip_spaces]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 127:2-129:3 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 128:2-130:3 -/
 @[rust_loop_body]
 def gate.failure_points.skip_spaces_loop.body
   (log : Slice Std.U8) (line_stop : Std.Usize) (index : Std.Usize) :
@@ -749,7 +749,7 @@ def gate.failure_points.skip_spaces_loop.body
   else ok (done index)
 
 /-- [fraktory_tool_decision::gate::failure_points::skip_spaces]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 127:2-129:3 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 128:2-130:3 -/
 @[rust_loop]
 def gate.failure_points.skip_spaces_loop
   (log : Slice Std.U8) (line_stop : Std.Usize) (index : Std.Usize) :
@@ -761,7 +761,7 @@ def gate.failure_points.skip_spaces_loop
     index
 
 /-- [fraktory_tool_decision::gate::failure_points::skip_spaces]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 125:0-131:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 126:0-132:1 -/
 @[reducible]
 def gate.failure_points.skip_spaces
   (log : Slice Std.U8) (line : Std.Usize) (line_stop : Std.Usize) :
@@ -770,7 +770,7 @@ def gate.failure_points.skip_spaces
   gate.failure_points.skip_spaces_loop log line_stop line
 
 /-- [fraktory_tool_decision::gate::failure_points::upper_or_digit]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 120:0-122:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 121:0-123:1 -/
 def gate.failure_points.upper_or_digit (byte : Std.U8) : Result Bool := do
   if byte >= 65#u8
   then
@@ -784,7 +784,7 @@ def gate.failure_points.upper_or_digit (byte : Std.U8) : Result Bool := do
        else ok false
 
 /-- [fraktory_tool_decision::gate::failure_points::code_end]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 110:2-117:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 111:2-118:1 -/
 @[rust_loop_body]
 def gate.failure_points.code_end_loop.body
   (log : Slice Std.U8) (stop : Std.Usize) (index : Std.Usize) :
@@ -805,7 +805,7 @@ def gate.failure_points.code_end_loop.body
   else ok (done index)
 
 /-- [fraktory_tool_decision::gate::failure_points::code_end]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 110:2-117:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 111:2-118:1 -/
 @[rust_loop]
 def gate.failure_points.code_end_loop
   (log : Slice Std.U8) (stop : Std.Usize) (index : Std.Usize) :
@@ -816,7 +816,7 @@ def gate.failure_points.code_end_loop
     index
 
 /-- [fraktory_tool_decision::gate::failure_points::code_end]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 108:0-117:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 109:0-118:1 -/
 @[reducible]
 def gate.failure_points.code_end
   (log : Slice Std.U8) («from» : Std.Usize) (stop : Std.Usize) :
@@ -825,7 +825,7 @@ def gate.failure_points.code_end
   gate.failure_points.code_end_loop log stop «from»
 
 /-- [fraktory_tool_decision::gate::failure_points::error_heading]:
-    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 92:0-105:1 -/
+    Source: 'crates/fraktory-tool-decision/src/gate/failure_points.rs', lines 92:0-106:1 -/
 def gate.failure_points.error_heading
   (log : Slice Std.U8) (line : Std.Usize) (line_stop : Std.Usize) :
   Result Bool
@@ -851,13 +851,18 @@ def gate.failure_points.error_heading
           let index ← gate.failure_points.code_end log i4 line_stop
           if index > i4
           then
-            let i5 ← index + 1#usize
-            if i5 < line_stop
+            if index < line_stop
             then
-              let i6 ← Slice.index_usize log index
-              if i6 = 93#u8
-              then let i7 ← Slice.index_usize log i5
-                   ok (i7 = 58#u8)
+              let i5 ← line_stop - index
+              if i5 > 1#usize
+              then
+                let i6 ← Slice.index_usize log index
+                if i6 = 93#u8
+                then
+                  let i7 ← index + 1#usize
+                  let i8 ← Slice.index_usize log i7
+                  ok (i8 = 58#u8)
+                else ok false
               else ok false
             else ok false
           else ok false
