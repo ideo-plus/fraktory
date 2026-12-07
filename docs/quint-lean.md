@@ -218,7 +218,7 @@ mise run lean-build
 mise run quint-lean-mutants
 ```
 
-週1回の検査（`verification-weekly.yml` の `Lean from scratch`）で動きます。手元で約7分かかり、毎回の CI の `Lean proofs`（Lean の検査が動いた main の run で約5分）より長いので、毎回の CI には載せていません。
+週1回の検査（`verification-weekly.yml` の `Lean from scratch`）で動きます。手元で5〜7分かかり、毎回の CI の `Lean proofs`（Lean の検査が動いた main の run で約5分）より長いので、毎回の CI には載せていません。
 
 変異を当てると Lean の定義も生成し直すので、実行記録の照合は変異したモデルどうしで比べることになり、ふつうは通ります。不変条件を壊す変異は証明で捕まります。不変条件を壊さない変異（`violated_invariants` が空のもの）は Lean の側では捕まらなくてよく、MBT が捕まえます。不変条件を壊す変異が証明も照合も通ったときだけ失敗にします。
 
