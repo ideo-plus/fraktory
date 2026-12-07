@@ -23,14 +23,35 @@
 
 2つ目は、`scripts/takt/merge-pr.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。理由は [docs/tooling.md](docs/tooling.md) にあります。
 
+## ロジックは Rust に寄せる
+
+- 中核のロジックは、できるだけ Rust に寄せ、Lean で定理証明できる形にします。プロダクトコードだけでなく、CI やローカルの検証ツールも Rust で書きます。
+- sh、py、mjs は、入口と呼び出しだけの薄いものにします。新しいツールや検査を足すときも、sh や mjs に処理を書きません。
+- 組み方は、[docs/tooling.md](docs/tooling.md) の3つの層（mise のタスク、xtask、判断のライブラリ）に従います。
+- 判断のロジックは、Quint のモデルで不変条件を定めるところから始め、MBT、Lean の証明の順に進めます。手順は [docs/tooling.md](docs/tooling.md) の「新しいツールを足す手順」にあります。
+
+## PR の返信
+
+- PR の返信は、ボットの要約やトップレベルのコメントへの返事も含めて、`gh pr review <N> --comment --body` で書きます。
+- トップレベルで返してしまったときと、スレッドを解決した後は、`gh workflow run review-thread-resolution.yml -R ideo-plus/fraktory -f pr_number=<N>` を1回流します。トップレベルのコメントとスレッドの解決では、`Check unresolved comments` の評価が走らないためです。詳しくは [docs/takt/README.md](docs/takt/README.md) の「マージ（fraktory-merge）」にあります。
+
+## TAKT の外でも従う規則
+
+TAKT の工程に渡しているコーディングの規則と設計の知識は、TAKT の外で作業するときも従います。正本は `prompts/` にあり、`.takt/facets/` はそこから生成した写しです。
+
+- [prompts/policies/coding.md](prompts/policies/coding.md): crate の構成と、値オブジェクト（Always Valid と Domain Primitive）の規則
+- [prompts/knowledge/architecture.md](prompts/knowledge/architecture.md): crate の役割と、Domain Primitive の形
+- [prompts/rules/fraktory-domain-rules.md](prompts/rules/fraktory-domain-rules.md): `fraktory-domain` の必須の規約
+- [prompts/policies/testing.md](prompts/policies/testing.md): 検証の手段ごとの分担
+
 ## ほかの規則のありか
 
 規則の中身は次の文書にあります。ここには写しません。
 
 - [docs/tooling.md](docs/tooling.md): `tools/` と `scripts/` のツールの組み方と、merge-pr の移行の記録
-- [docs/syn-check.md](docs/syn-check.md): syn-check で `crates` の Rust のコードに守らせる規則
+- [docs/syn-check.md](docs/syn-check.md): syn-check で `crates` の Rust のコードに守らせる規則（再エクスポートの形、1ファイル1型など）
 - [docs/requirements/README.md](docs/requirements/README.md): 要求の書き方と、タグによる追跡の検査
 - [docs/lean-verification.md](docs/lean-verification.md): Charon と Aeneas で Lean に変換して証明する手順
-- [docs/testing.md](docs/testing.md): Quint Connect を使ったテストの準備と実行
+- [docs/testing.md](docs/testing.md): テストの方針と、Quint Connect を使ったテストの準備と実行
 - [docs/git-hooks.md](docs/git-hooks.md): `main` への直接 push を止める pre-push フック
 - [docs/takt/README.md](docs/takt/README.md): TAKT の workflow の置き場所とマージの工程
