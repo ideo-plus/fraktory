@@ -21,7 +21,7 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 2. 新しいビルドを起こさない
 3. 最初の1回で `/usr/bin/time -l` により実行時間と最大メモリを測って記録し、2分超または 4GB 超なら例外を使わない
 4. 実行前に5分の load average が 35 未満である
-5. 実行前に `/Users/j5ik2o/.local/bin/heavy-queue status` で `--exclusive`（独占）の札が実行中でないことを確かめ、実行中なら独占の計測の数字の意味を守るため終わるまで待つ
+5. 実行前に `heavy-queue status`（`PATH` にない場合は `~/.local/bin/heavy-queue status`）で `--exclusive`（独占）の札が実行中でないことを確かめ、実行中なら独占の計測の数字の意味を守るため終わるまで待つ
 
 ## 定理の文の出どころ
 
