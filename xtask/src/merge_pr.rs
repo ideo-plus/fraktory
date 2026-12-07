@@ -18,9 +18,9 @@ use std::{
 };
 
 use fraktory_tool_decision::merge_pr::{
-  decide, Activity, ActivitySource, AutoMerge, Bucket, CheckState, CommitId, Need, Observations, Outcome, PlainMerge,
-  PullRequest, Reason, Reevaluation, RepositoryMalformation, RepositorySource, Request, RequiredCheck, RequiredChecks,
-  ReviewThreads, RunConclusion, Segment, Step,
+  decide, Activity, ActivitySource, AutoMerge, Bucket, CheckState, CommitId, Enqueue, MergeQueue, Need, Observations,
+  Outcome, PlainMerge, PullRequest, Reason, Reevaluation, RepositoryMalformation, RepositorySource, Request,
+  RequiredCheck, RequiredChecks, ReviewThreads, RunConclusion, RunRead, RunWait, Segment, Step,
 };
 
 use crate::command::{self, Output};
@@ -55,11 +55,29 @@ const REVIEWS_QUERY: &str = "
 const AFTER_MERGE_QUERY: &str = "
     query($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) {
-        pullRequest(number: $number) { state isInMergeQueue autoMergeRequest { enabledAt } }
+        pullRequest(number: $number) { state isInMergeQueue autoMergeRequest { enabledAt } headRefOid }
       }
     }";
 const AFTER_MERGE_JQ: &str =
-  r#".data.repository.pullRequest | "\(.state) \(.isInMergeQueue) \(.autoMergeRequest != null)""#;
+  r#".data.repository.pullRequest | "\(.state) \(.isInMergeQueue) \(.autoMergeRequest != null) \(.headRefOid)""#;
+
+// gh pr view --json は isMergeQueueEnabled と isInMergeQueue を受け付けない（gh 2.106.0）ので、GraphQL で読む。
+const MERGE_QUEUE_QUERY: &str = "
+    query($owner: String!, $name: String!, $number: Int!) {
+      repository(owner: $owner, name: $name) {
+        pullRequest(number: $number) { id isMergeQueueEnabled isInMergeQueue headRefOid }
+      }
+    }";
+const MERGE_QUEUE_JQ: &str =
+  r#".data.repository.pullRequest | "\(.id) \(.isMergeQueueEnabled) \(.isInMergeQueue) \(.headRefOid)""#;
+
+const ENQUEUE_MUTATION: &str = "
+    mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+      enqueuePullRequest(input: { pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid }) {
+        mergeQueueEntry { state }
+      }
+    }";
+const ENQUEUE_JQ: &str = r#".data.enqueuePullRequest.mergeQueueEntry.state // """#;
 
 /// Runs the command with the arguments after `merge-pr`.
 pub(crate) fn run(args: &[String]) -> ExitCode {
@@ -172,7 +190,10 @@ struct Merge {
   run_conclusion: String,
   run_created: String,
   timeout_seconds: u64,
+  run_error: String,
+  run_not_found: bool,
   activity: u64,
+  node_id: String,
   after_merge: String,
   merge_error: String,
 }
@@ -191,8 +212,10 @@ impl Merge {
       | Need::ReviewThreads => observations.review_threads = Some(self.count_threads()?),
       | Need::Reevaluation => observations.reevaluation = Some(self.reevaluate()?),
       | Need::ActivityAfterReevaluation => observations.activity = Some(self.count_activity()?),
+      | Need::MergeQueue => observations.merge_queue = Some(self.read_merge_queue()?),
+      | Need::Enqueue { head } => observations.enqueue = Some(self.enqueue(head)),
       | Need::AutoMerge { head } => observations.auto_merge = Some(self.merge_with_auto(head)?),
-      | Need::PlainMerge { head } => observations.plain_merge = Some(self.merge_pinned(head)),
+      | Need::PlainMerge { head } => observations.plain_merge = Some(self.merge_pinned(head)?),
     }
     Ok(())
   }
@@ -254,11 +277,15 @@ impl Merge {
   // GH_REPO がホストを名指すときは github.com で、gh pr もそこへ問い合わせる。gh api は GH_REPO のホストを見ないので、
   // 同じホストを名指す。
   fn gh_api(&self, args: &[&str]) -> command::Output {
+    command::stdout("gh", &self.gh_api_args(args))
+  }
+
+  fn gh_api_args<'a>(&self, args: &[&'a str]) -> Vec<&'a str> {
     let mut args = [&["api"][..], args].concat();
     if self.on_github_com {
       args.extend(["--hostname", "github.com"]);
     }
-    command::stdout("gh", &args)
+    args
   }
 
   fn repository(&mut self) -> Result<(String, String), String> {
@@ -302,6 +329,8 @@ impl Merge {
   fn reevaluate(&mut self) -> Result<Reevaluation, String> {
     let poll = poll_interval_from_env("MERGE_PR_REEVAL_POLL_SECONDS", 5.0)?;
     self.timeout_seconds = seconds_from_env("MERGE_PR_REEVAL_TIMEOUT_SECONDS", 240)?;
+    // 404 の読み直しも、終わるのを待つ間も、dispatch の前から測る1つの期限に収める。
+    let started = Instant::now();
     let dispatch = command::combined(
       "gh",
       &[
@@ -324,42 +353,53 @@ impl Merge {
       return Ok(Reevaluation::RunUnidentified);
     };
     self.run_id = run_id;
-    let started = Instant::now();
     loop {
-      let output = command::stdout(
-        "gh",
-        &[
-          "run",
-          "view",
-          &self.run_id,
-          "--json",
-          "status,conclusion,createdAt,url",
-          "--jq",
-          r#""\(.status) \(.createdAt) \(.url) \(.conclusion)""#,
-        ],
-      );
-      if !output.success {
-        return Ok(Reevaluation::RunUnreadable);
+      let read = self.read_run();
+      match RunWait::after(read, started.elapsed().as_secs(), self.timeout_seconds) {
+        // 期限を過ぎてから読まないように、待つのは期限までの残りまでにする。最後の gh run view にかかる時間は
+        // この期限の外にはみ出しうる。
+        | RunWait::ReadAgain => {
+          thread::sleep(poll.min(Duration::from_secs(self.timeout_seconds).saturating_sub(started.elapsed())));
+        },
+        | RunWait::Finish(reevaluation) => return Ok(reevaluation),
       }
-      let mut fields = output.text.splitn(4, ' ');
-      let status = fields.next().unwrap_or("");
-      fields.next().unwrap_or("").clone_into(&mut self.run_created);
-      fields.next().unwrap_or("").clone_into(&mut self.run_url);
-      fields.next().unwrap_or("").trim().clone_into(&mut self.run_conclusion);
-      if status == "completed" {
-        break;
-      }
-      if started.elapsed().as_secs() >= self.timeout_seconds {
-        return Ok(Reevaluation::TimedOut);
-      }
-      thread::sleep(poll);
+    }
+  }
+
+  // dispatch の直後は、GitHub がまだ実行を返さず 404 になることがある（#61）。404 は NotFound、認証や権限などの
+  // ほかの失敗は Unreadable として返し、読み直すかは RunWait::after が決める。
+  fn read_run(&mut self) -> RunRead {
+    let output = command::separate(
+      "gh",
+      &[
+        "run",
+        "view",
+        &self.run_id,
+        "--json",
+        "status,conclusion,createdAt,url",
+        "--jq",
+        r#""\(.status) \(.createdAt) \(.url) \(.conclusion)""#,
+      ],
+    );
+    if !output.success {
+      one_line(&output.error).clone_into(&mut self.run_error);
+      self.run_not_found = output.error.contains("HTTP 404");
+      return if self.run_not_found { RunRead::NotFound } else { RunRead::Unreadable };
+    }
+    let mut fields = output.text.splitn(4, ' ');
+    let status = fields.next().unwrap_or("");
+    fields.next().unwrap_or("").clone_into(&mut self.run_created);
+    fields.next().unwrap_or("").clone_into(&mut self.run_url);
+    fields.next().unwrap_or("").trim().clone_into(&mut self.run_conclusion);
+    if status != "completed" {
+      return RunRead::InProgress;
     }
     let conclusion = match self.run_conclusion.as_str() {
       | "success" => RunConclusion::Success,
       | "failure" => RunConclusion::Failure,
       | _ => RunConclusion::Other,
     };
-    Ok(Reevaluation::Completed { conclusion, created_at_readable: is_utc_timestamp(&self.run_created) })
+    RunRead::Completed { conclusion, created_at_readable: is_utc_timestamp(&self.run_created) }
   }
 
   // 再評価の実行が作られた後に付いた（編集された）ものを数える。--paginate と --jq はページごとに数を出すので足す。
@@ -400,16 +440,120 @@ impl Merge {
     Ok(Activity::Count(self.activity))
   }
 
+  fn read_merge_queue(&mut self) -> Result<MergeQueue, String> {
+    let (owner, name) = self.repository()?;
+    let output = self.gh_api(&[
+      "graphql",
+      "-f",
+      &format!("owner={owner}"),
+      "-f",
+      &format!("name={name}"),
+      "-F",
+      &format!("number={}", self.number),
+      "-f",
+      &format!("query={MERGE_QUEUE_QUERY}"),
+      "--jq",
+      MERGE_QUEUE_JQ,
+    ]);
+    let mut fields = output.text.split_whitespace();
+    let (true, Some(node_id), Some(enabled), Some(in_queue), Some(head)) =
+      (output.success, fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+      return Ok(MergeQueue::Unreadable);
+    };
+    node_id.clone_into(&mut self.node_id);
+    // キューにあっても、HEAD が読んだものと違えば、確かめた版がキューにあるとは言えない。GitHub は新しいコミットが
+    // 来た PR をキューから外すので、HEAD が同じならキューにあるのは確かめた版である。違うときは、HEAD に固定した
+    // enqueuePullRequest を GitHub が拒む。
+    let in_queue = if head == self.head { in_queue } else { "false" };
+    Ok(match (enabled, in_queue) {
+      | (_, "true") => MergeQueue::Queued,
+      | ("true", "false") => MergeQueue::Required,
+      | ("false", "false") => MergeQueue::NotRequired,
+      | _ => MergeQueue::Unreadable,
+    })
+  }
+
+  // decide が求めた HEAD をそのまま expectedHeadOid に渡す（decide はそれが読んだ PR の HEAD だと証明されている）。
+  // キューに入ったかは、応答のキューの項目と、その後の PR の状態で確かめる。拒まれても、すでにキューにあれば入っている。
+  fn enqueue(&mut self, head: CommitId) -> Enqueue {
+    let head = format_commit_id(head);
+    let output = command::separate(
+      "gh",
+      &self.gh_api_args(&[
+        "graphql",
+        "-f",
+        &format!("pullRequestId={}", self.node_id),
+        "-f",
+        &format!("expectedHeadOid={head}"),
+        "-f",
+        &format!("query={ENQUEUE_MUTATION}"),
+        "--jq",
+        ENQUEUE_JQ,
+      ]),
+    );
+    if output.success && !output.text.is_empty() {
+      return Enqueue::Queued;
+    }
+    if !output.success {
+      self.merge_error = one_line(&output.error);
+    }
+    let (_, in_queue, _) = self.read_after_merge();
+    if !output.success && self.after_merge.is_empty() {
+      self.merge_error.push_str("（その後の PR の状態も読めず、キューに入ったかは分からない）");
+    }
+    match (in_queue, output.success) {
+      | (true, _) => Enqueue::Queued,
+      | (false, false) => Enqueue::Rejected,
+      | (false, true) => Enqueue::Unconfirmed,
+    }
+  }
+
   // decide が求めた HEAD をそのまま --match-head-commit に渡す（decide はそれが読んだ PR の HEAD だと証明されている）。
   fn merge_with_auto(&mut self, head: CommitId) -> Result<AutoMerge, String> {
     let head = format_commit_id(head);
     let output =
       command::combined("gh", &["pr", "merge", &self.number, "--auto", "--squash", "--match-head-commit", &head]);
     if !output.success {
-      eprintln!("merge: --auto は使えない: {}", output.first_line());
+      eprintln!("merge: --auto は使えない: {}", one_line(&output.text));
       return Ok(AutoMerge::Rejected);
     }
-    let (owner, name) = self.repository()?;
+    let (merged, in_queue, auto_merge_enabled) = self.read_after_merge();
+    if self.after_merge.is_empty() {
+      return Err(format!("PR #{} の --auto の後の状態を読めない", self.number));
+    }
+    Ok(AutoMerge::Accepted { merged, in_queue, auto_merge_enabled })
+  }
+
+  // マージキューを持つ base では、gh pr merge が PR をキューに入れることがある（#65）。拒まれても、キューにあれば
+  // 入っている。
+  fn merge_pinned(&mut self, head: CommitId) -> Result<PlainMerge, String> {
+    let head = format_commit_id(head);
+    let output = command::combined("gh", &["pr", "merge", &self.number, "--squash", "--match-head-commit", &head]);
+    if !output.success {
+      self.merge_error = one_line(&output.text);
+    }
+    let (merged, in_queue, _) = self.read_after_merge();
+    if output.success && self.after_merge.is_empty() {
+      return Err(format!("PR #{} のマージの後の状態を読めない", self.number));
+    }
+    // MERGED は、HEAD に固定したマージの呼び出しが通ったときだけ数える。呼び出しが拒まれた後の MERGED は、別の誰かが
+    // 別の版をマージしたものかもしれない。
+    Ok(match (output.success, merged, in_queue) {
+      | (true, true, _) => PlainMerge::Merged,
+      | (_, false, true) => PlainMerge::Queued,
+      | (false, _, _) => PlainMerge::Rejected,
+      | (true, false, false) => PlainMerge::Unconfirmed,
+    })
+  }
+
+  /// Reads whether the pull request is merged, is in the merge queue at the head that was read, and has auto-merge.
+  /// A failed read leaves `after_merge` empty and reads as none of them.
+  fn read_after_merge(&mut self) -> (bool, bool, bool) {
+    self.after_merge.clear();
+    let Ok((owner, name)) = self.repository() else {
+      return (false, false, false);
+    };
     let after = self.gh_api(&[
       "graphql",
       "-f",
@@ -424,31 +568,13 @@ impl Merge {
       AFTER_MERGE_JQ,
     ]);
     if !after.success {
-      return Err(format!("PR #{} の --auto の後の状態を読めない", self.number));
+      return (false, false, false);
     }
     self.after_merge = after.text;
     let mut fields = self.after_merge.split_whitespace();
-    let (state, in_queue, auto_merge_enabled) = (fields.next(), fields.next(), fields.next());
-    Ok(AutoMerge::Accepted {
-      merged: state == Some("MERGED"),
-      in_queue: in_queue == Some("true"),
-      auto_merge_enabled: auto_merge_enabled == Some("true"),
-    })
-  }
-
-  fn merge_pinned(&mut self, head: CommitId) -> PlainMerge {
-    let head = format_commit_id(head);
-    let output = command::combined("gh", &["pr", "merge", &self.number, "--squash", "--match-head-commit", &head]);
-    if !output.success {
-      output.first_line().clone_into(&mut self.merge_error);
-      return PlainMerge::Rejected;
-    }
-    let state = command::stdout("gh", &["pr", "view", &self.number, "--json", "state", "--jq", ".state"]);
-    if state.text == "MERGED" {
-      PlainMerge::Merged
-    } else {
-      PlainMerge::Unconfirmed
-    }
+    let (merged, in_queue, auto_merge) = (fields.next(), fields.next(), fields.next());
+    let same_head = fields.next() == Some(self.head.as_str());
+    (merged == Some("MERGED"), in_queue == Some("true") && same_head, auto_merge == Some("true"))
   }
 
   fn describe(&self, reason: Reason) -> String {
@@ -480,7 +606,13 @@ impl Merge {
       | Reason::ReevaluationRunUnidentified => {
         format!("PR #{n} の再評価の実行を特定できない（gh workflow run の出力: {}）", self.dispatch_output)
       },
-      | Reason::ReevaluationRunUnreadable => format!("PR #{n} の再評価の実行 {} を読めない", self.run_id),
+      | Reason::ReevaluationRunUnreadable if self.run_not_found => format!(
+        "PR #{n} の再評価の実行 {} を、dispatch から {} 秒たっても GitHub が返さない: {}",
+        self.run_id, self.timeout_seconds, self.run_error
+      ),
+      | Reason::ReevaluationRunUnreadable => {
+        format!("PR #{n} の再評価の実行 {} を読めない: {}", self.run_id, self.run_error)
+      },
       | Reason::ReevaluationTimedOut => format!("PR #{n} の再評価 {url} が {} 秒で終わらない", self.timeout_seconds),
       | Reason::ReevaluationFailed => {
         format!("PR #{n} の再評価が failure で終わった。未返信のコメントがあるか、実行が失敗した（{url}）")
@@ -503,6 +635,12 @@ impl Merge {
       | Reason::DryRunPassed => format!(
         "PR #{n} は必須のチェックが通り、未解決のレビュースレッドがなく、再評価 {url} も通った。--dry-run のためマージしない（HEAD {head}）"
       ),
+      | Reason::MergeQueueUnreadable => format!("PR #{n} のマージキューの状態を読めない"),
+      | Reason::AlreadyInMergeQueue => format!("PR #{n} はすでにマージキューにある（HEAD {head}）"),
+      | Reason::EnqueueRejected => format!("PR #{n} をマージキューに入れられない: {}", self.merge_error),
+      | Reason::EnqueueUnconfirmed => {
+        format!("PR #{n} をマージキューに入れる要求は通ったが、キューに無い（{}）", self.after_merge)
+      },
       | Reason::MergedByAutoMerge => format!("PR #{n} をマージした（--auto、HEAD {head}）"),
       | Reason::AddedToMergeQueue => format!("PR #{n} をマージキューに入れた（HEAD {head}）"),
       | Reason::AutoMergeEnabled => format!("PR #{n} に自動マージを設定した（HEAD {head}）"),
@@ -514,6 +652,12 @@ impl Merge {
       | Reason::Merged => format!("PR #{n} を HEAD {head} に固定してマージした"),
     }
   }
+}
+
+/// The non-empty lines of a command's output joined into one line. `gh pr merge` writes a warning line before the
+/// error on a base with a merge queue (#65).
+fn one_line(text: &str) -> String {
+  text.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" / ")
 }
 
 /// The buckets reported under the check name, from lines of `<bucket> <name>`.

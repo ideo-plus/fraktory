@@ -88,6 +88,15 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断は、`crates/frakto
 - `crates/fraktory-tool-decision/tests/mutate_model_oracles.rs` は、#73 で移す前の振る舞いと比べます。`mutate-model.mjs` の `firstMismatch` と `countOccurrences` を node で動かし、生成した400の出力で `MismatchAt::read` と `Occurrence::of` の結果が一致することを確かめます。JavaScript の `\s` の空白と、`^` の行の区切り（U+2028 など）も生成に含めます。また、一時リポジトリで `git diff --name-only` に前と同じ形の pathspec を渡し、生成した300のパスで `relevant` の結果が一致することを確かめます。
 - `mise run test-mutate-model-changes`（`scripts/test-mutate-model-changes.sh`）は、一時リポジトリで変更を1つずつコミットし、入口の `scripts/mutate-model-changes.sh` が走らせるか飛ばすかを、変更したファイルとイベントごとに確かめます。
 
+## マージ工程の判断のテスト
+
+TAKT のマージ工程（`scripts/takt/merge-pr.sh`）の判断は、`crates/fraktory-tool-decision` の `merge_pr` モジュールにあります。組み方は [tooling.md](tooling.md) にあります。次の4つで検査します。
+
+- `models/tooling/merge_pr.qnt` は判断の参照モデルです（#65、#61）。観測の答えから、判断が求める観測の列、固定する HEAD、理由、Outcome を決める規則と、再評価の実行を1回読んだ後に読み直すかを決める規則（`RunWait::after`）を持ちます。答えの種類は Rust の列挙型の構成子と同じ綴りの文字列で持ちます。`crates/fraktory-tool-decision/tests/merge_pr_mbt.rs` の `Driver` が、モデルの選んだ答えで `decide` を最後まで進め、求めた観測の列、固定した HEAD、理由、Outcome と、待ちの結果と読み取りの回数をモデルの状態と照合します。答えを独立に選ぶとマージの前の検査をすべて通る組はほとんど選ばれないので、モデルは半分の手で、マージの前の答えを通るものから選びます。種は `42` に固定し、32本の操作列を最大16ステップずつ生成します。
+- `crates/fraktory-tool-decision/tests/merge_pr.rs` は、例のテストと、モデルの不変条件と同じ性質の proptest です。
+- `xtask/tests/merge_pr.rs` は、`gh` をスタブに差し替えて `cargo xtask merge-pr` を動かし、判断が求めた HEAD がそのまま `gh pr merge --match-head-commit` と `enqueuePullRequest` の `expectedHeadOid` に渡ることを確かめます。
+- `scripts/takt/test-merge-pr.sh` は、`gh` のスタブで PR の状態ごとの Outcome とマージの呼び出しを確かめます。マージキューのある base（CLEAN の PR、`gh pr merge --auto` が失敗する場、GitHub がキューへの投入を拒む場、すでにキューにある PR）と、dispatch の直後に `gh run view` が 404 を返す場を含みます。
+
 ## 不変条件の検査
 
 ### 値の規則
@@ -136,6 +145,20 @@ mise run verify-model
 - pull_request と merge_group で、比べられる base があり、関係するファイルが変わっていなければ飛ばすこと（`unchangedPullRequestSkips`）
 
 `gate.qnt` と同じく、どの手も直前の状態を見ずに結果を決めるので、`mutateModelInvariant` は帰納的です。必須の CI（`mise run verify-model`）では、変数の範囲との論理積（`mutateModelInductive`）を `quint verify --inductive-invariant` で確かめます（手数に関係なく到達可能なすべての状態で `mutateModelInvariant` が成り立つことを示す）。5手の有界検査（`quint verify --max-steps 5 --invariant mutateModelInvariant`）は10分以上かかるため、週1回の検査（`verification-weekly.yml`）に置いています。
+
+### マージ工程の判断
+
+`models/tooling/merge_pr.qnt` には次の11の不変条件があり、`mergePrInvariant` はその論理積です。Lean の証明（`verification/lean/FraktoryVerification/Tooling/MergePr.lean`）は、各定理の説明の `Quint:` の行が指す不変条件と同じ性質を、Rust の判断の関数について示します。
+
+- SUCCESS か PARTIAL_SUCCESS を返すのは、マージの前の条件がすべて通ったときだけ（`successNeedsEveryCheck`）。SUCCESS は、`--dry-run` か、マージを確かめたときだけ（`successNeedsMergeOrDryRun`）
+- 未解決のスレッドが1件でもあれば、マージもキューへの投入も求めず、SUCCESS も PARTIAL_SUCCESS も返さない（`unresolvedThreadNeverMerges`）
+- マージかキューへの投入を求めたなら、固定する HEAD は読んだ PR の HEAD と等しい（`pinnedHeadIsReadHead`）
+- マージの前の条件を通り、マージの最後の観測が PR はキューにあると言うなら、PARTIAL_SUCCESS を返す（`queuedIsPartialSuccess`）
+- base にマージキューが無いと読めたときだけ `gh pr merge` を使う（`mergeQueueNeverAutoMerges`）
+- 求めるのはまだ観測していないものだけで、観測の種類の数（10）を超えない（`observationLoopStops`）
+- 再評価の待ちは `timeout / poll + 2` 回以内の読み取りで止まる（`waitStops`）。RunUnreadable にするのは、404 以外の失敗で読めなかったときか、期限の時点でまだ 404 だったときだけ（`unreadableOnlyAtDeadline`）。読み直すのは、404 か終わっていない実行を読んだときだけ（`readAgainOnlyForNotFoundOrInProgress`）。完了を読めばその結論を使う（`completedIsUsed`）
+
+キューに入ったかと、`gh pr merge` を使ったかの2つの不変条件は、判断の道筋ではなく選んだ答えから決めます。判断を崩す変異が、不変条件の側まで巻き込まないようにするためです。どの手も直前の状態を見ずに結果を決め、2種類の手はそれぞれ別の変数を書くので、2手で到達できる状態がすべての状態です。必須の CI の `--max-steps 5` で足ります。
 
 ## モデルの変異検査
 

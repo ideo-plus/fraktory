@@ -1,6 +1,9 @@
 //! What has been observed about the pull request so far.
 
-use super::{Activity, AutoMerge, CommitId, PlainMerge, PullRequest, Reevaluation, RequiredChecks, ReviewThreads};
+use super::{
+  Activity, AutoMerge, CommitId, Enqueue, MergeQueue, PlainMerge, PullRequest, Reevaluation, RequiredChecks,
+  ReviewThreads,
+};
 
 /// What has been observed about the pull request so far. `None` means not observed yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +20,10 @@ pub struct Observations {
   pub reevaluation: Option<Reevaluation>,
   /// Comments and reviews made after the re-evaluation run was created.
   pub activity: Option<Activity>,
+  /// Whether the base branch requires the merge queue.
+  pub merge_queue: Option<MergeQueue>,
+  /// What putting the pull request in the merge queue did.
+  pub enqueue: Option<Enqueue>,
   /// What `gh pr merge --auto` did.
   pub auto_merge: Option<AutoMerge>,
   /// What the plain merge did.
@@ -32,6 +39,8 @@ impl Observations {
     review_threads: None,
     reevaluation: None,
     activity: None,
+    merge_queue: None,
+    enqueue: None,
     auto_merge: None,
     plain_merge: None,
   };

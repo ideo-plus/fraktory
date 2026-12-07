@@ -38,6 +38,26 @@ pub(crate) fn combined(program: &str, args: &[&str]) -> Output {
   }
 }
 
+/// What a finished command wrote to its standard output and its standard error, kept apart.
+pub(crate) struct Separate {
+  pub(crate) success: bool,
+  pub(crate) text: String,
+  pub(crate) error: String,
+}
+
+/// Runs the program and captures its standard output and its standard error apart, so that a failure can be reported
+/// without its message reaching our standard error on every retry.
+pub(crate) fn separate(program: &str, args: &[&str]) -> Separate {
+  match Command::new(program).args(args).output() {
+    | Ok(output) => Separate {
+      success: output.status.success(),
+      text: trim_newline(&output.stdout),
+      error: trim_newline(&output.stderr),
+    },
+    | Err(error) => Separate { success: false, text: String::new(), error: format!("{program}: {error}") },
+  }
+}
+
 /// Decodes the output and drops the trailing newlines, as `$(...)` does.
 fn trim_newline(bytes: &[u8]) -> String {
   String::from_utf8_lossy(bytes).trim_end_matches('\n').to_owned()

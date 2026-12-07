@@ -20,6 +20,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `merge_pr::decide`（マージの判断。中で呼ぶ `CommitId::same` も辿られる）
 - `merge_pr::CheckState::of`（必須のチェックの実行ごとの bucket の要約）
 - `merge_pr::Reason::outcome`（理由ごとの結果の語）
+- `merge_pr::RunWait::after`（再評価の実行を1回読んだ後に、読み直すかを決める）
 - `gate::decide`、`gate::Reason::outcome`、`gate::GateKind::target_rule`（検査ゲートの Outcome の判断）
 - `gate::TargetRule::any`、`gate::TranslateDir::readable`（差分から対象を決める処理と、`verify-lean.sh` の translate の行の読み方）
 - `gate::StderrPlan::new` と `written`（標準エラーに出す量）
@@ -38,7 +39,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
-- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に置きます。`Gate.lean` と `MutateModel.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。
+- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に置きます。`Gate.lean` と `MutateModel.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。`MergePr.lean` の定理は #46 からの名前を保ち、`models/tooling/merge_pr.qnt` の不変条件を各定理の説明の `Quint:` の行で指します。
 - `verification/lean/FraktoryVerification/Quint/` は、Quint のモデルから生成した命題と、その証明です。Aeneas の生成物とは別の仕組みで、生成物は `Quint/Generated/` に置きます。翻訳の表と検査は [quint-lean.md](quint-lean.md) にあります。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
@@ -101,10 +102,14 @@ mise run verify-lean
 | `merge_pr::CheckState::of` | bucket が無いか pending があれば終わっていない。そうでなければ、すべて pass なら成功、pass でないものがあれば失敗 | `MergePr.lean` の `CheckState.of_spec`（補題 `CheckState.of_loop_spec`） |
 | `merge_pr::decide` | どの入力でも panic しない | `MergePr.lean` の `decide_no_panic` |
 | `merge_pr::decide` | SUCCESS か PARTIAL_SUCCESS を返すのは、マージの前の条件（PR が OPEN、番号なしなら手元の HEAD と一致、必須のチェックが両方成功、スレッドが 100 件以下で未解決が 0、再評価が success で作成時刻を読めた、その後のコメントやレビューが 0 件）がすべて通ったときだけ。SUCCESS は、さらに `--dry-run` か、マージを確かめたときだけ | `MergePr.lean` の `decide_success_spec` |
-| `merge_pr::decide` | マージ（`--auto` か通常のマージ）を求めるのは、マージの前の条件がすべて通り、`--dry-run` でないときだけ。固定する HEAD は読んだ PR の HEAD と等しい | `MergePr.lean` の `decide_merge_spec`、`decide_merge_head_spec` |
-| `merge_pr::decide` | 未解決のスレッドが1件でもあれば、マージを求めず、SUCCESS も PARTIAL_SUCCESS も返さない | `MergePr.lean` の `decide_unresolved_spec` |
+| `merge_pr::decide` | マージ（キューへの投入、`--auto`、通常のマージ）を求めるのは、マージの前の条件がすべて通り、`--dry-run` でないときだけ。固定する HEAD は読んだ PR の HEAD と等しい（Quint の `pinnedHeadIsReadHead`） | `MergePr.lean` の `decide_merge_spec`、`decide_merge_head_spec` |
+| `merge_pr::decide` | 未解決のスレッドが1件でもあれば、マージもキューへの投入も求めず、SUCCESS も PARTIAL_SUCCESS も返さない（Quint の `unresolvedThreadNeverMerges`） | `MergePr.lean` の `decide_unresolved_spec` |
+| `merge_pr::decide` | マージの前の条件を通り、マージの最後の観測が PR はマージキューにあると言うなら PARTIAL_SUCCESS（Quint の `queuedIsPartialSuccess`、#65） | `MergePr.lean` の `decide_queued_is_partial_success` |
+| `merge_pr::decide` | `gh pr merge`（`--auto` か通常のマージ）を求めるのは、base にマージキューが無いと読めたときだけ（Quint の `mergeQueueNeverAutoMerges`、#65） | `MergePr.lean` の `decide_merge_queue_never_auto_merges` |
+| `merge_pr::RunWait::after` | 完了を読めば、期限に関係なくその結論で終わる。404 以外の失敗で読めなければ、待たずに RunUnreadable。読み直すのは、404 か終わっていない実行の、期限の前だけ。期限で 404 なら RunUnreadable、終わっていなければ TimedOut（Quint の `completedIsUsed`、`unreadableOnlyAtDeadline`、`readAgainOnlyForNotFoundOrInProgress`、#61） | `MergePr.lean` の `RunWait.after_spec` |
+| `merge_pr::RunWait::after` | k 番目（0 から）の読み取りが dispatch から `k * poll` 秒以上の後なら、`timeout / poll + 1` 番目の読み取りでは読み直さず、読み取りは `timeout / poll + 2` 回以内で終わる（Quint の `waitStops`、#61）。前提は、間隔 `poll` が1秒以上の整数であること。xtask は 0 秒や 0.5 秒のような間隔も受け付けるが、そのときの回数の上限はこの定理の外である（その場合も、経過の秒数が期限に達すれば読み直さないことは `RunWait.after_spec` が示す）。時計が進むことは xtask が守り、証明しない | `MergePr.lean` の `RunWait.wait_stops` |
 | `merge_pr::decide` | PR が OPEN で HEAD の確認を通り、必須のチェックのどれかが終わっておらず、失敗したチェックが無ければ RETRY。Fraktory CI Gate が終わっていなければ、Check unresolved comments に関係なく RETRY | `MergePr.lean` の `decide_not_finished_spec`、`decide_ci_gate_not_finished_spec` |
-| `merge_pr::decide` | 求めるのは、まだ観測していないものだけ（呼び出し側のループが止まる） | `MergePr.lean` の `decide_observe_spec` |
+| `merge_pr::decide` | 求めるのは、まだ観測していないものだけ（呼び出し側のループが観測の種類の数の10回以内で止まる。Quint の `observationLoopStops`） | `MergePr.lean` の `decide_observe_spec` |
 | `gate::Reason::outcome` | 理由ごとの結果の語は、証明の側に書いた表（`GateOutcomeOf`）と一致する | `Gate.lean` の `Reason.outcome_spec` |
 | `gate::decide` | どの入力でも panic しない | `Gate.lean` の `decide_no_panic` |
 | `gate::decide` | 対象のファイルが1つも無いゲートは、red なら RETRY、rust 以外のほかのゲートなら SKIPPED で終わり、SUCCESS にならない（Quint の `noTargetIsSkipped`） | `Gate.lean` の `noTargetIsSkipped` |
@@ -118,7 +123,7 @@ mise run verify-lean
 | `mutate_model::Occurrence::of`、`mutate_model::MismatchAt::read` | どのバイト列でも panic しない | `MutateModel.lean` の `of_no_panic`、`read_no_panic` |
 | `mutate_model::changes::decide`、`Reason::runs`、`any_relevant` | どの入力でも panic せず、まだ観測していない項目だけを求め、base が空か `0` だけ・またはコミットでなければ必ず走らせ（`Reason.runs = ok true`）、飛ばす（`Reason.runs = ok false`）のは base が空でも `0` だけでもなくコミットかつ関係するファイルが未変更と観測したときだけ（Quint の `noBaseRuns`、`skipNeedsNoRelevantChange`） | `MutateModel.lean` の `decide_observe_spec`、`noBaseRuns`、`skipNeedsNoRelevantChange`、`any_relevant_no_panic` |
 
-単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。
+単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）とキューに入ったこと（`QueuedAfterEveryCheck`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。
 
 証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、`gate` の行は #54、それ以外は PR2 で確認）。
 
