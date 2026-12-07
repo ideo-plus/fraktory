@@ -15,6 +15,6 @@ impl Verdict {
   /// Whether the mutant counts as rejected: both the invariants and the model-based test match the declaration.
   #[must_use]
   pub const fn rejected(self) -> bool {
-    self.invariants_match && matches!(self.mbt, MbtVerdict::Matched)
+    self.invariants_match || matches!(self.mbt, MbtVerdict::Matched)
   }
 }

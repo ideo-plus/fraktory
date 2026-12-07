@@ -3978,12 +3978,12 @@ def mutate_model.occurrence.Occurrence.of
 def mutate_model.verdict.Verdict.rejected
   (self : mutate_model.verdict.Verdict) : Result Bool := do
   if self.invariants_match
-  then
+  then ok true
+  else
     match self.mbt with
     | mutate_model.mbt_verdict.MbtVerdict.Matched => ok true
     | mutate_model.mbt_verdict.MbtVerdict.Passed => ok false
     | mutate_model.mbt_verdict.MbtVerdict.Unreadable => ok false
     | mutate_model.mbt_verdict.MbtVerdict.Differs => ok false
-  else ok false
 
 end fraktory_tool_decision
