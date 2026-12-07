@@ -350,8 +350,8 @@ module mutate_model {
       rejected' = judged,
       control_item_rejected' =
         rejectedBy(declared_list, violated_pick, kind, action_pick, item_pick, expect_action_pick, otherItem(expect_item_pick)),
-      control_parse_rejected' = expect_item_pick == PARSE_ITEM and
-        rejectedBy(declared_list, violated_pick, kind, action_pick, item_pick, expect_action_pick, ITEMS[0]),
+      control_parse_rejected' = (expect_item_pick == PARSE_ITEM and
+        rejectedBy(declared_list, violated_pick, kind, action_pick, item_pick, expect_action_pick, ITEMS[0])),
       control_drop_rejected' = if (declared_list.length() > 0)
         rejectedBy(declared_list.slice(1, declared_list.length()), violated_pick, kind, action_pick, item_pick,
           expect_action_pick, expect_item_pick)
@@ -369,7 +369,7 @@ module mutate_model {
     all {
       replace_count' = if (from == "") 0 else count,
       replace_empty' = from == "",
-      replace_ok' = from != "" and count == 1,
+      replace_ok' = (from != "" and count == 1),
       keepJudge,
       keepMismatch,
       keepChanges,

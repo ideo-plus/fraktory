@@ -152,7 +152,11 @@ const fn last_action(output: &[u8], end: usize) -> Option<Span> {
       from = at + 1;
     }
   }
-  if found { Some(Span { start: last_start, end: last_end }) } else { None }
+  if found {
+    Some(Span { start: last_start, end: last_end })
+  } else {
+    None
+  }
 }
 
 /// The first field of `^\s*-\s+([A-Za-z_][A-Za-z0-9_]*):` in `output[from..]`, where `^` is `from` or just after a line
