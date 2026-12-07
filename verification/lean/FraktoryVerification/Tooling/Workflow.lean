@@ -1,0 +1,720 @@
+import FraktoryVerification.Generated.FraktoryToolDecision
+import FraktoryVerification.Tooling.Gate
+import FraktoryVerification.Tooling.MutateModel
+open Aeneas Aeneas.Std Result
+
+/-!
+GitHub Actions の workflow の判断（`fraktory_tool_decision::workflow`）の証明。
+
+翻訳元の Quint のモデルは `models/tooling/workflow.qnt` で、定理の名前はその不変条件の名前に合わせる。各定理の
+`Quint:` の行が、対応する不変条件を指す。
+
+| Quint の不変条件 | 定理 |
+| --- | --- |
+| `unsubscribedNeverRuns` | `unsubscribedNeverRuns` |
+| `subscribedNeedsFilters`、`listedWithoutFiltersSubscribes` | `subscribedNeedsFilters` |
+| `evaluatedNeedsTruthyEntry`、`skippedNeedsNoTruthyEntry`、`subscribedValidRuns` | `evaluatedNeedsTruthyEntry` |
+| `operatorsKeepTheirMeaning` | `notIsBool`、`andKeepsAnOperand`、`orKeepsAnOperand`、`equalIsSame`、`notEqualIsNotSame` |
+| `undefinedIsNotNull` | `undefinedIsNotNull` |
+| `testMergeNeedsBaseThenHead`、`matchingTestMergePasses` | `testMergeNeedsBaseAndHead`（base と head が空でないことまで。親の読み方は証明しない） |
+| `groupHeadNeedsSameCommit` | `groupHeadNeedsSameCommit` |
+| `leanNoBaseRuns`、`leanOtherEventsRun` | `leanNoBaseRuns` |
+| `leanSkipNeedsNoRelevantChange` | `leanSkipNeedsNoRelevantChange` |
+| `leanUnchangedSkips` | `leanUnchangedSkips` |
+| `gatePassesOnlyWhenAllSucceed` | `gatePassesOnlyWhenAllSucceed` |
+| `queueNumberNeedsQueueRef` | `queueNumberNeedsQueueRef`（番号が空でなく、ref の中にあることまで。形は証明しない） |
+| `statusSuccessOnlyOnSuccess` | `statusSuccessOnlyOnSuccess` |
+| `commentsNeverRun` ほか Review Thread Resolution の購読の決まり | 証明しない（本物の workflow を読むのは xtask なので、`cargo xtask workflow-triggers` がイベントの全組で確かめる） |
+
+Quint には panic が無いので、「どの入力でも panic しない」は Lean だけで示す（`*_no_panic` と各 `*_spec`）。
+`evaluate` のループが各節に `value_of` の値を順に入れることと、正しい並びで `some` を返すことは、MBT
+（`trigger_values` を照合する）と proptest で確かめ、ここでは panic しないことだけを示す。
+親の行の読み方（`test_merge` の awk と同じ読み方）と ref の形は、前の bash との照合
+（`xtask/tests/ci.rs`）と proptest で確かめる。
+
+モデルの側の定義（`Truthy`、`At`、`Admits` など）は、Rust の関数を参照せずに `workflow.qnt` を写してここに
+直接書く。Rust の側を壊すと証明が落ちるようにするためである。
+-/
+
+namespace fraktory_tool_decision.Workflow
+
+open workflow.bytes workflow.required workflow.checkout workflow.queue_ref
+open workflow.trigger.value workflow.trigger.node workflow.trigger.outcome workflow.trigger.evaluate
+open workflow.trigger.subscribed
+
+/-! ### バイト列の比べ方
+
+非形式の筋: `equal` は長さが違えば `false`、同じなら添字の小さい方から1つずつ比べ、違えば `false`、最後まで
+同じなら `true` を返す。ループの不変条件は「`index` より前が等しい」。 -/
+
+theorem equal_loop_spec (left right : Slice Std.U8) (index : Std.Usize) (hlen : left.length = right.length)
+    (h : index.val ≤ left.length) (hpre : left.val.take index.val = right.val.take index.val) :
+    equal_loop left right index ⦃ r => r = true ↔ left.val = right.val ⦄ := by
+  unfold equal_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => left.length - i.val)
+    (fun (i : Std.Usize) => i.val ≤ left.length ∧ left.val.take i.val = right.val.take i.val)
+  · rintro i ⟨hi, hipre⟩
+    unfold equal_loop.body
+    dsimp only
+    split
+    · rename_i hlt
+      step as ⟨ x, hx ⟩
+      step as ⟨ y, hy ⟩
+      split
+      · rename_i hxy
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro hlr
+        have heq : x = y := by simp only [hx, hy, hlr]
+        simp [heq] at hxy
+      · rename_i hxy
+        have hxy' : x = y := UScalar.eq_of_val_eq (by simpa using hxy)
+        step as ⟨ i', hi' ⟩
+        have hti : left.val.take i'.val = right.val.take i'.val := by
+          rw [hi', MutateModel.take_succ_of_lt _ _ (by scalar_tac), MutateModel.take_succ_of_lt _ _ (by scalar_tac),
+            hipre, ← hx, ← hy, hxy']
+        refine ⟨by scalar_tac, hti, by scalar_tac⟩
+    · rename_i hge
+      have hil : i.val = left.length := by scalar_tac
+      simp only [WP.spec_ok, true_iff]
+      have e := hipre
+      rw [hil, List.take_of_length_le (le_of_eq rfl), hlen, List.take_of_length_le (le_of_eq rfl)] at e
+      exact e
+  · exact ⟨h, hpre⟩
+
+/-- `equal` は panic せず、2つのバイト列が等しいときだけ `true` を返す。 -/
+@[step]
+theorem equal_spec (left right : Slice Std.U8) :
+    equal left right ⦃ r => r = true ↔ left.val = right.val ⦄ := by
+  unfold equal
+  dsimp only
+  split
+  · rename_i hne
+    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+    intro heq
+    have hlen : left.len = right.len := by simp [Slice.len, heq]
+    simp [hlen] at hne
+  · rename_i heq
+    simp only [bne_iff_ne, ne_eq, not_not] at heq
+    have hlen : left.length = right.length := by simpa using congrArg UScalar.val heq
+    exact equal_loop_spec left right 0#usize hlen (by simp) (by simp)
+
+/-! ### Fraktory CI Gate と Check unresolved comments -/
+
+/-- `success` のバイト列。 -/
+def Success (result : Slice Std.U8) : Prop := result.val = SUCCESS.val
+
+/-- `succeeded` は panic せず、結果がちょうど `success` のときだけ `true` を返す。Check unresolved comments に success を
+載せるのは、再評価が success のときだけ。
+
+Quint: `models/tooling/workflow.qnt` の `statusSuccessOnlyOnSuccess` -/
+@[step]
+theorem statusSuccessOnlyOnSuccess (result : Slice Std.U8) :
+    succeeded result ⦃ b => b = true ↔ Success result ⦄ := by
+  unfold succeeded Success
+  exact equal_spec result SUCCESS
+
+/-- Fraktory CI Gate を通すのは、5つの結果がどれもちょうど `success` のときだけ。空（結果が無い）も通さない。
+
+Quint: `models/tooling/workflow.qnt` の `gatePassesOnlyWhenAllSucceed` -/
+theorem gatePassesOnlyWhenAllSucceed (ci check aislop lean qnt_mutants : Slice Std.U8) :
+    all_succeeded ci check aislop lean qnt_mutants ⦃ b => b = true ↔
+      Success ci ∧ Success check ∧ Success aislop ∧ Success lean ∧ Success qnt_mutants ⦄ := by
+  unfold all_succeeded
+  step*
+  all_goals simp_all
+
+/-! ### CI の checkout
+
+非形式の筋: `parent_count` のループは、行の始まり `start` が見出しの長さ以下で、数えた親が 3 以下であることを保つ。
+`line_end` は `start` 以上で長さ以下を返し、空の行か最後の行なら止まり、ほかは次の行の始まりが今の行より後ろに進む。
+`next_count` は数えた親が 3 未満のときだけ呼ばれ、1 足しても 3 を超えない。 -/
+
+/-- `starts_with_parent` は panic せず、`true` なら行の始まりから `parent ` の 7 バイトが行に収まる。 -/
+@[step]
+theorem starts_with_parent_spec (text : Slice Std.U8) (start «end» : Std.Usize) :
+    starts_with_parent text start «end» ⦃ b => b = true → start.val + 7 ≤ «end».val ⦄ := by
+  unfold starts_with_parent
+  simp only [PARENT_LEN]
+  step*
+  all_goals (first | scalar_tac | simp_all | (intros; scalar_tac))
+
+@[step]
+theorem blank_spec (byte : Std.U8) : blank byte ⦃ _ => True ⦄ := by
+  unfold blank
+  step*
+
+@[step]
+theorem skip_blanks_spec (text : Slice Std.U8) (start «end» : Std.Usize) :
+    skip_blanks text start «end» ⦃ _ => True ⦄ := by
+  unfold skip_blanks skip_blanks_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => text.length + 1 - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold skip_blanks_loop.body
+    step*
+  · trivial
+
+@[step]
+theorem field_end_spec (text : Slice Std.U8) (start «end» : Std.Usize) :
+    field_end text start «end» ⦃ _ => True ⦄ := by
+  unfold field_end field_end_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => text.length + 1 - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold field_end_loop.body
+    step*
+  · trivial
+
+@[step]
+theorem equal_range_loop_spec (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8) (index : Std.Usize)
+    (_h : start.val + expected.length ≤ text.length) :
+    equal_range_loop text start expected index ⦃ _ => True ⦄ := by
+  unfold equal_range_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => expected.length + 1 - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold equal_range_loop.body
+    step*
+  · trivial
+
+@[step]
+theorem equal_range_spec (text : Slice Std.U8) (start «end» : Std.Usize) (expected : Slice Std.U8) :
+    equal_range text start «end» expected ⦃ _ => True ⦄ := by
+  unfold equal_range
+  step*
+
+@[step]
+theorem next_count_spec (header : Slice Std.U8) (start «end» parents : Std.Usize) (base head : Slice Std.U8)
+    (_hp : parents.val < 3) :
+    next_count header start «end» parents base head ⦃ c => c.val ≤ 3 ⦄ := by
+  unfold next_count
+  step*
+
+theorem parent_count_loop_spec (header base head : Slice Std.U8) (parents start : Std.Usize)
+    (hp : parents.val ≤ 3) (hs : start.val ≤ header.length) :
+    parent_count_loop header base head parents start ⦃ _ => True ⦄ := by
+  unfold parent_count_loop
+  apply loop.spec_decr_nat (fun (p : Std.Usize × Std.Usize) => header.length + 1 - p.2.val)
+    (fun (p : Std.Usize × Std.Usize) => p.1.val ≤ 3 ∧ p.2.val ≤ header.length)
+  · rintro ⟨p, s⟩ ⟨hp', hs'⟩
+    unfold parent_count_loop.body
+    simp only [PARENT_LEN]
+    step*
+  · exact ⟨hp, hs⟩
+
+@[step]
+theorem parent_count_spec (header base head : Slice Std.U8) :
+    parent_count header base head ⦃ _ => True ⦄ :=
+  parent_count_loop_spec header base head 0#usize 0#usize (by simp) (by simp)
+
+/-- `test_merge` は panic せず、テストマージと認めるのは base と head がどちらも空でないときだけ。
+
+Quint: `models/tooling/workflow.qnt` の `testMergeNeedsBaseThenHead`（base と head が空でないことの部分） -/
+theorem testMergeNeedsBaseAndHead (header base head : Slice Std.U8) :
+    test_merge header base head ⦃ b => b = true → base.length ≠ 0 ∧ head.length ≠ 0 ⦄ := by
+  unfold test_merge
+  step*
+  all_goals simp_all
+
+/-- マージキューの checkout を認めるのは、head が空でなく、checkout が head と同じバイト列のときだけ。
+
+Quint: `models/tooling/workflow.qnt` の `groupHeadNeedsSameCommit` -/
+theorem groupHeadNeedsSameCommit (checkout head : Slice Std.U8) :
+    merge_group_head checkout head ⦃ b => b = true ↔ head.length ≠ 0 ∧ checkout.val = head.val ⦄ := by
+  unfold merge_group_head
+  step*
+  all_goals simp_all
+
+/-! ### マージキューの PR -/
+
+@[step]
+theorem digit_spec (byte : Std.U8) : digit byte ⦃ _ => True ⦄ := by
+  unfold digit
+  step*
+
+theorem digits_end_loop_spec (head_ref : Slice Std.U8) (start e : Std.Usize) (h : start.val ≤ e.val) :
+    digits_end_loop head_ref e ⦃ r => start.val ≤ r.val ⦄ := by
+  unfold digits_end_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => head_ref.length + 1 - i.val)
+    (fun (i : Std.Usize) => start.val ≤ i.val)
+  · intro i hi
+    unfold digits_end_loop.body
+    step*
+  · exact h
+
+@[step]
+theorem digits_end_spec (head_ref : Slice Std.U8) (start : Std.Usize) :
+    digits_end head_ref start ⦃ r => start.val ≤ r.val ⦄ :=
+  digits_end_loop_spec head_ref start start (le_refl _)
+
+@[step]
+theorem lower_hex_from_spec (head_ref : Slice Std.U8) (start : Std.Usize) :
+    lower_hex_from head_ref start ⦃ _ => True ⦄ := by
+  unfold lower_hex_from lower_hex_from_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => head_ref.length + 1 - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold lower_hex_from_loop.body
+    step*
+  · trivial
+
+/-- `queue_pr_number` は panic せず、番号を返すなら、番号は空でなく、ref の中にあり、後ろに `-` を読む場所がある。
+
+Quint: `models/tooling/workflow.qnt` の `queueNumberNeedsQueueRef`（番号の範囲の部分） -/
+theorem queueNumberNeedsQueueRef (head_ref : Slice Std.U8) :
+    queue_pr_number head_ref ⦃ r => ∀ s e, r = some (s, e) → s.val < e.val ∧ e.val < head_ref.length ⦄ := by
+  unfold queue_pr_number
+  step*
+  all_goals (intro s e hse; simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hse)
+  all_goals (try obtain ⟨rfl, rfl⟩ := hse)
+  all_goals scalar_tac
+
+/-! ### CI で Lean の検査を走らせるか -/
+
+open workflow.lean_changes.observations workflow.lean_changes.reason workflow.lean_changes.step
+open workflow.lean_changes.need workflow.lean_changes.relevant workflow.lean_changes.base_source
+
+/-- 求めたものが、まだ観測していないもの。 -/
+def NotObserved (o : Observations) : Need → Prop
+  | .BaseIsCommit => o.base_is_commit = none
+  | .RelevantChange => o.relevant_change = none
+
+/-- `decide` はどの入力でも panic せず、求めるのはまだ観測していないものだけ。xtask のループは観測の項目の数（2）
+以内で止まる。 -/
+theorem lean_decide_observe_spec (base : Slice Std.U8) (o : Observations) :
+    workflow.lean_changes.decide.decide base o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
+  unfold workflow.lean_changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  step*
+  all_goals (cases c <;> cases r <;> simp [NotObserved, *])
+
+/-- 比べられる base が無い（空か `0` だけ、またはコミットでない）なら、追加の観測を求めずに終了し、走らせる。
+pull_request、merge_group、push のほかのイベントでは、xtask は空の base を渡すので、ここに入る。
+
+Quint: `models/tooling/workflow.qnt` の `leanNoBaseRuns`、`leanOtherEventsRun` -/
+theorem leanNoBaseRuns (base : Slice Std.U8) (o : Observations)
+    (h : MutateModel.EmptyOrZeros base ∨ o.base_is_commit = some false) :
+    workflow.lean_changes.decide.decide base o ⦃ s => ∃ r, s = .Finish r ∧ Reason.runs r = ok true ⦄ := by
+  unfold workflow.lean_changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  step*
+  all_goals (
+    rcases h with hzero | hnot
+    · simp [Reason.runs, *]
+    · cases c <;> simp [Reason.runs, *]
+  )
+
+/-- 飛ばすのは、base が空でも `0` だけでもなく、コミットであることを観測し、関係するファイルが変わっていないことを
+観測したときだけ。
+
+Quint: `models/tooling/workflow.qnt` の `leanSkipNeedsNoRelevantChange` -/
+theorem leanSkipNeedsNoRelevantChange (base : Slice Std.U8) (o : Observations) :
+    workflow.lean_changes.decide.decide base o ⦃ s => ∀ r, s = .Finish r → Reason.runs r = ok false →
+      ¬ MutateModel.EmptyOrZeros base ∧ o.base_is_commit = some true ∧ o.relevant_change = some false ⦄ := by
+  unfold workflow.lean_changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  step*
+  all_goals (cases c <;> cases r <;> simp [Reason.runs, *])
+
+/-- 比べられる base があり、関係するファイルが変わっていないと観測したら、飛ばす。判定が「いつも走らせる」に
+退化していない。
+
+Quint: `models/tooling/workflow.qnt` の `leanUnchangedSkips` -/
+theorem leanUnchangedSkips (base : Slice Std.U8) (o : Observations) (h : ¬ MutateModel.EmptyOrZeros base)
+    (hc : o.base_is_commit = some true) (hr : o.relevant_change = some false) :
+    workflow.lean_changes.decide.decide base o ⦃ s => s = .Finish .Unchanged ∧ Reason.runs .Unchanged = ok false ⦄ := by
+  unfold workflow.lean_changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  simp only at hc hr
+  subst hc hr
+  step*
+  all_goals simp_all [Reason.runs]
+
+/-- `BaseSource::of` は panic しない。 -/
+theorem of_no_panic (event : Slice Std.U8) : BaseSource.of event ⦃ _ => True ⦄ := by
+  unfold BaseSource.of
+  step*
+
+@[step]
+theorem lean_relevant_spec (path : Slice Std.U8) (start «end» : Std.Usize) :
+    workflow.lean_changes.relevant.relevant path start «end» ⦃ _ => True ⦄ := by
+  unfold workflow.lean_changes.relevant.relevant
+  step*
+
+/-- `any_relevant` は、どの変更したファイルの一覧でも panic しない。 -/
+theorem lean_any_relevant_no_panic (changed : Slice Std.U8) :
+    workflow.lean_changes.relevant.any_relevant changed ⦃ _ => True ⦄ := by
+  unfold workflow.lean_changes.relevant.any_relevant workflow.lean_changes.relevant.any_relevant_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => changed.length - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold workflow.lean_changes.relevant.any_relevant_loop.body
+    step*
+  · trivial
+
+/-! ### イベントで run とジョブができるか
+
+非形式の筋: 値の真偽と等しさは、値の形ごとに場合分けすれば決まる。`!`、`&&`、`||`、`==`、`!=` の節の値は、
+子の値を `at` で読んで決まる。`at` は前の節だけを配列から読み、ほかは `undefined` を返す。`decide` は購読して
+いなければ式を見ずに NoRun を返し、購読していれば入口の値の真偽で Evaluated か Skipped を決める。`any_truthy` の
+ループの不変条件は、「見た入口はどれも節の中にあり、`found` は見た入口に真のものがあるときだけ真」。 -/
+
+/-- `workflow.qnt` の `truthy`。`undefined`、`null`、`false`、`0`、空の文字列（番号 0）のほかは真。 -/
+def Truthy : Value → Prop
+  | .Undefined => False
+  | .Null => False
+  | .Bool b => b = true
+  | .Number n => n ≠ 0#u64
+  | .Text i => i ≠ 0#u32
+  | .Object _ => True
+
+@[step]
+theorem truthy_spec (v : Value) : Value.truthy v ⦃ b => b = true ↔ Truthy v ⦄ := by
+  unfold Value.truthy
+  cases v <;> simp [Truthy]
+
+/-- `workflow.qnt` の `same`。同じ形で同じ中身のときだけ等しい。 -/
+@[step]
+theorem same_spec (a b : Value) : Value.same a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold Value.same
+  cases a <;> cases b <;> simp
+
+/-- `undefined` と `null` は、どちらも偽で、互いに等しくない。
+
+Quint: `models/tooling/workflow.qnt` の `undefinedIsNotNull` -/
+theorem undefinedIsNotNull :
+    Value.same .Undefined .Null = ok false ∧ Value.truthy .Undefined = ok false ∧ Value.truthy .Null = ok false := by
+  refine ⟨?_, ?_, ?_⟩ <;> rfl
+
+/-- `workflow.qnt` の `at`。前の節（`child < index`）で配列の中なら、その値。ほかは `undefined`。 -/
+def At (values : Array Value 64#usize) (child index : Std.Usize) : Value :=
+  if child.val < index.val ∧ child.val < 64 then (values.val[child.val]?).getD .Undefined else .Undefined
+
+@[step]
+theorem at_spec (values : Array Value 64#usize) (child index : Std.Usize) :
+    workflow.trigger.evaluate.at values child index ⦃ v => v = At values child index ⦄ := by
+  unfold workflow.trigger.evaluate.at At
+  simp only [CAPACITY]
+  split
+  · split
+    · step*
+      simp_all
+    · simp_all
+  · simp_all
+
+/-- `!` の節は、子が偽のときだけ真の、真偽値。
+
+Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`not`） -/
+theorem notIsBool (child : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
+    value_of (.Not child) values index ⦃ v => ∃ b, v = .Bool b ∧ (b = true ↔ ¬ Truthy (At values child index)) ⦄ := by
+  unfold value_of
+  step*
+  all_goals simp_all
+
+/-- `&&` の節は、左か右の値そのもので、真になるのは両方が真のとき。
+
+Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`and`） -/
+theorem andKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
+    value_of (.And l r) values index ⦃ v => (v = At values l index ∨ v = At values r index) ∧
+      (Truthy v ↔ Truthy (At values l index) ∧ Truthy (At values r index)) ⦄ := by
+  unfold value_of
+  step*
+  all_goals simp_all
+
+/-- `||` の節は、左か右の値そのもので、真になるのはどちらかが真のとき。
+
+Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`or`） -/
+theorem orKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
+    value_of (.Or l r) values index ⦃ v => (v = At values l index ∨ v = At values r index) ∧
+      (Truthy v ↔ Truthy (At values l index) ∨ Truthy (At values r index)) ⦄ := by
+  unfold value_of
+  step*
+  all_goals simp_all
+
+/-- `==` の節は、左右が同じときだけ真の、真偽値。
+
+Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`eq`） -/
+theorem equalIsSame (l r : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
+    value_of (.Equal l r) values index ⦃ v => ∃ b, v = .Bool b ∧ (b = true ↔ At values l index = At values r index) ⦄ := by
+  unfold value_of
+  step*
+  all_goals simp_all
+
+/-- `!=` の節は、左右が違うときだけ真の、真偽値。
+
+Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`ne`） -/
+theorem notEqualIsNotSame (l r : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
+    value_of (.NotEqual l r) values index ⦃ v => ∃ b, v = .Bool b ∧
+      (b = true ↔ At values l index ≠ At values r index) ⦄ := by
+  unfold value_of
+  step*
+  all_goals simp_all
+
+@[step]
+theorem value_of_spec (n : Node) (values : Array Value 64#usize) (index : Std.Usize) :
+    value_of n values index ⦃ _ => True ⦄ := by
+  unfold value_of
+  cases n <;> step*
+
+@[step]
+theorem children_before_spec (n : Node) (index : Std.Usize) : children_before n index ⦃ _ => True ⦄ := by
+  unfold children_before
+  cases n <;> step*
+
+@[step]
+theorem ordered_spec (nodes : Slice Node) : ordered nodes ⦃ _ => True ⦄ := by
+  unfold ordered ordered_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => nodes.length + 1 - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold ordered_loop.body
+    step*
+  · trivial
+
+@[step]
+theorem evaluate_loop_spec (nodes : Slice Node) (values : Array Value 64#usize) (index : Std.Usize)
+    (_hn : nodes.length ≤ 64) (hi : index.val ≤ nodes.length) :
+    evaluate_loop nodes values index ⦃ _ => True ⦄ := by
+  unfold evaluate_loop
+  apply loop.spec_decr_nat (fun (p : Array Value 64#usize × Std.Usize) => nodes.length + 1 - p.2.val)
+    (fun (p : Array Value 64#usize × Std.Usize) => p.2.val ≤ nodes.length)
+  · rintro ⟨a, i⟩ hi'
+    unfold evaluate_loop.body
+    step*
+  · exact hi
+
+/-- `evaluate` は、どの式の並びでも panic しない。 -/
+@[step]
+theorem evaluate_no_panic (nodes : Slice Node) : evaluate nodes ⦃ _ => True ⦄ := by
+  unfold evaluate
+  simp only [CAPACITY]
+  split
+  · simp
+  · step*
+
+/-- 入口がどれも節の中（`len` 未満で、配列の大きさ 64 未満）にある。 -/
+def EntriesInside (entries : Slice Std.Usize) (len : Std.Usize) : Prop :=
+  ∀ e ∈ entries.val, e.val < len.val ∧ e.val < 64
+
+/-- 入口 `e` が配列の中にあり、その値が真。 -/
+def EntryTruthy (values : Array Value 64#usize) (e : Std.Usize) : Prop :=
+  e.val < 64 ∧ Truthy ((values.val[e.val]?).getD .Undefined)
+
+/-- 入口のどれかの値が真。 -/
+def SomeEntryTruthy (values : Array Value 64#usize) (entries : Slice Std.Usize) : Prop :=
+  ∃ e ∈ entries.val, EntryTruthy values e
+
+theorem entries_inside_loop_spec (entries : Slice Std.Usize) (len index : Std.Usize)
+    (h : index.val ≤ entries.length)
+    (hpre : ∀ j (hj : j < index.val), (entries.val[j]'(by scalar_tac)).val < len.val ∧
+      (entries.val[j]'(by scalar_tac)).val < 64) :
+    workflow.trigger.decide.entries_inside_loop entries len index ⦃ b => b = true ↔ EntriesInside entries len ⦄ := by
+  unfold workflow.trigger.decide.entries_inside_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => entries.length - i.val)
+    (fun (i : Std.Usize) => ∃ (hi : i.val ≤ entries.length), ∀ j (hj : j < i.val),
+      (entries.val[j]'(by scalar_tac)).val < len.val ∧ (entries.val[j]'(by scalar_tac)).val < 64)
+  · rintro i ⟨hi, hipre⟩
+    unfold workflow.trigger.decide.entries_inside_loop.body
+    simp only [CAPACITY]
+    dsimp only
+    split
+    · rename_i hlt
+      step as ⟨ x, hx ⟩
+      have hmem : x ∈ entries.val := by rw [hx]; apply List.getElem_mem
+      split
+      · rename_i hge
+        simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+        intro hall
+        have hx1 := (hall x hmem).1
+        scalar_tac
+      · rename_i hlt2
+        split
+        · rename_i hge
+          simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+          intro hall
+          have hx2 := (hall x hmem).2
+          scalar_tac
+        · rename_i hlt3
+          step as ⟨ i', hi' ⟩
+          refine ⟨⟨by scalar_tac, ?_⟩, by scalar_tac⟩
+          intro j hj
+          by_cases hji : j < i.val
+          · exact hipre j hji
+          · have hjeq : j = i.val := by scalar_tac
+            subst hjeq
+            rw [← hx]
+            exact ⟨by scalar_tac, by scalar_tac⟩
+    · rename_i hge
+      simp only [WP.spec_ok, true_iff]
+      intro e he
+      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem he
+      exact hipre j (by scalar_tac)
+  · exact ⟨h, hpre⟩
+
+@[step]
+theorem entries_inside_spec (entries : Slice Std.Usize) (len : Std.Usize) :
+    workflow.trigger.decide.entries_inside entries len ⦃ b => b = true ↔ EntriesInside entries len ⦄ :=
+  entries_inside_loop_spec entries len 0#usize (by simp) (by intro j hj; simp at hj)
+
+theorem any_truthy_loop_spec (values : Array Value 64#usize) (entries : Slice Std.Usize) (index : Std.Usize)
+    (h : index.val ≤ entries.length)
+    (hpre : ∀ j (hj : j < index.val), ¬ EntryTruthy values (entries.val[j]'(by scalar_tac))) :
+    workflow.trigger.decide.any_truthy_loop values entries index ⦃ b => b = true ↔ SomeEntryTruthy values entries ⦄ := by
+  have hlen : values.val.length = 64 := by have := values.property; simpa using this
+  unfold workflow.trigger.decide.any_truthy_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => entries.length - i.val)
+    (fun (i : Std.Usize) => ∃ (hi : i.val ≤ entries.length), ∀ j (hj : j < i.val),
+      ¬ EntryTruthy values (entries.val[j]'(by scalar_tac)))
+  · rintro i ⟨hi, hipre⟩
+    unfold workflow.trigger.decide.any_truthy_loop.body
+    simp only [CAPACITY]
+    dsimp only
+    split
+    · rename_i hlt
+      step as ⟨ x, hx ⟩
+      have hmem : x ∈ entries.val := by rw [hx]; apply List.getElem_mem
+      split
+      · rename_i hcap
+        have hxl : x.val < values.val.length := by scalar_tac
+        step as ⟨ v, hv ⟩
+        step as ⟨ b, hb ⟩
+        have hget : (values.val[x.val]?).getD .Undefined = v := by
+          rw [hv, List.getElem?_eq_getElem hxl]
+          rfl
+        split
+        · rename_i hbt
+          simp only [WP.spec_ok, true_iff]
+          exact ⟨x, hmem, by scalar_tac, by rw [hget]; exact hb.mp hbt⟩
+        · rename_i hbf
+          step as ⟨ i', hi' ⟩
+          refine ⟨⟨by scalar_tac, ?_⟩, by scalar_tac⟩
+          intro j hj
+          by_cases hji : j < i.val
+          · exact hipre j hji
+          · have hjeq : j = i.val := by scalar_tac
+            subst hjeq
+            rw [← hx]
+            rintro ⟨_, ht⟩
+            rw [hget] at ht
+            exact hbf (hb.mpr ht)
+      · rename_i hcap
+        step as ⟨ i', hi' ⟩
+        refine ⟨⟨by scalar_tac, ?_⟩, by scalar_tac⟩
+        intro j hj
+        by_cases hji : j < i.val
+        · exact hipre j hji
+        · have hjeq : j = i.val := by scalar_tac
+          subst hjeq
+          rw [← hx]
+          rintro ⟨hl, _⟩
+          exact hcap (by scalar_tac)
+    · rename_i hge
+      simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨e, he, het⟩
+      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem he
+      exact hipre j (by scalar_tac) het
+  · exact ⟨h, hpre⟩
+
+@[step]
+theorem any_truthy_spec (values : Array Value 64#usize) (entries : Slice Std.Usize) :
+    workflow.trigger.decide.any_truthy values entries ⦃ b => b = true ↔ SomeEntryTruthy values entries ⦄ :=
+  any_truthy_loop_spec values entries 0#usize (by simp) (by intro j hj; simp at hj)
+
+/-- 購読していないイベントは、式を見ずに run を作らない。
+
+Quint: `models/tooling/workflow.qnt` の `unsubscribedNeverRuns` -/
+theorem unsubscribedNeverRuns (nodes : Slice Node) (entries : Slice Std.Usize) :
+    workflow.trigger.decide.decide false nodes entries ⦃ r => r = some .NoRun ⦄ := by
+  unfold workflow.trigger.decide.decide
+  simp
+
+/-- 購読していて、式の並びを評価した値が `values` なら、ジョブができる（Evaluated）のは入口がどれも節の中にあり、
+どれかの値が真のときだけ。run はできてジョブが飛ばされる（Skipped）のは、入口がどれも節の中にあり、どの値も真で
+ないときだけ。入口がどれも節の中にあれば、どちらかになる。
+
+Quint: `models/tooling/workflow.qnt` の `evaluatedNeedsTruthyEntry`、`skippedNeedsNoTruthyEntry`、`subscribedValidRuns` -/
+theorem evaluatedNeedsTruthyEntry (nodes : Slice Node) (entries : Slice Std.Usize) (values : Array Value 64#usize)
+    (h : evaluate nodes = ok (some values)) :
+    workflow.trigger.decide.decide true nodes entries ⦃ r =>
+      (r = some .Evaluated ↔ EntriesInside entries (Slice.len nodes) ∧ SomeEntryTruthy values entries) ∧
+      (r = some .Skipped ↔ EntriesInside entries (Slice.len nodes) ∧ ¬ SomeEntryTruthy values entries) ∧
+      (r = none ↔ ¬ EntriesInside entries (Slice.len nodes)) ⦄ := by
+  unfold workflow.trigger.decide.decide
+  split
+  · step as ⟨ b, hb ⟩
+    split
+    · rename_i hbt
+      rw [h]
+      simp only [bind_ok]
+      step as ⟨ b1, hb1 ⟩
+      split
+      · rename_i hb1t
+        simp_all
+      · rename_i hb1f
+        simp_all
+    · rename_i hbf
+      simp_all
+  · rename_i hne
+    simp at hne
+
+/-- `contains` のループは panic せず、名前が一覧にあるときだけ `true` を返す。 -/
+theorem contains_loop_spec (list : Slice Std.U32) («name» : Std.U32) (index : Std.Usize)
+    (h : index.val ≤ list.length) (hpre : ∀ j (hj : j < index.val), list.val[j]'(by scalar_tac) ≠ «name») :
+    contains_loop list «name» index ⦃ b => b = true ↔ «name» ∈ list.val ⦄ := by
+  unfold contains_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => list.length - i.val)
+    (fun (i : Std.Usize) => ∃ (hi : i.val ≤ list.length), ∀ j (hj : j < i.val), list.val[j]'(by scalar_tac) ≠ «name»)
+  · rintro i ⟨hi, hipre⟩
+    unfold contains_loop.body
+    dsimp only
+    split
+    · rename_i hlt
+      step as ⟨ x, hx ⟩
+      split
+      · rename_i heq
+        simp only [WP.spec_ok, true_iff]
+        rw [← heq, hx]
+        apply List.getElem_mem
+      · rename_i hne
+        step as ⟨ i', hi' ⟩
+        refine ⟨⟨by scalar_tac, ?_⟩, by scalar_tac⟩
+        intro j hj
+        by_cases hji : j < i.val
+        · exact hipre j hji
+        · have hjeq : j = i.val := by scalar_tac
+          subst hjeq
+          rw [← hx]
+          exact hne
+    · rename_i hge
+      simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      intro hmem
+      obtain ⟨j, hj, hjeq⟩ := List.getElem_of_mem hmem
+      exact hipre j (by scalar_tac) hjeq
+  · exact ⟨h, hpre⟩
+
+/-- `workflow.qnt` の `admits`。一覧を書いていないか、名前があって一覧に含まれる。 -/
+def Admits (list : Option (Slice Std.U32)) («name» : Option Std.U32) : Prop :=
+  match list with
+  | none => True
+  | some l => ∃ n, «name» = some n ∧ n ∈ l.val
+
+@[step]
+theorem admits_spec (list : Option (Slice Std.U32)) («name» : Option Std.U32) :
+    admits list «name» ⦃ b => b = true ↔ Admits list «name» ⦄ := by
+  unfold admits Admits
+  cases list with
+  | none => simp
+  | some l =>
+    cases «name» with
+    | none => simp
+    | some n =>
+      simp only [Option.some.injEq, exists_eq_left']
+      exact contains_loop_spec l n 0#usize (by simp) (by intro j hj; simp at hj)
+
+/-- 購読するのは、`on:` に名前があり、`types:` と `branches:` が書いていないか、action と base を含むときだけ。
+どちらも書いていなければ、どの action でも購読する。
+
+Quint: `models/tooling/workflow.qnt` の `subscribedNeedsFilters`、`listedWithoutFiltersSubscribes` -/
+theorem subscribedNeedsFilters (listed : Bool) (types : Option (Slice Std.U32)) (action : Option Std.U32)
+    (branches : Option (Slice Std.U32)) (base : Option Std.U32) :
+    subscribed listed types action branches base ⦃ b =>
+      b = true ↔ listed = true ∧ Admits types action ∧ Admits branches base ⦄ := by
+  unfold subscribed
+  step*
+  all_goals simp_all
+
+end fraktory_tool_decision.Workflow

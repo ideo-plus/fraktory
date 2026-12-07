@@ -97,6 +97,16 @@ TAKT のマージ工程（`scripts/takt/merge-pr.sh`）の判断は、`crates/fr
 - `xtask/tests/merge_pr.rs` は、`gh` をスタブに差し替えて `cargo xtask merge-pr` を動かし、判断が求めた HEAD がそのまま `gh pr merge --match-head-commit` と `enqueuePullRequest` の `expectedHeadOid` に渡ることを確かめます。
 - `scripts/takt/test-merge-pr.sh` は、`gh` のスタブで PR の状態ごとの Outcome とマージの呼び出しを確かめます。マージキューのある base（CLEAN の PR、`gh pr merge --auto` が失敗する場、GitHub がキューへの投入を拒む場、すでにキューにある PR）と、dispatch の直後に `gh run view` が 404 を返す場を含みます。
 
+## workflow の判断のテスト
+
+GitHub Actions の workflow の判断は、`crates/fraktory-tool-decision` の `workflow` モジュールにあります（#83）。イベントで run とジョブができるか（`workflow::trigger`）と、`run:` から移した判断（CI の checkout の確かめ、Lean の検査を走らせるか、`Fraktory CI Gate` の集約、マージキューの PR 番号と `Check unresolved comments` の state）です。組み方は [tooling.md](tooling.md) にあります。次の5つで検査します。
+
+- `models/tooling/workflow.qnt` は判断の参照モデルです。`if:` の式は、xtask が読んで葉に値を入れた節の並びで持ち、モデルが選んだ式の形と葉の値、入口、購読の組で `subscribed`、`evaluate`、`decide` の結果を決めます。checkout の見出し、変更したファイルのパス、マージキューの ref は、綴りから答えへの表で持ちます。`crates/fraktory-tool-decision/tests/workflow_mbt.rs` の `Driver` が、同じ入力を判断の関数に渡し、購読したか、各節の値、結果、checkout の判定、Lean の検査を走らせるかと理由、ゲートの合否、PR 番号、state をモデルの状態と照合します。種は `42` に固定し、32本の操作列を最大32ステップずつ生成します。モデルの Review Thread Resolution の写し（`fireReviewThreadResolution`）は照合しません。本物の workflow で同じ決まりを確かめるのは、下の `cargo xtask workflow-triggers` です。
+- `crates/fraktory-tool-decision/tests/workflow.rs` は、例のテストと、モデルの不変条件と同じ性質の proptest です。式の木を節の並びにしたものが、木を mjs と同じ規則で評価した値と一致することも確かめます。
+- `mise run test-workflow-triggers`（`cargo xtask workflow-triggers`）は、#83 で移す前の `scripts/test-workflow-triggers.mjs` の検査です。25のイベントを今の `review-thread-resolution.yml` に流し、直す前の定義、`edited` を購読しない定義、`merge_group` を購読しない定義、本文の無いボットのレビューを飛ばす条件の4つの負の対照で、前と同じ違反が出ることを確かめます。加えて、`workflow.qnt` の Review Thread Resolution の購読の決まりが、イベントの名前、action、base、`changes` の形、送り手、レビューの本文のすべての組（2,772 通り）で成り立つことを、本物の workflow で確かめます。
+- `xtask/tests/workflow_triggers.rs` は、移す前の mjs と比べます。mjs の関数と表を写して node で動かし、5つの定義と25のイベントの結果の表（`xtask/tests/fixtures/workflow_triggers_matrix.tsv`、125行）、生成した1,503の `if:` の式の値（25のイベントごと）、リポジトリの workflow と生成した変種の読み方が、どれも一致することを確かめます。
+- `xtask/tests/ci.rs` は、移す前の `run:` のスクリプト（main の 444fa33）を GitHub Actions と同じ `bash --noprofile --norc -eo pipefail` で動かし、同じ入力で新しい命令と、標準出力、標準エラー、`$GITHUB_OUTPUT`、`gh` に渡した引数、終了コードが一致することを確かめます。一時リポジトリで作ったテストマージ、親の逆のマージ、親が3つのマージと、base と head の組（160通り）、Lean の検査の変更判定のイベント、base、変更の組（100通り）、ゲートの結果の組（251通り）、マージキューの ref（11通り）、status の結果と PR 番号と `gh` の失敗の組（20通り）です。緑の CI では通らない失敗の側も含みます。
+
 ## 不変条件の検査
 
 ### 値の規則
@@ -159,6 +169,20 @@ mise run verify-model
 - 再評価の待ちは `timeout / poll + 2` 回以内の読み取りで止まる（`waitStops`）。RunUnreadable にするのは、404 以外の失敗で読めなかったときか、期限の時点でまだ 404 だったときだけ（`unreadableOnlyAtDeadline`）。読み直すのは、404 か終わっていない実行を読んだときだけ（`readAgainOnlyForNotFoundOrInProgress`）。完了を読めばその結論を使う（`completedIsUsed`）
 
 キューに入ったかと、`gh pr merge` を使ったかの2つの不変条件は、判断の道筋ではなく選んだ答えから決めます。判断を崩す変異が、不変条件の側まで巻き込まないようにするためです。どの手も直前の状態を見ずに結果を決め、2種類の手はそれぞれ別の変数を書くので、2手で到達できる状態がすべての状態です。必須の CI の `--max-steps 5` で足ります。
+
+### workflow の判断
+
+`models/tooling/workflow.qnt` には次の24の不変条件があり、`workflowInvariant` はその論理積です。Lean の証明（`verification/lean/FraktoryVerification/Tooling/Workflow.lean`）が、どの不変条件をどの定理で示しているかは、そのファイルの冒頭の表にあります。
+
+- 購読していないイベントは run を作らない（`unsubscribedNeverRuns`）。購読するのは、`on:` に名前があり、`types:` と `branches:` が書いていないか action と base を含むときだけで（`subscribedNeedsFilters`）、どちらも書いていなければどの action でも購読する（`listedWithoutFiltersSubscribes`）
+- ジョブができるのは、購読していて入口の `if:` のどれかが真のときだけ（`evaluatedNeedsTruthyEntry`）。どれも真でなければ、run はできてジョブは飛ばされる（`skippedNeedsNoTruthyEntry`）。購読していて式が正しければ、どちらかになる（`subscribedValidRuns`）
+- `!` は真偽値、`&&` と `||` は左か右の値そのもので、真になるのは両方か片方が真のとき、`==` と `!=` は真偽値（`operatorsKeepTheirMeaning`）。`undefined` と `null` はどちらも偽で、互いに等しくない（`undefinedIsNotNull`）
+- Review Thread Resolution は、`issue_comment` と `pull_request_review_comment` では run を作らない（`commentsNeverRun`）。`ready_for_review` と main 以外へ向けた PR でも作らない（`readyForReviewAndOtherBasesNeverRun`）。main へ向けた PR の `edited` は、base が変わったときだけ評価し、ほかはジョブを飛ばす（`editedEvaluatedOnlyOnBaseChange`）。PR を開く、push する、再び開くと評価し（`pullRequestUpdatesEvaluated`）、レビューの `submitted`、`edited`、`dismissed` は本文やボットかに関係なく評価し（`reviewsEvaluated`）、マージキューの `checks_requested`、毎日の再評価、手で流す評価も評価する（`mergeGroupScheduleAndDispatchEvaluated`）
+- CI の checkout を PR のテストマージと認めるのは、base と head が空でなく、親がちょうど base、head の順のときだけで（`testMergeNeedsBaseThenHead`）、その順なら認める（`matchingTestMergePasses`）。マージキューの checkout を認めるのは、head が空でなく checkout が head と同じときだけ（`groupHeadNeedsSameCommit`）
+- 比べられる base が無ければ Lean の検査を走らせ（`leanNoBaseRuns`）、pull_request、merge_group、push のほかのイベントでも走らせる（`leanOtherEventsRun`）。飛ばすのは、関係するファイルが1つも変わっていないときだけで（`leanSkipNeedsNoRelevantChange`）、比べられる base があり関係するファイルが変わっていなければ飛ばす（`leanUnchangedSkips`）
+- `Fraktory CI Gate` を通すのは、5つの結果がどれも `success` のときだけ（`gatePassesOnlyWhenAllSucceed`）。マージキューの ref から番号を読めるのは決まった形の ref だけで（`queueNumberNeedsQueueRef`）、`Check unresolved comments` に success を載せるのは再評価が success のときだけ（`statusSuccessOnlyOnSuccess`）
+
+どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、1手で到達できる状態を全部確かめれば、到達できるすべての状態を確かめたことになります。必須の CI（`mise run verify-model`）では `quint verify --max-steps 1` で確かめます（手元で約2分30秒）。2手（手元で約7分40秒）にしても、確かめる状態は増えません。
 
 ## モデルの変異検査
 

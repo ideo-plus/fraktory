@@ -4281,7 +4281,7 @@ def workflow.checkout.PARENT : Slice Std.U8 :=
 def workflow.checkout.PARENT_LEN : Std.Usize := 7#usize
 
 /-- [fraktory_tool_decision::workflow::checkout::starts_with_parent]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 80:0-82:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 71:0-73:1 -/
 def workflow.checkout.starts_with_parent
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -4294,42 +4294,8 @@ def workflow.checkout.starts_with_parent
     else ok false
   else ok false
 
-/-- [fraktory_tool_decision::workflow::checkout::line_end]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 71:2-78:1 -/
-@[rust_loop_body]
-def workflow.checkout.line_end_loop.body
-  (text : Slice Std.U8) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  let i := Slice.len text
-  if index < i
-  then
-    let i1 ← Slice.index_usize text index
-    if i1 = 10#u8
-    then ok (done index)
-    else let index1 ← index + 1#usize
-         ok (cont index1)
-  else let index1 := Slice.len text
-       ok (done index1)
-
-/-- [fraktory_tool_decision::workflow::checkout::line_end]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 71:2-78:1 -/
-@[rust_loop]
-def workflow.checkout.line_end_loop
-  (text : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
-  loop
-    (fun index1 => workflow.checkout.line_end_loop.body text index1)
-    index
-
-/-- [fraktory_tool_decision::workflow::checkout::line_end]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 69:0-78:1 -/
-@[reducible]
-def workflow.checkout.line_end
-  (text : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
-  workflow.checkout.line_end_loop text start
-
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 112:2-119:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 103:2-110:1 -/
 @[rust_loop_body]
 def workflow.checkout.equal_range_loop.body
   (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
@@ -4349,7 +4315,7 @@ def workflow.checkout.equal_range_loop.body
   else ok (done true)
 
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 112:2-119:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 103:2-110:1 -/
 @[rust_loop]
 def workflow.checkout.equal_range_loop
   (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
@@ -4362,7 +4328,7 @@ def workflow.checkout.equal_range_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 107:0-119:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 98:0-110:1 -/
 def workflow.checkout.equal_range
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (expected : Slice Std.U8) :
@@ -4382,14 +4348,14 @@ def workflow.checkout.equal_range
       else workflow.checkout.equal_range_loop text start expected 0#usize
 
 /-- [fraktory_tool_decision::workflow::checkout::blank]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 84:0-86:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 75:0-77:1 -/
 def workflow.checkout.blank (byte : Std.U8) : Result Bool := do
   if byte = 32#u8
   then ok true
   else ok (byte = 9#u8)
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 100:2-102:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 91:2-93:3 -/
 @[rust_loop_body]
 def workflow.checkout.field_end_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -4410,7 +4376,7 @@ def workflow.checkout.field_end_loop.body
   else ok (done index)
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 100:2-102:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 91:2-93:3 -/
 @[rust_loop]
 def workflow.checkout.field_end_loop
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -4421,7 +4387,7 @@ def workflow.checkout.field_end_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 98:0-104:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 89:0-95:1 -/
 @[reducible]
 def workflow.checkout.field_end
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -4430,7 +4396,7 @@ def workflow.checkout.field_end
   workflow.checkout.field_end_loop text «end» start
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 91:2-93:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 82:2-84:3 -/
 @[rust_loop_body]
 def workflow.checkout.skip_blanks_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -4451,7 +4417,7 @@ def workflow.checkout.skip_blanks_loop.body
   else ok (done index)
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 91:2-93:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 82:2-84:3 -/
 @[rust_loop]
 def workflow.checkout.skip_blanks_loop
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -4462,7 +4428,7 @@ def workflow.checkout.skip_blanks_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 89:0-95:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 80:0-86:1 -/
 @[reducible]
 def workflow.checkout.skip_blanks
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -4471,7 +4437,7 @@ def workflow.checkout.skip_blanks
   workflow.checkout.skip_blanks_loop text «end» start
 
 /-- [fraktory_tool_decision::workflow::checkout::next_count]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 44:0-59:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 47:0-62:1 -/
 def workflow.checkout.next_count
   (header : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (parents : Std.Usize) (base : Slice Std.U8) (head : Slice Std.U8) :
@@ -4491,7 +4457,7 @@ def workflow.checkout.next_count
   else ok 3#usize
 
 /-- [fraktory_tool_decision::workflow::checkout::parent_count]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 29:2-40:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 29:2-43:1 -/
 @[rust_loop_body]
 def workflow.checkout.parent_count_loop.body
   (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
@@ -4503,7 +4469,7 @@ def workflow.checkout.parent_count_loop.body
   then
     if parents < 3#usize
     then
-      let «end» ← workflow.checkout.line_end header start
+      let «end» ← gate.bytes.line_end header start
       if «end» = start
       then ok (done parents)
       else
@@ -4515,13 +4481,16 @@ def workflow.checkout.parent_count_loop.body
             let i1 ← start + workflow.checkout.PARENT_LEN
             workflow.checkout.next_count header i1 «end» parents base head
           else ok parents
-        let start1 ← «end» + 1#usize
-        ok (cont (parents1, start1))
+        let i1 := Slice.len header
+        if «end» >= i1
+        then ok (done parents1)
+        else let start1 ← «end» + 1#usize
+             ok (cont (parents1, start1))
     else ok (done parents)
   else ok (done parents)
 
 /-- [fraktory_tool_decision::workflow::checkout::parent_count]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 29:2-40:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 29:2-43:1 -/
 @[rust_loop]
 def workflow.checkout.parent_count_loop
   (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
@@ -4534,7 +4503,7 @@ def workflow.checkout.parent_count_loop
     (parents, start)
 
 /-- [fraktory_tool_decision::workflow::checkout::parent_count]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 26:0-40:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 26:0-43:1 -/
 @[reducible]
 def workflow.checkout.parent_count
   (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8) :
@@ -4561,7 +4530,7 @@ def workflow.checkout.test_merge
       ok (i = 2#usize)
 
 /-- [fraktory_tool_decision::workflow::checkout::merge_group_head]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 64:0-66:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 67:0-69:1
     Visibility: public -/
 def workflow.checkout.merge_group_head
   (checkout : Slice Std.U8) (head : Slice Std.U8) : Result Bool := do
@@ -5139,7 +5108,7 @@ def workflow.trigger.value.Value.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- [fraktory_tool_decision::workflow::trigger::value::{fraktory_tool_decision::workflow::trigger::value::Value}::same]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/value.rs', lines 34:2-42:3
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/value.rs', lines 40:2-48:3
     Visibility: public -/
 def workflow.trigger.value.Value.same
   (self : workflow.trigger.value.Value) (other : workflow.trigger.value.Value)
@@ -5197,27 +5166,17 @@ def workflow.trigger.value.Value.same
     | workflow.trigger.value.Value.Object right => ok (left = right)
 
 /-- [fraktory_tool_decision::workflow::trigger::value::{fraktory_tool_decision::workflow::trigger::value::Value}::truthy]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/value.rs', lines 27:2-29:3
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/value.rs', lines 27:2-35:3
     Visibility: public -/
 def workflow.trigger.value.Value.truthy
   (self : workflow.trigger.value.Value) : Result Bool := do
-  let b ←
-    match self with
-    | workflow.trigger.value.Value.Undefined => ok true
-    | workflow.trigger.value.Value.Null => ok true
-    | workflow.trigger.value.Value.Bool b1 => if b1
-                                              then ok false
-                                              else ok true
-    | workflow.trigger.value.Value.Number i =>
-      match i with
-      | 0#uscalar => ok true
-      | _ => ok false
-    | workflow.trigger.value.Value.Text i =>
-      match i with
-      | 0#uscalar => ok true
-      | _ => ok false
-    | workflow.trigger.value.Value.Object _ => ok false
-  ok (¬ b)
+  match self with
+  | workflow.trigger.value.Value.Undefined => ok false
+  | workflow.trigger.value.Value.Null => ok false
+  | workflow.trigger.value.Value.Bool value => ok value
+  | workflow.trigger.value.Value.Number value => ok (value != 0#u64)
+  | workflow.trigger.value.Value.Text id => ok (id != 0#u32)
+  | workflow.trigger.value.Value.Object _ => ok true
 
 /-- [fraktory_tool_decision::workflow::trigger::evaluate::CAPACITY]
     Source: 'crates/fraktory-tool-decision/src/workflow/trigger/evaluate.rs', lines 6:0-6:31
@@ -5391,57 +5350,93 @@ def workflow.trigger.evaluate.evaluate
     else ok none
 
 /-- [fraktory_tool_decision::workflow::trigger::decide::any_truthy]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 30:2-41:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 48:2-56:1 -/
 @[rust_loop_body]
 def workflow.trigger.decide.any_truthy_loop.body
-  (values : Array workflow.trigger.value.Value 64#usize) (len : Std.Usize)
-  (entries : Slice Std.Usize) (found : Bool) (index : Std.Usize) :
-  Result (ControlFlow (Bool × Std.Usize) (Option Bool))
+  (values : Array workflow.trigger.value.Value 64#usize)
+  (entries : Slice Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
   := do
   let i := Slice.len entries
   if index < i
   then
     let entry ← Slice.index_usize entries index
-    if entry >= len
-    then ok (done none)
-    else
-      if entry >= workflow.trigger.evaluate.CAPACITY
-      then ok (done none)
-      else
-        let v ← Array.index_usize values entry
-        let b ← workflow.trigger.value.Value.truthy v
-        let found1 ← if b
-                       then ok true
-                       else ok found
-        let index1 ← index + 1#usize
-        ok (cont (found1, index1))
-  else ok (done (some found))
+    if entry < workflow.trigger.evaluate.CAPACITY
+    then
+      let v ← Array.index_usize values entry
+      let b ← workflow.trigger.value.Value.truthy v
+      if b
+      then ok (done true)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
 
 /-- [fraktory_tool_decision::workflow::trigger::decide::any_truthy]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 30:2-41:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 48:2-56:1 -/
 @[rust_loop]
 def workflow.trigger.decide.any_truthy_loop
-  (values : Array workflow.trigger.value.Value 64#usize) (len : Std.Usize)
-  (entries : Slice Std.Usize) (found : Bool) (index : Std.Usize) :
-  Result (Option Bool)
+  (values : Array workflow.trigger.value.Value 64#usize)
+  (entries : Slice Std.Usize) (index : Std.Usize) :
+  Result Bool
   := do
   loop
-    (fun (found1, index1) => workflow.trigger.decide.any_truthy_loop.body
-      values len entries found1 index1)
-    (found, index)
+    (fun index1 => workflow.trigger.decide.any_truthy_loop.body values entries
+      index1)
+    index
 
 /-- [fraktory_tool_decision::workflow::trigger::decide::any_truthy]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 27:0-41:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 46:0-56:1 -/
 @[reducible]
 def workflow.trigger.decide.any_truthy
-  (values : Array workflow.trigger.value.Value 64#usize) (len : Std.Usize)
+  (values : Array workflow.trigger.value.Value 64#usize)
   (entries : Slice Std.Usize) :
-  Result (Option Bool)
+  Result Bool
   := do
-  workflow.trigger.decide.any_truthy_loop values len entries false 0#usize
+  workflow.trigger.decide.any_truthy_loop values entries 0#usize
+
+/-- [fraktory_tool_decision::workflow::trigger::decide::entries_inside]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 35:2-42:1 -/
+@[rust_loop_body]
+def workflow.trigger.decide.entries_inside_loop.body
+  (entries : Slice Std.Usize) (len : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len entries
+  if index < i
+  then
+    let i1 ← Slice.index_usize entries index
+    if i1 >= len
+    then ok (done false)
+    else
+      if i1 >= workflow.trigger.evaluate.CAPACITY
+      then ok (done false)
+      else let index1 ← index + 1#usize
+           ok (cont index1)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::workflow::trigger::decide::entries_inside]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 35:2-42:1 -/
+@[rust_loop]
+def workflow.trigger.decide.entries_inside_loop
+  (entries : Slice Std.Usize) (len : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => workflow.trigger.decide.entries_inside_loop.body entries len
+      index1)
+    index
+
+/-- [fraktory_tool_decision::workflow::trigger::decide::entries_inside]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 33:0-42:1 -/
+@[reducible]
+def workflow.trigger.decide.entries_inside
+  (entries : Slice Std.Usize) (len : Std.Usize) : Result Bool := do
+  workflow.trigger.decide.entries_inside_loop entries len 0#usize
 
 /-- [fraktory_tool_decision::workflow::trigger::decide::decide]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 12:0-24:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/trigger/decide.rs', lines 13:0-30:1
     Visibility: public -/
 def workflow.trigger.decide.decide
   (subscribed : Bool) (nodes : Slice workflow.trigger.node.Node)
@@ -5450,18 +5445,19 @@ def workflow.trigger.decide.decide
   := do
   if subscribed
   then
-    let o ← workflow.trigger.evaluate.evaluate nodes
-    match o with
-    | none => ok none
-    | some values =>
-      let i := Slice.len nodes
-      let o1 ← workflow.trigger.decide.any_truthy values i entries
-      match o1 with
+    let i := Slice.len nodes
+    let b ← workflow.trigger.decide.entries_inside entries i
+    if b
+    then
+      let o ← workflow.trigger.evaluate.evaluate nodes
+      match o with
       | none => ok none
-      | some b =>
-        if b
+      | some values =>
+        let b1 ← workflow.trigger.decide.any_truthy values entries
+        if b1
         then ok (some workflow.trigger.outcome.Outcome.Evaluated)
         else ok (some workflow.trigger.outcome.Outcome.Skipped)
+    else ok none
   else ok (some workflow.trigger.outcome.Outcome.NoRun)
 
 /-- [fraktory_tool_decision::workflow::trigger::subscribed::contains]: loop body 0:
