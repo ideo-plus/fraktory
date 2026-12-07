@@ -39,9 +39,17 @@ pub enum Reason {
   ActivityAfterReevaluation,
   /// `--dry-run`: every check before the merge passed, and nothing was merged.
   DryRunPassed,
+  /// Whether the base branch requires the merge queue could not be read.
+  MergeQueueUnreadable,
+  /// The pull request is already in the merge queue.
+  AlreadyInMergeQueue,
+  /// GitHub refused to put the pull request in the merge queue.
+  EnqueueRejected,
+  /// GitHub accepted the request to put the pull request in the merge queue, but it is not in the queue.
+  EnqueueUnconfirmed,
   /// `gh pr merge --auto` merged the pull request.
   MergedByAutoMerge,
-  /// `gh pr merge --auto` put the pull request in the merge queue.
+  /// The pull request entered the merge queue.
   AddedToMergeQueue,
   /// `gh pr merge --auto` enabled auto-merge.
   AutoMergeEnabled,
@@ -61,7 +69,7 @@ impl Reason {
   pub const fn outcome(self) -> Outcome {
     match self {
       | Self::DryRunPassed | Self::MergedByAutoMerge | Self::Merged => Outcome::Success,
-      | Self::AddedToMergeQueue | Self::AutoMergeEnabled => Outcome::PartialSuccess,
+      | Self::AddedToMergeQueue | Self::AlreadyInMergeQueue | Self::AutoMergeEnabled => Outcome::PartialSuccess,
       | Self::CheckNotFinished(_)
       | Self::ReevaluationTimedOut
       | Self::ReevaluationNotSuccessful
@@ -78,6 +86,9 @@ impl Reason {
       | Self::ReevaluationFailed
       | Self::ReevaluationCreatedAtUnreadable
       | Self::ActivityUnreadable(_)
+      | Self::MergeQueueUnreadable
+      | Self::EnqueueRejected
+      | Self::EnqueueUnconfirmed
       | Self::AutoMergeUnconfirmed
       | Self::MergeRejected
       | Self::MergeUnconfirmed => Outcome::Fail,

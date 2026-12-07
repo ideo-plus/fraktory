@@ -152,7 +152,7 @@ fn timeout_exit_code_124_prints_reason_to_stderr() {
 }
 
 #[test]
-fn verify_model_acquires_a_single_apalache_ticket_for_all_four_checks() {
+fn verify_model_acquires_a_single_apalache_ticket_for_all_five_checks() {
   let box_ = Sandbox::new("verify-model");
   let mut cmd = box_.cmd(&["verify-model"]);
   cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue());
@@ -163,8 +163,8 @@ fn verify_model_acquires_a_single_apalache_ticket_for_all_four_checks() {
   let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
   let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
   assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
-  assert_eq!(held_tickets, 4, "expected 4 nested in-slot calls:\n{log}");
-  assert_eq!(quint_calls, 4, "expected 4 quint verify calls:\n{log}");
+  assert_eq!(held_tickets, 5, "expected 5 nested in-slot calls:\n{log}");
+  assert_eq!(quint_calls, 5, "expected 5 quint verify calls:\n{log}");
 }
 
 #[test]

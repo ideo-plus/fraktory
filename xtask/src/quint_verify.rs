@@ -85,7 +85,7 @@ pub(crate) fn run_verify_model() -> ExitCode {
     .ok()
     .filter(|value| !value.is_empty())
     .unwrap_or_else(|| DEFAULT_MAX_STEPS.to_owned());
-  let checks: [Vec<String>; 4] = [
+  let checks: [Vec<String>; 5] = [
     vec![
       "--max-steps".into(),
       max_steps.clone(),
@@ -95,13 +95,20 @@ pub(crate) fn run_verify_model() -> ExitCode {
     ],
     vec![
       "--max-steps".into(),
-      max_steps,
+      max_steps.clone(),
       "--invariant".into(),
       "gateInvariant".into(),
       "models/tooling/gate.qnt".into(),
     ],
     vec!["--inductive-invariant".into(), "gateInductive".into(), "models/tooling/gate.qnt".into()],
     vec!["--inductive-invariant".into(), "mutateModelInductive".into(), "models/tooling/mutate_model.qnt".into()],
+    vec![
+      "--max-steps".into(),
+      max_steps,
+      "--invariant".into(),
+      "mergePrInvariant".into(),
+      "models/tooling/merge_pr.qnt".into(),
+    ],
   ];
   for args in &checks {
     let code = run(args);

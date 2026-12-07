@@ -2,7 +2,7 @@
 //!
 //! The stub prints what the `--jq` filters of `xtask` would produce and logs every call. The full matrix of pull
 //! request states runs through `scripts/takt/test-merge-pr.sh`; these tests pin the hand-over of the head that
-//! `decide` asks to merge to `gh pr merge --match-head-commit`.
+//! `decide` asks to merge to `gh pr merge --match-head-commit` and to `enqueuePullRequest`'s `expectedHeadOid`.
 
 use std::{
   env, fs,
@@ -15,6 +15,8 @@ const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 
 const STUB: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >>"$GH_STUB_LOG"
+# moved-head があれば、gh pr view で読んだ後に PR へ新しいコミットが来たものとして、GraphQL は別の HEAD を返す。
+stub_head() { if [ -f "$GH_STUB_DIR/moved-head" ]; then cat "$GH_STUB_DIR/moved-head"; else echo "$GH_STUB_HEAD"; fi; }
 case "$1 $2" in
   'pr view')
     [ -f "$GH_STUB_DIR/pr-missing" ] && { echo 'no pull request' >&2; exit 1; }
@@ -25,10 +27,32 @@ case "$1 $2" in
   'pr checks') printf 'pass Fraktory CI Gate\npass Check unresolved comments\n' ;;
   'repo view') echo 'ideo-plus fraktory' ;;
   'workflow run') echo 'https://github.com/ideo-plus/fraktory/actions/runs/101' ;;
-  'run view') echo 'completed 2026-12-05T06:00:00Z https://github.com/ideo-plus/fraktory/actions/runs/101 success' ;;
+  'run view')
+    if [ -f "$GH_STUB_DIR/run-forbidden" ]; then
+      echo 'HTTP 403: Resource not accessible by integration (https://api.github.com/repos/ideo-plus/fraktory/actions/runs/101)' >&2
+      exit 1
+    fi
+    missing=$(cat "$GH_STUB_DIR/run-missing" 2>/dev/null || echo 0)
+    if [ "$missing" -gt 0 ]; then
+      echo $((missing - 1)) >"$GH_STUB_DIR/run-missing"
+      echo 'failed to get run: HTTP 404: Not Found (https://api.github.com/repos/ideo-plus/fraktory/actions/runs/101)' >&2
+      exit 1
+    fi
+    echo 'completed 2026-12-05T06:00:00Z https://github.com/ideo-plus/fraktory/actions/runs/101 success' ;;
   'api graphql')
     case "$*" in
+      *enqueuePullRequest*)
+        case "$*" in
+          *"expectedHeadOid=$(stub_head) "*) : >"$GH_STUB_DIR/queued"; echo QUEUED ;;
+          *) echo 'GraphQL: Head branch was modified. Review and try the merge again. (enqueuePullRequest)' >&2; exit 1 ;;
+        esac ;;
       *reviewThreads*) echo '1 0' ;;
+      *isMergeQueueEnabled*)
+        if [ -f "$GH_STUB_DIR/merge-queue" ]; then enabled=true; else enabled=false; fi
+        if [ -f "$GH_STUB_DIR/queued" ]; then queued=true; else queued=false; fi
+        echo "PR_24 $enabled $queued $(stub_head)" ;;
+      *autoMergeRequest*)
+        if [ -f "$GH_STUB_DIR/queued" ]; then echo "OPEN true false $(stub_head)"; else echo "MERGED false false $(stub_head)"; fi ;;
       *) echo 0 ;;
     esac ;;
   'api '*) echo 0 ;;
@@ -107,6 +131,57 @@ fn merges_pinned_to_the_head_of_the_pull_request() {
   );
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(stderr.contains(&format!("merge: PR #24 を HEAD {HEAD} に固定してマージした")), "{stderr}");
+}
+
+#[test]
+fn enqueues_pinned_to_the_head_on_a_base_with_a_merge_queue() {
+  let stub = Stub::new("queue");
+  fs::write(stub.dir.join("merge-queue"), "").unwrap();
+  let output = stub.run(&["24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "PARTIAL_SUCCESS");
+  assert!(output.status.success());
+  let calls = stub.calls();
+  assert!(!calls.iter().any(|call| call.starts_with("pr merge ")), "{calls:?}");
+  let enqueues: Vec<&String> = calls.iter().filter(|call| call.contains("pullRequestId=")).collect();
+  assert_eq!(enqueues.len(), 1, "{calls:?}");
+  assert!(enqueues[0].contains(&format!("-f pullRequestId=PR_24 -f expectedHeadOid={HEAD} ")), "{}", enqueues[0]);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains(&format!("merge: PR #24 をマージキューに入れた（HEAD {HEAD}）")), "{stderr}");
+}
+
+#[test]
+fn a_queue_entry_at_another_head_is_not_reported_as_queued() {
+  let stub = Stub::new("queue-moved");
+  fs::write(stub.dir.join("merge-queue"), "").unwrap();
+  fs::write(stub.dir.join("queued"), "").unwrap();
+  fs::write(stub.dir.join("moved-head"), "1111111111111111111111111111111111111111").unwrap();
+  let output = stub.run(&["24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "FAIL");
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("merge: PR #24 をマージキューに入れられない: GraphQL: Head branch was modified"), "{stderr}");
+}
+
+#[test]
+fn a_run_not_returned_yet_is_read_again() {
+  let stub = Stub::new("run-404");
+  fs::write(stub.dir.join("run-missing"), "2").unwrap();
+  let output = stub.run(&["--dry-run", "24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "SUCCESS");
+  assert_eq!(stub.calls().iter().filter(|call| call.starts_with("run view ")).count(), 3);
+}
+
+#[test]
+fn a_run_that_cannot_be_read_for_another_reason_fails_at_once() {
+  let stub = Stub::new("run-403");
+  fs::write(stub.dir.join("run-forbidden"), "").unwrap();
+  let output = stub.run(&["--dry-run", "24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "FAIL");
+  assert_eq!(stub.calls().iter().filter(|call| call.starts_with("run view ")).count(), 1);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(
+    stderr.contains("merge: PR #24 の再評価の実行 101 を読めない: HTTP 403: Resource not accessible"),
+    "{stderr}"
+  );
 }
 
 #[test]
