@@ -52,8 +52,18 @@ module merge_pr {
 
   pure def finish(needs: List[str], reason: str): Path = { needs: needs, head: "", reason: reason }
 
+  // Quint の文字列はつなげられないので、理由の綴りを並べて書く。
   pure def checkReason(state: str, check: str): str =
-    if (state == "NotFinished") "CheckNotFinished(" + check + ")" else "CheckFailed(" + check + ")"
+    if (check == "CiGate") {
+      if (state == "NotFinished") "CheckNotFinished(CiGate)" else "CheckFailed(CiGate)"
+    } else {
+      if (state == "NotFinished") "CheckNotFinished(UnresolvedComments)" else "CheckFailed(UnresolvedComments)"
+    }
+
+  pure def activityReason(source: str): str =
+    if (source == "IssueComments") "ActivityUnreadable(IssueComments)"
+    else if (source == "ReviewComments") "ActivityUnreadable(ReviewComments)"
+    else "ActivityUnreadable(Reviews)"
 
   // decide の判断の順番。最初に通らなかったところで終わる。
   pure def decision(a: Answers): Path = {
@@ -82,7 +92,7 @@ module merge_pr {
             else if (not(a.created_at_readable)) finish(n5, "ReevaluationCreatedAtUnreadable")
             else {
               val n6 = n5.append("ActivityAfterReevaluation")
-              if (a.activity != "Count") finish(n6, "ActivityUnreadable(" + a.activity + ")")
+              if (a.activity != "Count") finish(n6, activityReason(a.activity))
               else if (a.activity_count > 0) finish(n6, "ActivityAfterReevaluation")
               else if (a.dry_run) finish(n6, "DryRunPassed")
               else {
@@ -184,7 +194,7 @@ module merge_pr {
   // 呼び出し側の待ちのループ。k 回目（0 から）の読み取りは、dispatch から k * poll 秒の後に行う。
   // 読み取りの答えの列が尽きる前に止まることは、不変条件 waitStops が確かめる。
   pure def waitLoop(reads: List[str], poll: int, timeout: int): (str, int, int) =
-    reads.indices().foldl(("ReadAgain", 0, 0), (acc, k) =>
+    range(0, reads.length()).foldl(("ReadAgain", 0, 0), (acc, k) =>
       if (acc._1 != "ReadAgain") acc
       else (afterRead(reads[k], k * poll, timeout), k + 1, k * poll))
 
