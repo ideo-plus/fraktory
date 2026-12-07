@@ -27,6 +27,15 @@ tool_decision_start_from=(
   "fraktory_tool_decision::merge_pr::decide::decide"
   "fraktory_tool_decision::merge_pr::check_state::CheckState::of"
   "fraktory_tool_decision::merge_pr::reason::Reason::outcome"
+  "fraktory_tool_decision::gate::decide::decide"
+  "fraktory_tool_decision::gate::reason::Reason::outcome"
+  "fraktory_tool_decision::gate::gate_kind::GateKind::target_rule"
+  "fraktory_tool_decision::gate::target_rule::TargetRule::any"
+  "fraktory_tool_decision::gate::translate_dir::TranslateDir::readable"
+  "fraktory_tool_decision::gate::stderr_plan::StderrPlan::new"
+  "fraktory_tool_decision::gate::stderr_plan::StderrPlan::written"
+  "fraktory_tool_decision::gate::failure_points::failure_points_at_change"
+  "fraktory_tool_decision::gate::base_choice::BaseChoice::of"
 )
 
 check_lean_version() {

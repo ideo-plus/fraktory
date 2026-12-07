@@ -52,4 +52,5 @@
 #![deny(unreachable_pub)]
 #![no_std]
 
+pub mod gate;
 pub mod merge_pr;
