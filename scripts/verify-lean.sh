@@ -37,6 +37,14 @@ tool_decision_start_from=(
   "fraktory_tool_decision::gate::stderr_plan::StderrPlan::written"
   "fraktory_tool_decision::gate::failure_points::failure_points_at_change"
   "fraktory_tool_decision::gate::base_choice::BaseChoice::of"
+  "fraktory_tool_decision::mutate_model::judge::judge"
+  "fraktory_tool_decision::mutate_model::verdict::Verdict::rejected"
+  "fraktory_tool_decision::mutate_model::expectation::Expectation::other_item"
+  "fraktory_tool_decision::mutate_model::occurrence::Occurrence::of"
+  "fraktory_tool_decision::mutate_model::mismatch_at::MismatchAt::read"
+  "fraktory_tool_decision::mutate_model::changes::decide::decide"
+  "fraktory_tool_decision::mutate_model::changes::reason::Reason::runs"
+  "fraktory_tool_decision::mutate_model::changes::relevant::any_relevant"
 )
 
 check_lean_version() {

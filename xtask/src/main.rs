@@ -9,17 +9,20 @@ use std::{env, process::ExitCode};
 mod command;
 mod gate;
 mod merge_pr;
+mod mutate_model;
 mod quint_lean;
 
 const USAGE: &str =
   "usage: cargo xtask <merge-pr [--dry-run] [<PR 番号>] | gate <red|rust|quint|qnt-mutants|lean|mutants> | \
-                     quint-lean <命令>>";
+                     mutate-model <変異の定義の JSON> | mutate-model-changes <イベント名> [<base>] | quint-lean <命令>>";
 
 fn main() -> ExitCode {
   let mut args = env::args().skip(1);
   match args.next().as_deref() {
     | Some("merge-pr") => merge_pr::run(&args.collect::<Vec<_>>()),
     | Some("gate") => gate::run(&args.collect::<Vec<_>>()),
+    | Some("mutate-model") => mutate_model::run(&args.collect::<Vec<_>>()),
+    | Some("mutate-model-changes") => mutate_model::run_changes(&args.collect::<Vec<_>>()),
     | Some("quint-lean") => quint_lean::run(&args.collect::<Vec<_>>()),
     | _ => {
       eprintln!("{USAGE}");

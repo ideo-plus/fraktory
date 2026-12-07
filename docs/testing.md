@@ -79,6 +79,15 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断は、`crates/frakto
 - `crates/fraktory-tool-decision/tests/gate_shell.rs` は、#54 で移す前の `gate.sh` が使っていたコマンド（`grep -E`、`sed`、`tail | cut`、`awk`）を C ロケールで動かし、同じ入力で判断の関数と結果が一致することを proptest で確かめます。TAKT は固定コマンドに `LANG` を渡さないので、C ロケールが TAKT での動き方です。
 - `xtask/tests/gate.rs` は、`mise` と `cargo` をスタブに差し替えて `cargo xtask gate` を一時リポジトリで動かし、標準出力の1語、ログ、`last-failure.txt`、終了コード、標準エラーの量を確かめます。
 
+## 変異検査の判断のテスト
+
+`.qnt` の変異検査（`cargo xtask mutate-model`）と、CI でそれを走らせるかの判定（`scripts/mutate-model-changes.sh` が呼ぶ `cargo xtask mutate-model-changes`）の判断は、`crates/fraktory-tool-decision` の `mutate_model` モジュールにあります。組み方は [tooling.md](tooling.md) にあります。次の4つで検査します。
+
+- `models/tooling/mutate_model.qnt` は判断の参照モデルです。変異を拒否できたと数える判定と自己検査の対照、置き換え元がちょうど1か所に当たることの確認、cargo test の出力から最初の食い違いを読む処理、CI で走らせるかの判定を持ちます。置き換え元の文、出力の行、変更したファイルのパスは、綴りから答えへの表で持ちます。`crates/fraktory-tool-decision/tests/mutate_model_mbt.rs` の `Driver` が、モデルの選んだ宣言と観測、綴りを判断の関数に渡し、判定、対照の判定、数えた回数、読んだ action と項目、走らせるかと理由をモデルの状態と照合します。種は `42` に固定し、32本の操作列を最大16ステップずつ生成します。
+- `crates/fraktory-tool-decision/tests/mutate_model.rs` は、例のテストと、モデルの不変条件と同じ性質の proptest です。
+- `crates/fraktory-tool-decision/tests/mutate_model_oracles.rs` は、#73 で移す前の振る舞いと比べます。`mutate-model.mjs` の `firstMismatch` と `countOccurrences` を node で動かし、生成した400の出力で `MismatchAt::read` と `Occurrence::of` の結果が一致することを確かめます。JavaScript の `\s` の空白と、`^` の行の区切り（U+2028 など）も生成に含めます。また、一時リポジトリで `git diff --name-only` に前と同じ形の pathspec を渡し、生成した300のパスで `relevant` の結果が一致することを確かめます。
+- `mise run test-mutate-model-changes`（`scripts/test-mutate-model-changes.sh`）は、一時リポジトリで変更を1つずつコミットし、入口の `scripts/mutate-model-changes.sh` が走らせるか飛ばすかを、変更したファイルとイベントごとに確かめます。
+
 ## マージ工程の判断のテスト
 
 TAKT のマージ工程（`scripts/takt/merge-pr.sh`）の判断は、`crates/fraktory-tool-decision` の `merge_pr` モジュールにあります。組み方は [tooling.md](tooling.md) にあります。次の4つで検査します。
@@ -121,6 +130,22 @@ mise run verify-model
 
 どの手も直前の状態を見ずに結果を決めるので、`gateInvariant` は帰納的です。`mise run verify-model` は、手数を区切った検査に加えて、変数の範囲と `gateInvariant` の論理積（`gateInductive`）を `quint verify --inductive-invariant` でも確かめます。
 
+### 変異検査の判断
+
+`models/tooling/mutate_model.qnt` には次の9つの不変条件があり、`mutateModelInvariant` はその論理積です。Lean の証明（`verification/lean/FraktoryVerification/Tooling/MutateModel.lean`）が、どの不変条件をどの定理で示しているかは、そのファイルの冒頭の表にあります。
+
+- 違反した不変条件の集合が宣言と一致しなければ、拒否できたと数えないこと（`rejectedNeedsSameInvariants`）。宣言の並びに同じ名前が2度あれば、一致しません
+- MBT が失敗し、最初に食い違った action と項目が宣言と一致しなければ、拒否できたと数えないこと（`rejectedNeedsMbtMismatch`）
+- 違反の集合と MBT の食い違いがどちらも宣言と一致すれば、拒否できたと数えること（`matchingMutantIsRejected`）
+- 拒否できた変異の観測で、宣言を自己検査の対照に替えると、拒否できたと数えないこと（`controlsAreNotRejected`）
+- 置き換えられるのは、空でない置き換え元がちょうど1か所に当たるときだけであること（`replacementHitsExactlyOnce`）
+- pull_request と merge_group のほかは、変更に関係なく走らせること（`otherEventsAlwaysRun`）
+- 比べられる base が無ければ走らせること（`noBaseRuns`）
+- 飛ばすのは、関係するファイルが1つも変わっていないときだけであること（`skipNeedsNoRelevantChange`）
+- pull_request と merge_group で、比べられる base があり、関係するファイルが変わっていなければ飛ばすこと（`unchangedPullRequestSkips`）
+
+`gate.qnt` と同じく、どの手も直前の状態を見ずに結果を決めるので、`mutateModelInvariant` は帰納的です。必須の CI（`mise run verify-model`）では、変数の範囲との論理積（`mutateModelInductive`）を `quint verify --inductive-invariant` で確かめます（手数に関係なく到達可能なすべての状態で `mutateModelInvariant` が成り立つことを示す）。5手の有界検査（`quint verify --max-steps 5 --invariant mutateModelInvariant`）は10分以上かかるため、週1回の検査（`verification-weekly.yml`）に置いています。
+
 ### マージ工程の判断
 
 `models/tooling/merge_pr.qnt` には次の11の不変条件があり、`mergePrInvariant` はその論理積です。Lean の証明（`verification/lean/FraktoryVerification/Tooling/MergePr.lean`）は、各定理の説明の `Quint:` の行が指す不変条件と同じ性質を、Rust の判断の関数について示します。
@@ -137,7 +162,7 @@ mise run verify-model
 
 ## モデルの変異検査
 
-`mise run mutate-model` は、`models/attractor/value_rules.mutants.json` と `models/tooling/gate.mutants.json` に定義した変異を参照モデルの写しに1つずつ当て、モデル検査と照合のテストで捕まえられるかを確かめます。定義の `package` は照合のテストを持つ crate で、省略すると `fraktory-domain` です。値の規則の変異は CI で約25分、検査ゲートの変異は手元で約4分かかるので、必須の CI では `Quint model mutations` のジョブで、関係するファイルが変わったときだけ実行します。関係するファイルは、`models/`、変異の定義（`*.mutants.json`）、`scripts/mutate-model.mjs`、MBT の driver（`crates/fraktory-domain/tests/value_rules_mbt.rs` と `crates/fraktory-tool-decision/tests/gate_mbt.rs`）、照合する値オブジェクト（`crates/fraktory-domain/src/attractor`）とゲートの判断（`crates/fraktory-tool-decision/src/gate`）、`ci.yml`、Quint の評価器の準備、`mise.toml` と、判定の `scripts/mutate-model-changes.sh` です。main への push と週1回の検査では、変更に関係なく実行します。判定は `mise run test-mutate-model-changes` で確かめられます。
+`mise run mutate-model` は、`models/attractor/value_rules.mutants.json` と `models/tooling/gate.mutants.json` に定義した変異を参照モデルの写しに1つずつ当て、モデル検査と照合のテストで捕まえられるかを確かめます。定義の `package` は照合のテストを持つ crate で、省略すると `fraktory-domain` です。値の規則の変異は CI で約25分、検査ゲートの変異は手元で約4分かかるので、必須の CI では `Quint model mutations` のジョブで、関係するファイルが変わったときだけ実行します。関係するファイルは、`models/`、変異の定義（`*.mutants.json`）、変異検査の判断（`crates/fraktory-tool-decision/src/mutate_model`）と命令（`xtask/src/mutate_model`、`xtask/src/quint_lean.rs`、`xtask/src/main.rs`、`crates/quint-lean/src/json.rs`）、MBT の driver（`crates/fraktory-domain/tests/value_rules_mbt.rs` と `crates/fraktory-tool-decision/tests/gate_mbt.rs`）、照合する値オブジェクト（`crates/fraktory-domain/src/attractor`）とゲートの判断（`crates/fraktory-tool-decision/src/gate`）、`ci.yml`、Quint の評価器の準備、`mise.toml` と、判定の入口の `scripts/mutate-model-changes.sh` です。関係するパスの一覧は `mutate_model::changes` の `RELEVANT` にあります。main への push と週1回の検査では、変更に関係なく実行します。判定は `mise run test-mutate-model-changes` で確かめられます。
 
 ```sh
 mise run mutate-model
@@ -147,6 +172,7 @@ mise run mutate-model
 - 変異を拒否できたと数えるのは、違反した不変条件の集合が宣言と完全に一致し、照合のテストが宣言した action と項目で最初に食い違ったときだけです。項目は状態のフィールド名か、driver の変換の失敗を表す `parse` です。別の理由で落ちた変異は拒否に数えません。
 - 変異の前に、固定の種で生成した操作列にすべての action が1回以上出ることを確かめます。
 - 判定器が「落ちれば拒否」に退化していないことを、宣言を替えた対照で毎回確かめます。
+- 判定は `crates/fraktory-tool-decision` の `mutate_model` にあり、quint と cargo を写しで動かす部分は `xtask/src/mutate_model.rs` にあります（#73 で `scripts/mutate-model.mjs` から移しました）。
 
 詳細は [Quint Connect の公式ドキュメント](https://docs.rs/quint-connect/0.1.2/quint_connect/)を参照してください。
 
