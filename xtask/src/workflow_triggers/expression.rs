@@ -202,7 +202,7 @@ pub(crate) fn parse(expression: &str) -> Result<Expr, String> {
 pub(crate) fn push(expr: &Expr, context: &Js, numbering: &mut Numbering, nodes: &mut Vec<Node>) -> usize {
   let node = match expr {
     | Expr::Text(text) => Node::Leaf(numbering.text(text)),
-    | Expr::Literal(Some(value)) => Node::Leaf(Value::Bool(*value)),
+    | Expr::Literal(Some(value)) => Node::Leaf(Value::Boolean(*value)),
     | Expr::Literal(None) => Node::Leaf(Value::Null),
     | Expr::Path { root, keys } => {
       let mut read = context.get(root).map_or(Read::Undefined, Read::Found);

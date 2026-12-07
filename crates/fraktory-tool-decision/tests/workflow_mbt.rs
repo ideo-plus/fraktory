@@ -118,7 +118,7 @@ fn value_of(val: Val) -> Result<Value> {
   Ok(match val.kind {
     | Kind::Undefined => Value::Undefined,
     | Kind::Null => Value::Null,
-    | Kind::Bool => Value::Bool(val.id != 0),
+    | Kind::Bool => Value::Boolean(val.id != 0),
     | Kind::Number => Value::Number(u64::try_from(val.id)?),
     | Kind::Text => Value::Text(u32::try_from(val.id)?),
     | Kind::Object => Value::Object(u32::try_from(val.id)?),
@@ -129,7 +129,7 @@ fn val_of(value: Value) -> Val {
   match value {
     | Value::Undefined => Val { kind: Kind::Undefined, id: 0 },
     | Value::Null => Val { kind: Kind::Null, id: 0 },
-    | Value::Bool(value) => Val { kind: Kind::Bool, id: i64::from(value) },
+    | Value::Boolean(value) => Val { kind: Kind::Bool, id: i64::from(value) },
     | Value::Number(value) => Val { kind: Kind::Number, id: i64::try_from(value).expect("the model's numbers fit") },
     | Value::Text(id) => Val { kind: Kind::Text, id: i64::from(id) },
     | Value::Object(id) => Val { kind: Kind::Object, id: i64::from(id) },
@@ -205,6 +205,19 @@ const fn reason_name(reason: Reason) -> &'static str {
     | Reason::Changed => "Changed",
     | Reason::Unchanged => "Unchanged",
   }
+}
+
+/// The five results of `gateResults` of the model: all `success`, all `success` but the one at `at`, or the picks.
+fn gate_results(shape: &str, at: i64, bad: &str, picks: [String; 5]) -> Result<[String; 5]> {
+  Ok(match shape {
+    | "all" => core::array::from_fn(|_| "success".to_owned()),
+    | "one" => {
+      let at = index(at)?;
+      core::array::from_fn(|index| if index == at { bad.to_owned() } else { "success".to_owned() })
+    },
+    | "any" => picks,
+    | other => return Err(anyhow::anyhow!("unknown gate shape {other:?}")),
+  })
 }
 
 /// The event that the model sent: the shape and the values of the `if:` expressions, the entries, and the
@@ -301,8 +314,19 @@ impl Driver for WorkflowDriver {
       decideLean(event: String, base: String, base_is_commit: bool, changed: Vec<String>) => {
         self.decide_lean(&event, &base, base_is_commit, &changed)?;
       },
-      decideGate(ci: String, check: String, aislop: String, lean: String, qnt_mutants: String) => {
-        self.gate_passes = all_succeeded(ci.as_bytes(), check.as_bytes(), aislop.as_bytes(), lean.as_bytes(), qnt_mutants.as_bytes());
+      decideGate(
+        gate_shape: String,
+        gate_at: i64,
+        gate_bad: String,
+        ci: String,
+        check: String,
+        aislop: String,
+        lean: String,
+        qnt_mutants: String
+      ) => {
+        let results = gate_results(&gate_shape, gate_at, &gate_bad, [ci, check, aislop, lean, qnt_mutants])?;
+        let [ci, check, aislop, lean, qnt_mutants] = results.each_ref().map(|result| result.as_bytes());
+        self.gate_passes = all_succeeded(ci, check, aislop, lean, qnt_mutants);
       },
       readQueue(head_ref: String, result: String) => self.read_queue(&head_ref, &result),
     })

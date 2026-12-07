@@ -100,8 +100,17 @@ theorem equal_spec (left right : Slice Std.U8) :
 
 /-! ### Fraktory CI Gate と Check unresolved comments -/
 
-/-- `success` のバイト列。 -/
-def Success (result : Slice Std.U8) : Prop := result.val = SUCCESS.val
+/-- `success` の7バイト（ASCII）。Rust の定数を参照せずに書く。 -/
+def SuccessBytes : List Std.U8 := [115#u8, 117#u8, 99#u8, 99#u8, 101#u8, 115#u8, 115#u8]
+
+theorem success_bytes : SUCCESS.val = SuccessBytes := by
+  unfold SUCCESS SuccessBytes
+  first
+  | rfl
+  | simp [Array.to_slice, Array.make]
+
+/-- 結果がちょうど `success`。 -/
+def Success (result : Slice Std.U8) : Prop := result.val = SuccessBytes
 
 /-- `succeeded` は panic せず、結果がちょうど `success` のときだけ `true` を返す。Check unresolved comments に success を
 載せるのは、再評価が success のときだけ。
@@ -111,6 +120,7 @@ Quint: `models/tooling/workflow.qnt` の `statusSuccessOnlyOnSuccess` -/
 theorem statusSuccessOnlyOnSuccess (result : Slice Std.U8) :
     succeeded result ⦃ b => b = true ↔ Success result ⦄ := by
   unfold succeeded Success
+  rw [← success_bytes]
   exact equal_spec result SUCCESS
 
 /-- Fraktory CI Gate を通すのは、5つの結果がどれもちょうど `success` のときだけ。空（結果が無い）も通さない。
@@ -358,7 +368,7 @@ theorem lean_any_relevant_no_panic (changed : Slice Std.U8) :
 def Truthy : Value → Prop
   | .Undefined => False
   | .Null => False
-  | .Bool b => b = true
+  | .Boolean b => b = true
   | .Number n => n ≠ 0#u64
   | .Text i => i ≠ 0#u32
   | .Object _ => True
@@ -401,7 +411,7 @@ theorem at_spec (values : Array Value 64#usize) (child index : Std.Usize) :
 
 Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`not`） -/
 theorem notIsBool (child : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
-    value_of (.Not child) values index ⦃ v => ∃ b, v = .Bool b ∧ (b = true ↔ ¬ Truthy (At values child index)) ⦄ := by
+    value_of (.Not child) values index ⦃ v => ∃ b, v = .Boolean b ∧ (b = true ↔ ¬ Truthy (At values child index)) ⦄ := by
   unfold value_of
   step*
   all_goals simp_all
@@ -430,7 +440,7 @@ theorem orKeepsAnOperand (l r : Std.Usize) (values : Array Value 64#usize) (inde
 
 Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`eq`） -/
 theorem equalIsSame (l r : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
-    value_of (.Equal l r) values index ⦃ v => ∃ b, v = .Bool b ∧ (b = true ↔ At values l index = At values r index) ⦄ := by
+    value_of (.Equal l r) values index ⦃ v => ∃ b, v = .Boolean b ∧ (b = true ↔ At values l index = At values r index) ⦄ := by
   unfold value_of
   step*
   all_goals simp_all
@@ -439,7 +449,7 @@ theorem equalIsSame (l r : Std.Usize) (values : Array Value 64#usize) (index : S
 
 Quint: `models/tooling/workflow.qnt` の `operatorsKeepTheirMeaning`（`ne`） -/
 theorem notEqualIsNotSame (l r : Std.Usize) (values : Array Value 64#usize) (index : Std.Usize) :
-    value_of (.NotEqual l r) values index ⦃ v => ∃ b, v = .Bool b ∧
+    value_of (.NotEqual l r) values index ⦃ v => ∃ b, v = .Boolean b ∧
       (b = true ↔ At values l index ≠ At values r index) ⦄ := by
   unfold value_of
   step*

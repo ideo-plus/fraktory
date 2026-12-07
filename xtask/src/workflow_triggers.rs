@@ -376,7 +376,7 @@ fn render(value: Value, numbering: &Numbering) -> String {
   match value {
     | Value::Undefined => "undefined".to_owned(),
     | Value::Null => "null".to_owned(),
-    | Value::Bool(value) => value.to_string(),
+    | Value::Boolean(value) => value.to_string(),
     | Value::Number(value) => value.to_string(),
     | Value::Text(id) => format!("text:{}", numbering.folded(id)),
     | Value::Object(_) => "object".to_owned(),

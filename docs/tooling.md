@@ -302,4 +302,5 @@ Aeneas の変換を先に小さく試し、次の書き方では止まること�
 
 - ループの中の `return` が、同じ関数のほかのループの中にもあると、「Returns inside of nested loops are not supported yet」で止まります。ループごとに関数を分けました（`queue_pr_number`）。
 - 定数のスライス（`const PARENT: &[u8]`）をループの中で添字で読むか、`len()` を呼ぶと、「Unreachable」か「Nested borrows are not supported yet」で止まります。定数は関数の引数として渡すか（`holds_at(text, start, PARENT)`）、長さを `usize` の定数にしました（`PARENT_LEN`）。
+- 列挙型の構成子に `Bool` と名付けると、変換はできますが、生成した Lean の `Value.same` の戻り値の型 `Result Bool` が、構成子の `Value.Bool` を指してしまい、Lean で型が合いません。構成子は `Boolean` にしました。
 

@@ -5064,7 +5064,7 @@ def workflow.required.all_succeeded
 inductive workflow.trigger.value.Value where
 | Undefined : workflow.trigger.value.Value
 | Null : workflow.trigger.value.Value
-| Bool : Bool → workflow.trigger.value.Value
+| Boolean : Bool → workflow.trigger.value.Value
 | Number : Std.U64 → workflow.trigger.value.Value
 | Text : Std.U32 → workflow.trigger.value.Value
 | Object : Std.U32 → workflow.trigger.value.Value
@@ -5120,7 +5120,7 @@ def workflow.trigger.value.Value.same
     match other with
     | workflow.trigger.value.Value.Undefined => ok true
     | workflow.trigger.value.Value.Null => ok false
-    | workflow.trigger.value.Value.Bool _ => ok false
+    | workflow.trigger.value.Value.Boolean _ => ok false
     | workflow.trigger.value.Value.Number _ => ok false
     | workflow.trigger.value.Value.Text _ => ok false
     | workflow.trigger.value.Value.Object _ => ok false
@@ -5128,15 +5128,15 @@ def workflow.trigger.value.Value.same
     match other with
     | workflow.trigger.value.Value.Undefined => ok false
     | workflow.trigger.value.Value.Null => ok true
-    | workflow.trigger.value.Value.Bool _ => ok false
+    | workflow.trigger.value.Value.Boolean _ => ok false
     | workflow.trigger.value.Value.Number _ => ok false
     | workflow.trigger.value.Value.Text _ => ok false
     | workflow.trigger.value.Value.Object _ => ok false
-  | workflow.trigger.value.Value.Bool left =>
+  | workflow.trigger.value.Value.Boolean left =>
     match other with
     | workflow.trigger.value.Value.Undefined => ok false
     | workflow.trigger.value.Value.Null => ok false
-    | workflow.trigger.value.Value.Bool right => ok (left = right)
+    | workflow.trigger.value.Value.Boolean right => ok (left = right)
     | workflow.trigger.value.Value.Number _ => ok false
     | workflow.trigger.value.Value.Text _ => ok false
     | workflow.trigger.value.Value.Object _ => ok false
@@ -5144,7 +5144,7 @@ def workflow.trigger.value.Value.same
     match other with
     | workflow.trigger.value.Value.Undefined => ok false
     | workflow.trigger.value.Value.Null => ok false
-    | workflow.trigger.value.Value.Bool _ => ok false
+    | workflow.trigger.value.Value.Boolean _ => ok false
     | workflow.trigger.value.Value.Number right => ok (left = right)
     | workflow.trigger.value.Value.Text _ => ok false
     | workflow.trigger.value.Value.Object _ => ok false
@@ -5152,7 +5152,7 @@ def workflow.trigger.value.Value.same
     match other with
     | workflow.trigger.value.Value.Undefined => ok false
     | workflow.trigger.value.Value.Null => ok false
-    | workflow.trigger.value.Value.Bool _ => ok false
+    | workflow.trigger.value.Value.Boolean _ => ok false
     | workflow.trigger.value.Value.Number _ => ok false
     | workflow.trigger.value.Value.Text right => ok (left = right)
     | workflow.trigger.value.Value.Object _ => ok false
@@ -5160,7 +5160,7 @@ def workflow.trigger.value.Value.same
     match other with
     | workflow.trigger.value.Value.Undefined => ok false
     | workflow.trigger.value.Value.Null => ok false
-    | workflow.trigger.value.Value.Bool _ => ok false
+    | workflow.trigger.value.Value.Boolean _ => ok false
     | workflow.trigger.value.Value.Number _ => ok false
     | workflow.trigger.value.Value.Text _ => ok false
     | workflow.trigger.value.Value.Object right => ok (left = right)
@@ -5173,7 +5173,7 @@ def workflow.trigger.value.Value.truthy
   match self with
   | workflow.trigger.value.Value.Undefined => ok false
   | workflow.trigger.value.Value.Null => ok false
-  | workflow.trigger.value.Value.Bool value => ok value
+  | workflow.trigger.value.Value.Boolean value => ok value
   | workflow.trigger.value.Value.Number value => ok (value != 0#u64)
   | workflow.trigger.value.Value.Text id => ok (id != 0#u32)
   | workflow.trigger.value.Value.Object _ => ok true
@@ -5210,7 +5210,7 @@ def workflow.trigger.evaluate.value_of
   | workflow.trigger.node.Node.Not child =>
     let v ← workflow.trigger.evaluate.at values child index
     let b ← workflow.trigger.value.Value.truthy v
-    ok (workflow.trigger.value.Value.Bool (¬ b))
+    ok (workflow.trigger.value.Value.Boolean (¬ b))
   | workflow.trigger.node.Node.And left right =>
     let left1 ← workflow.trigger.evaluate.at values left index
     let b ← workflow.trigger.value.Value.truthy left1
@@ -5227,12 +5227,12 @@ def workflow.trigger.evaluate.value_of
     let v ← workflow.trigger.evaluate.at values left index
     let v1 ← workflow.trigger.evaluate.at values right index
     let b ← workflow.trigger.value.Value.same v v1
-    ok (workflow.trigger.value.Value.Bool b)
+    ok (workflow.trigger.value.Value.Boolean b)
   | workflow.trigger.node.Node.NotEqual left right =>
     let v ← workflow.trigger.evaluate.at values left index
     let v1 ← workflow.trigger.evaluate.at values right index
     let b ← workflow.trigger.value.Value.same v v1
-    ok (workflow.trigger.value.Value.Bool (¬ b))
+    ok (workflow.trigger.value.Value.Boolean (¬ b))
 
 /-- [fraktory_tool_decision::workflow::trigger::evaluate::children_before]:
     Source: 'crates/fraktory-tool-decision/src/workflow/trigger/evaluate.rs', lines 40:0-48:1 -/

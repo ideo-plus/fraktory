@@ -12,7 +12,7 @@ pub enum Value {
   /// `null`, or a property read through something that is not an object.
   Null,
   /// `true` or `false`.
-  Bool(bool),
+  Boolean(bool),
   /// A number.
   Number(u64),
   /// A string, by its number. 0 is the empty string.
@@ -27,7 +27,7 @@ impl Value {
   pub const fn truthy(self) -> bool {
     match self {
       | Self::Undefined | Self::Null => false,
-      | Self::Bool(value) => value,
+      | Self::Boolean(value) => value,
       | Self::Number(value) => value != 0,
       | Self::Text(id) => id != 0,
       | Self::Object(_) => true,
@@ -40,7 +40,7 @@ impl Value {
   pub const fn same(self, other: Self) -> bool {
     match (self, other) {
       | (Self::Undefined, Self::Undefined) | (Self::Null, Self::Null) => true,
-      | (Self::Bool(left), Self::Bool(right)) => left == right,
+      | (Self::Boolean(left), Self::Boolean(right)) => left == right,
       | (Self::Number(left), Self::Number(right)) => left == right,
       | (Self::Text(left), Self::Text(right)) | (Self::Object(left), Self::Object(right)) => left == right,
       | _ => false,

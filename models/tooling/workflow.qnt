@@ -564,15 +564,26 @@ module workflow {
     }
   }
 
-  // 5つの結果を選ぶ。全部が success の場合を、ほかと同じくらい選ぶ。
+  // 5つの結果を選ぶ。全部が success の組、1つだけが success でない組、どれも自由な組を、同じくらい選ぶ。
+  // 結果を独立に選ぶと、1つだけが success でない組（ゲートが1つを見落とす誤りを捕まえる組）はほとんど選ばれない。
+  pure val GATE_SHAPES: Set[str] = Set("all", "one", "any")
+  pure val NOT_SUCCESS: Set[str] = Set("failure", "cancelled", "skipped", "")
+
+  pure def gateResults(shape: str, at: int, bad: str, picks: List[str]): List[str] =
+    if (shape == "all") ["success", "success", "success", "success", "success"]
+    else if (shape == "one") [0, 1, 2, 3, 4].foldl([], (rs, i) => rs.append(if (i == at) bad else "success"))
+    else picks
+
   action decideGate = {
-    nondet all_success = Set(true, false).oneOf()
-    nondet ci = (if (all_success) Set("success") else RESULTS).oneOf()
-    nondet check = (if (all_success) Set("success") else RESULTS).oneOf()
-    nondet aislop = (if (all_success) Set("success") else RESULTS).oneOf()
-    nondet lean = (if (all_success) Set("success") else RESULTS).oneOf()
-    nondet qnt_mutants = (if (all_success) Set("success") else RESULTS).oneOf()
-    val results = [ci, check, aislop, lean, qnt_mutants]
+    nondet gate_shape = GATE_SHAPES.oneOf()
+    nondet gate_at = 0.to(4).oneOf()
+    nondet gate_bad = NOT_SUCCESS.oneOf()
+    nondet ci = RESULTS.oneOf()
+    nondet check = RESULTS.oneOf()
+    nondet aislop = RESULTS.oneOf()
+    nondet lean = RESULTS.oneOf()
+    nondet qnt_mutants = RESULTS.oneOf()
+    val results = gateResults(gate_shape, gate_at, gate_bad, [ci, check, aislop, lean, qnt_mutants])
     all {
       gate_results' = results,
       gate_passes' = allSucceeded(results),
@@ -635,7 +646,8 @@ module workflow {
 
   // 購読していて式が正しければ、run はできる（NoRun にも Invalid にもならない）。
   val subscribedValidRuns =
-    (trigger_subscribed and valid(trigger_nodes) and trigger_entries.indices().forall(i => trigger_entries[i] < trigger_nodes.length()))
+    (trigger_subscribed and valid(trigger_nodes) and
+      trigger_entries.indices().forall(i => trigger_entries[i] >= 0 and trigger_entries[i] < trigger_nodes.length()))
       implies (trigger_outcome == "Evaluated" or trigger_outcome == "Skipped")
 
   // 演算子の意味。! は真偽値、&& と || は左か右の値そのもので、真になるのは両方か片方が真のとき、== と != は真偽値。

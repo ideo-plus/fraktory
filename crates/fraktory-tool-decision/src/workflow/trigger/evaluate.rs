@@ -51,7 +51,7 @@ const fn children_before(node: Node, index: usize) -> bool {
 const fn value_of(node: Node, values: &Values, index: usize) -> Value {
   match node {
     | Node::Leaf(value) => value,
-    | Node::Not(child) => Value::Bool(!at(values, child, index).truthy()),
+    | Node::Not(child) => Value::Boolean(!at(values, child, index).truthy()),
     | Node::And(left, right) => {
       let left = at(values, left, index);
       if left.truthy() {
@@ -68,8 +68,8 @@ const fn value_of(node: Node, values: &Values, index: usize) -> Value {
         at(values, right, index)
       }
     },
-    | Node::Equal(left, right) => Value::Bool(at(values, left, index).same(at(values, right, index))),
-    | Node::NotEqual(left, right) => Value::Bool(!at(values, left, index).same(at(values, right, index))),
+    | Node::Equal(left, right) => Value::Boolean(at(values, left, index).same(at(values, right, index))),
+    | Node::NotEqual(left, right) => Value::Boolean(!at(values, left, index).same(at(values, right, index))),
   }
 }
 

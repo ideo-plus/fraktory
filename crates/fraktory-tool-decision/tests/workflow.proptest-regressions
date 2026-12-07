@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0e9f5ab2900d68c2ba2f732e7576b525d360626bc4f4aaada77bf1be67104f06 # shrinks to tree = Or(Not(Leaf(Text(0))), Leaf(Number(0))), subscribed_event = false
+cc 5c06dd9e7f108cd427c29f3ab8cbf653d6599d3ec5893258f68ec3a5a9a633cf # shrinks to results = ["success", "success", "success", "failure", "success"]

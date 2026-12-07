@@ -23,13 +23,13 @@ enum Tree {
 }
 
 fn truthy(value: Value) -> bool {
-  !matches!(value, Value::Undefined | Value::Null | Value::Bool(false) | Value::Number(0) | Value::Text(0))
+  !matches!(value, Value::Undefined | Value::Null | Value::Boolean(false) | Value::Number(0) | Value::Text(0))
 }
 
 fn reference(tree: &Tree) -> Value {
   match tree {
     | Tree::Leaf(value) => *value,
-    | Tree::Not(child) => Value::Bool(!truthy(reference(child))),
+    | Tree::Not(child) => Value::Boolean(!truthy(reference(child))),
     | Tree::And(left, right) => {
       let left = reference(left);
       if truthy(left) {
@@ -46,8 +46,8 @@ fn reference(tree: &Tree) -> Value {
         reference(right)
       }
     },
-    | Tree::Equal(left, right) => Value::Bool(reference(left) == reference(right)),
-    | Tree::NotEqual(left, right) => Value::Bool(reference(left) != reference(right)),
+    | Tree::Equal(left, right) => Value::Boolean(reference(left) == reference(right)),
+    | Tree::NotEqual(left, right) => Value::Boolean(reference(left) != reference(right)),
   }
 }
 
@@ -80,7 +80,7 @@ fn value() -> impl Strategy<Value = Value> {
   prop_oneof![
     Just(Value::Undefined),
     Just(Value::Null),
-    any::<bool>().prop_map(Value::Bool),
+    any::<bool>().prop_map(Value::Boolean),
     (0_u64..3).prop_map(Value::Number),
     (0_u32..3).prop_map(Value::Text),
     (1_u32..3).prop_map(Value::Object),
@@ -165,8 +165,8 @@ fn undefined_is_not_null() {
 
 #[test]
 fn an_arena_over_the_capacity_is_not_evaluated() {
-  assert!(evaluate(&vec![Node::Leaf(Value::Bool(true)); CAPACITY]).is_some());
-  assert!(evaluate(&vec![Node::Leaf(Value::Bool(true)); CAPACITY + 1]).is_none());
+  assert!(evaluate(&vec![Node::Leaf(Value::Boolean(true)); CAPACITY]).is_some());
+  assert!(evaluate(&vec![Node::Leaf(Value::Boolean(true)); CAPACITY + 1]).is_none());
 }
 
 #[test]
@@ -294,7 +294,7 @@ proptest! {
         let value = values[index];
         match *node {
           | Node::Leaf(leaf) => prop_assert_eq!(value, leaf),
-          | Node::Not(child) => prop_assert_eq!(value, Value::Bool(!truthy(values[child]))),
+          | Node::Not(child) => prop_assert_eq!(value, Value::Boolean(!truthy(values[child]))),
           | Node::And(l, r) => {
             prop_assert!(value == values[l] || value == values[r]);
             prop_assert_eq!(truthy(value), truthy(values[l]) && truthy(values[r]));
@@ -303,8 +303,8 @@ proptest! {
             prop_assert!(value == values[l] || value == values[r]);
             prop_assert_eq!(truthy(value), truthy(values[l]) || truthy(values[r]));
           },
-          | Node::Equal(l, r) => prop_assert_eq!(value, Value::Bool(values[l] == values[r])),
-          | Node::NotEqual(l, r) => prop_assert_eq!(value, Value::Bool(values[l] != values[r])),
+          | Node::Equal(l, r) => prop_assert_eq!(value, Value::Boolean(values[l] == values[r])),
+          | Node::NotEqual(l, r) => prop_assert_eq!(value, Value::Boolean(values[l] != values[r])),
         }
       }
     }
@@ -393,11 +393,15 @@ proptest! {
     prop_assert_eq!(any_relevant(&listing), paths.iter().any(|path| relevant(path.as_bytes(), 0, path.len())));
   }
 
-  /// workflow.qnt: gatePassesOnlyWhenAllSucceed, statusSuccessOnlyOnSuccess.
+  /// workflow.qnt: gatePassesOnlyWhenAllSucceed, statusSuccessOnlyOnSuccess. Each result is `success` or, with
+  /// probability one half, another word, so that a gate that misses one result is caught.
   #[test]
   fn the_gate_passes_only_when_every_result_is_success(
     results in proptest::collection::vec(
-      proptest::sample::select(vec!["success", "failure", "cancelled", "skipped", "", "Success", "success "]),
+      prop_oneof![
+        Just("success"),
+        proptest::sample::select(vec!["failure", "cancelled", "skipped", "", "Success", "success "]),
+      ],
       5,
     ),
   ) {
