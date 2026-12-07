@@ -154,7 +154,7 @@ mise run verify-model
 - 飛ばすのは、関係するファイルが1つも変わっていないときだけであること（`skipNeedsNoRelevantChange`）
 - pull_request と merge_group で、比べられる base があり、関係するファイルが変わっていなければ飛ばすこと（`unchangedPullRequestSkips`）
 
-`gate.qnt` と同じく、どの手も直前の状態を見ずに結果を決めるので、`mutateModelInvariant` は帰納的です。必須の CI（`mise run verify-model`）では、変数の範囲との論理積（`mutateModelInductive`）を `quint verify --inductive-invariant` で確かめます（手数に関係なく到達可能なすべての状態で `mutateModelInvariant` が成り立つことを示す）。5手の有界検査（`quint verify --max-steps 5 --invariant mutateModelInvariant`）は10分以上かかるため、週1回の検査（`verification-weekly.yml`）に置いています。
+`gate.qnt` と同じく、どの手も直前の状態を見ずに互いに独立な変数を書くので、`mutateModelInvariant` は帰納的です。必須の CI（`mise run verify-model`）では、変数の範囲との論理積（`mutateModelInductive`）を `quint verify --inductive-invariant` で検査します（初期状態と任意の1手の遷移で `mutateModelInductive` が保たれることを確かめ、手数に関係なく到達可能なすべての状態で `mutateModelInvariant` が成り立つことを押さえます）。有界検査（`--max-steps 5`）はこの帰納的不変条件の検査に包含され、`decideChanges` の展開が各手で積み上がって Apalache の既定の Java ヒープ（4GB）を超えるため、週1回の検査（`verification-weekly.yml`）には置きません。
 
 ### マージ工程の判断
 

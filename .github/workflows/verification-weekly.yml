@@ -63,14 +63,8 @@ jobs:
         with:
           version: "2026.10.17"
       - uses: ./.github/actions/quint-evaluator
-      - uses: actions/cache@v5
-        with:
-          path: ~/.quint/apalache-dist-*
-          key: apalache-${{ runner.os }}-${{ hashFiles('mise.toml') }}
       - name: Model-based tests with a random seed
         run: mise run test-model-random
-      - name: Bounded Quint verification of mutate_model
-        run: mise exec -- quint verify --max-steps 5 --invariant mutateModelInvariant models/tooling/mutate_model.qnt
 
   veil:
     name: Veil full-state check

@@ -222,7 +222,7 @@ TAKT と同じ形の複製（`origin` を外し、base を `refs/takt/base/` に
 | xtask（`cargo xtask mutate-model`、`cargo xtask mutate-model-changes`） | 変異定義の読み込み、一時ディレクトリへの `.qnt` の複製と書き換え、`quint verify`・`quint run`・`cargo test` の実行、`git diff --name-only` の実行、利用者に見せる出力と終了コード |
 | 入口（`mise.toml`、`scripts/mutate-model-changes.sh`） | `mise.toml` の `mutate-model` タスクから `cargo xtask mutate-model` を直接呼び出し、旧 `scripts/mutate-model.mjs` は削除。`scripts/mutate-model-changes.sh` はワークスペースで xtask をビルドして `cargo xtask mutate-model-changes` を呼ぶ薄い入口 |
 
-参照モデルの仕様は `models/tooling/mutate_model.qnt`（blob SHA `75ad1fb7ff5d97e780f90544df56190c72f3f794`）で、9つの不変条件の論理積 `mutateModelInvariant` と帰納的不変条件 `mutateModelInductive` を `quint verify` で検査します。MBT の driver は `crates/fraktory-tool-decision/tests/mutate_model_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/MutateModel.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+参照モデルの仕様は `models/tooling/mutate_model.qnt`（blob SHA `75ad1fb7ff5d97e780f90544df56190c72f3f794`）で、9つの不変条件の論理積 `mutateModelInvariant` を含む帰納的不変条件 `mutateModelInductive` を `quint verify --inductive-invariant` で検査します。MBT の driver は `crates/fraktory-tool-decision/tests/mutate_model_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/MutateModel.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
 
 ### 判断をわざと崩したときの結果
 
