@@ -125,7 +125,13 @@ TAKT の claude-sdk の工程の既定の権限は `edit`（SDK の `acceptEdits
 
 ## マージ（fraktory-merge）
 
-`.takt/config.yaml` の `merge.workflow` で、マージに `fraktory-merge` を使う。builtin の `merge-review-fix-simple` を写し、`merge` 工程を `scripts/takt/merge-pr.sh` に替えてある（差分はファイルの冒頭に書いてある）。TAKT はマージ工程も `origin` を外した複製で動かすので、`repository_identity: true` を宣言し、`gh` に対象のリポジトリを `GH_REPO` で渡している。
+`.takt/config.yaml` の `merge.workflow` で、マージに `fraktory-merge` を使う。builtin の `merge-review-fix-simple` を写し、`merge` 工程を `scripts/takt/merge-pr.sh` に替えてある（差分はファイルの冒頭に書いてある）。TAKT はマージ工程を作業用の複製で動かすので、`repository_identity: true` を宣言し、`gh` に対象のリポジトリを `GH_REPO` で渡している。`merge-pr.sh` は、`GH_REPO` があればそこから問い合わせるリポジトリを決め、無ければ作業ツリーの remote から決める（[tooling.md](../tooling.md) の「リポジトリの決め方」）。
+
+複製の remote は、TAKT の作り方で違う。fraktory で使う TAKT（`mise.toml` で固定したフォーク版 0.78.0）の実装と手元の複製で、次のことを確かめた（#51）。
+
+- 実装のタスクの複製は、`git clone` の後に `origin` を外し、remote が1つも無い。手元にある fraktory のタスクの複製7つも、すべて remote が無かった。
+- PR のマージの複製（`takt merge` と、マネージャーのマージのゴール）は、`origin` を外した後に、PR の head のリポジトリを `origin`、base のリポジトリを `base` として足し直してから workflow を動かす（`features/merge/pr-merge-clone-preparation.js`）。手元にある別のリポジトリのマージの複製にも `origin` と `base` があった。fork の PR では `origin` が fork を指すので、remote から決めると base と違うリポジトリに問い合わせてしまう。
+- `GH_REPO` は、プロジェクトの `origin` のホストを付けた `HOST/OWNER/REPO` の形になる。fraktory の `origin` は SSH の別名（`ssh://git@j5ik2o.github.com/…`）なので、`j5ik2o.github.com/ideo-plus/fraktory` が渡る。
 
 `merge-pr.sh` の使い方は `scripts/takt/merge-pr.sh [--dry-run] [<PR 番号>]` である。`fraktory-merge` の `merge` 工程は引数なしで呼ぶ。手でマージするときは PR 番号を渡す。
 
