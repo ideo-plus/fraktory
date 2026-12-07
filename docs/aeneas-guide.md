@@ -15,12 +15,13 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 
 複数の作業を並行して動かす開発環境など `heavy-queue` を入れているマシンでは、`lake build`、Charon、Aeneas、`mise run verify-lean` を実行するときに `heavy-queue run -- <コマンド>`（`PATH` にない場合は `~/.local/bin/heavy-queue run -- <コマンド>`）で包みます。`heavy-queue` を入れ子にしてはいけません。`heavy-queue` を使わない環境や CI では、そのままコマンドを実行します。
 
-`heavy-queue` を使う環境でも、ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）は例外として `heavy-queue` の外で実行できます。この例外を使うには、次の4条件をすべて満たす必要があります。
+`heavy-queue` を使う環境でも、ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）は例外として `heavy-queue` の外で実行できます。この例外を使うには、次の5条件をすべて満たす必要があります。
 
 1. 1担当につき同時に1本まで
 2. 新しいビルドを起こさない
 3. 最初の1回で `/usr/bin/time -l` により実行時間と最大メモリを測って記録し、2分超または 4GB 超なら例外を使わない
 4. 実行前に5分の load average が 35 未満である
+5. 実行前に `heavy-queue status`（`PATH` にない場合は `~/.local/bin/heavy-queue status`）で `--exclusive`（独占）の札が実行中でないことを確かめ、実行中なら独占の計測の数字の意味を守るため終わるまで待つ
 
 ## 定理の文の出どころ
 

@@ -7,43 +7,41 @@ run-name: >-
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
 
-# A new push or a base change to a pull request cancels the older run of the
-# same pull request. Title or body edits, merge_group runs and re-runs take a
-# group of their own run, so they neither cancel a running pull request run nor
-# are cancelled by one. A re-run keeps the payload of its first attempt, so
-# without the run_attempt check a re-run of an old commit would cancel the run
-# of the head.
+# `edited` is not subscribed (same reason as ideo-plus/fraktor-rs#694, #785).
+# GitHub reads the required check from the newest check suite of this workflow
+# on the head. An `edited` run for a title or body edit, such as a review bot's
+# summary, leaves a newer suite even when every job is skipped, and the earlier
+# Fraktory CI Gate then no longer counts. With the merge queue active, a base
+# change is still verified on top of the current main in the merge_group run.
+#
+# A new push to a pull request cancels the older run of the same pull request.
+# merge_group runs and re-runs take a group of their own run, so they neither
+# cancel a running pull request run nor are cancelled by one. A re-run keeps
+# the payload of its first attempt, so without the run_attempt check a re-run
+# of an old commit would cancel the run of the head.
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request'
-    && (github.event.action != 'edited' || github.event.changes.base)
     && github.run_attempt == '1'
     && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number)
     || format('{0}-run-{1}', github.workflow, github.run_id) }}
-  cancel-in-progress: ${{ github.event.action == 'synchronize' || github.event.action == 'edited' }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
-# `edited` is subscribed for base changes, but a title or body edit sends it
-# too. No trigger filter can tell them apart, so such runs skip both jobs at
-# the job `if`, which GitHub evaluates without a runner. The skipped gate takes
-# another name, because a skipped check named Fraktory CI Gate would satisfy
-# the required check without CI. The gate runs unless the run is cancelled, so
-# a failed CI fails the gate and a cancelled run leaves no pending gate.
 jobs:
   ci:
     name: Run CI
-    if: ${{ github.event.action != 'edited' || github.event.changes.base }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
 
   gate:
-    name: ${{ (github.event.action != 'edited' || github.event.changes.base) && 'Fraktory CI Gate' || 'Fraktory CI skipped for text edit' }}
+    name: Fraktory CI Gate
     needs: ci
-    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) }}
+    if: ${{ !cancelled() }}
     permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5

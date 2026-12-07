@@ -14,12 +14,13 @@
 
 例外が2つあります。
 
-1つ目は、ビルドを伴わない Lean の証明ファイル1つの検査（`lake env lean <ファイル>`）です。次の4つの条件を守れば、列の外で流してかまいません。
+1つ目は、ビルドを伴わない Lean の証明ファイル1つの検査（`lake env lean <ファイル>`）です。次の5つの条件を守れば、列の外で流してかまいません。
 
 - 1つのワーカーが同時に流すのは1本までにする。
 - 新しいビルドを起こさない。依存のビルドが始まったら止めて、列に戻す。
 - 最初の1回で所要時間と最大メモリを測り、2分か4GB を超えたら列に戻す。
 - 流す前に、5分の load average が35未満であることを確かめる。
+- 流す前に、`/Users/j5ik2o/.local/bin/heavy-queue status` で `--exclusive`（独占）の札が実行中でないことを確かめる。実行中なら、独占の計測の数字の意味を守るため、終わるまで待つ。
 
 2つ目は、`scripts/takt/merge-pr.sh` と `scripts/takt/gate.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。`gate.sh` は、中で動かす cargo、Quint、Lean も包まないので、手元で流すときは `heavy-queue run -- scripts/takt/gate.sh <ゲート>` と入口ごと包みます。理由は [docs/tooling.md](docs/tooling.md) にあります。
 
