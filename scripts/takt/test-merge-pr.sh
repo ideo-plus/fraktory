@@ -11,6 +11,8 @@
 # updated_at で絞る（GitHub の issues/pulls の comments と同じ）。GraphQL はレビュースレッドと、
 # -F number= の PR のレビュー（submittedAt と updatedAt）を1つの応答で返し、merge-pr.sh の --jq が要る方を取る。
 set -euo pipefail
+# 手元の GH_REPO があると、gh がリポジトリを決める経路が変わる。テストの中で渡すときだけ渡す。
+unset GH_REPO
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
@@ -53,7 +55,12 @@ case "${args[0]} ${args[1]}" in
     if jq -e 'any(.[]; .bucket == "pending")' "$d/checks.json" >/dev/null; then exit 8; fi
     ;;
   'repo view')
-    printf '{"owner":{"login":"ideo-plus"},"name":"fraktory"}' | emit
+    # 本物の gh と同じく、引数のない gh repo view は GH_REPO を見ず、作業ツリーの remote から決める。
+    url=$(git remote get-url origin 2>/dev/null || true)
+    [[ -n $url ]] || { printf 'no git remotes found\n' >&2; exit 1; }
+    path=${url%.git}
+    path=${path#*github.com[:/]}
+    jq -n --arg owner "${path%%/*}" --arg name "${path#*/}" '{owner: {login: $owner}, name: $name}' | emit
     ;;
   'workflow run')
     if [[ -f $d/dispatch-fail ]]; then
@@ -82,11 +89,21 @@ case "${args[0]} ${args[1]}" in
     endpoint=
     since=
     gql_number=
+    gql_repository=
+    hostname=
     for ((i = 1; i < ${#args[@]}; i++)); do
       case "${args[i]}" in
         -X | --method | -H | --header) i=$((i + 1)) ;;
+        --hostname)
+          hostname=${args[i + 1]:-}
+          i=$((i + 1))
+          ;;
         -f | -F | --field | --raw-field)
-          [[ ${args[i + 1]:-} == number=* ]] && gql_number=${args[i + 1]#number=}
+          case "${args[i + 1]:-}" in
+            number=*) gql_number=${args[i + 1]#number=} ;;
+            owner=*) gql_repository=${args[i + 1]#owner=}$gql_repository ;;
+            name=*) gql_repository=$gql_repository/${args[i + 1]#name=} ;;
+          esac
           i=$((i + 1))
           ;;
         --paginate) ;;
@@ -95,7 +112,18 @@ case "${args[0]} ${args[1]}" in
       esac
     done
     endpoint=${endpoint#/}
+    # gh api は GH_REPO のホストを見ない。GH_REPO がホストを名指すなら、同じホスト（github.com）を名指していなければならない。
+    want_hostname=
+    [[ ${GH_REPO:-} == */*/* ]] && want_hostname=github.com
+    if [[ $hostname != "$want_hostname" ]]; then
+      printf 'gh api の --hostname が「%s」で、GH_REPO（%s）と合わない\n' "$hostname" "${GH_REPO:-}" >&2
+      exit 1
+    fi
     if [[ $endpoint == graphql ]]; then
+      if [[ $gql_repository != ideo-plus/fraktory ]]; then
+        printf "GraphQL: Could not resolve to a Repository with the name '%s'. (repository)\n" "$gql_repository" >&2
+        exit 1
+      fi
       unresolved=$(cat "$d/unresolved")
       reviews='[]'
       [[ -n $gql_number && -f $d/reviews-$gql_number.json ]] &&
@@ -156,6 +184,7 @@ chmod +x "$work/bin/gh"
 git_quiet() { git -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
 git_quiet init "$work/repo"
 cd "$work/repo"
+git remote add origin https://github.com/ideo-plus/fraktory.git
 git_quiet -c user.email=test@example.com -c user.name=test commit --allow-empty -m main
 git_quiet switch -c feature
 git_quiet -c user.email=test@example.com -c user.name=test commit --allow-empty -m feature
@@ -391,6 +420,35 @@ add_comment issue-comments 30 "$after_reeval" "$after_reeval"
 run_json 102 completed success "$next_reeval_at"
 expect RETRY - '1回目: 再評価の実行の後にコメントがあれば待つ' --
 expect SUCCESS "$(merged 30 "$feature_head")" '2回目: 新しい再評価がそのコメントより後ならマージする' --
+
+# TAKT はマージ工程を作業用の複製で動かし、gh に対象のリポジトリを GH_REPO で渡す（#51）。複製には remote が
+# 無いか、別のリポジトリ（fork の PR の head）を指す origin がある。
+# GH_REPO は、手元の origin から TAKT が作る HOST/OWNER/REPO の形（ホストは SSH の別名のこともある）でも渡る。
+git remote remove origin
+setup gh-repo-no-remote feature pass pass 0
+GH_REPO=ideo-plus/fraktory expect SUCCESS - 'remote が無くても、GH_REPO の OWNER/REPO でリポジトリを決める' -- --dry-run
+
+setup gh-repo-host-no-remote feature pass pass 0
+GH_REPO=j5ik2o.github.com/ideo-plus/fraktory expect SUCCESS "$(merged 30 "$feature_head")" \
+  'remote が無くても、GH_REPO の HOST/OWNER/REPO でリポジトリを決めてマージする' --
+
+git remote add origin https://github.com/someone/fraktory-fork.git
+setup gh-repo-over-remote main pass pass 0
+GH_REPO=ideo-plus/fraktory expect SUCCESS "$(merged 24 "$pr24_head")" '作業ツリーの remote が別のリポジトリでも、GH_REPO のリポジトリを使う' -- 24
+
+for value in https://github.com/ideo-plus/fraktory ideo-plus ideo-plus/fraktory/ github.com/ideo-plus/fraktory/x 'ideo-plus/frak tory' \
+  ideo-plus/.. ghe.example.com/ideo-plus/fraktory; do
+  setup gh-repo-malformed main pass pass 0
+  label="GH_REPO が「$value」なら、remote に落ちずに FAIL を返し、gh を呼ばない"
+  GH_REPO=$value expect FAIL - "$label" -- 24
+  if [[ -s $stub/calls ]]; then
+    printf 'NG  %-8s %s (calls=%s)\n' FAIL "$label" "$(paste -sd'|' "$stub/calls")"
+    failures=$((failures + 1))
+  fi
+done
+git remote set-url origin https://github.com/ideo-plus/fraktory.git
+setup gh-repo-empty feature pass pass 0
+GH_REPO= expect SUCCESS - 'GH_REPO が空なら、gh と同じく渡していないものとして、作業ツリーの remote から決める' -- --dry-run
 
 setup bad-arg feature pass pass 0
 rc=0

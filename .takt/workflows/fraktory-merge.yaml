@@ -12,7 +12,7 @@
 #       自動マージとマージキューを試し、使えなければ HEAD を固定した通常のマージに落とす。
 #       CI 待ちなら wait_ci へ戻る
 #   (e) merge_failed のコメントを、merge-pr.sh の理由（標準エラー）を載せる形にする
-#   (f) repository_identity: true を足す。TAKT は origin を外した複製でマージ工程を動かすので、
+#   (f) repository_identity: true を足す。TAKT はマージ工程を作業用の複製で動かすので、
 #       merge-pr.sh の gh が対象のリポジトリを GH_REPO で知るために要る
 #   (g) 自動マージを設定したか、マージキューに入れたとき（PARTIAL_SUCCESS）のために merge_pending を足す。
 #       マージがまだ終わっていないので、merged の「マージした」というコメントは使わない
