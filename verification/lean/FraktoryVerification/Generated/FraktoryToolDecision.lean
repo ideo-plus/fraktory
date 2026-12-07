@@ -5793,7 +5793,7 @@ def workflow.weekly.failed.failed (result : Slice Std.U8) : Result Bool := do
   else workflow.bytes.equal result workflow.weekly.failed.CANCELLED
 
 /-- [fraktory_tool_decision::workflow::weekly::log::number_at]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 25:0-35:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 26:0-36:1 -/
 def workflow.weekly.log.number_at
   (log : Slice Std.U8) («at» : Std.Usize) («prefix» : Slice Std.U8)
   (suffix : Slice Std.U8) :
@@ -5815,7 +5815,7 @@ def workflow.weekly.log.number_at
   else ok none
 
 /-- [fraktory_tool_decision::workflow::weekly::log::last_number]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 15:2-20:3
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 16:2-21:3
     Visibility: public -/
 @[rust_loop_body]
 def workflow.weekly.log.last_number_loop.body
@@ -5836,7 +5836,7 @@ def workflow.weekly.log.last_number_loop.body
   else ok (done found)
 
 /-- [fraktory_tool_decision::workflow::weekly::log::last_number]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 15:2-20:3
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 16:2-21:3
     Visibility: public -/
 @[rust_loop]
 def workflow.weekly.log.last_number_loop
@@ -5850,7 +5850,7 @@ def workflow.weekly.log.last_number_loop
     (found, «at»)
 
 /-- [fraktory_tool_decision::workflow::weekly::log::last_number]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 12:0-22:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 13:0-23:1
     Visibility: public -/
 @[reducible]
 def workflow.weekly.log.last_number
@@ -5860,7 +5860,7 @@ def workflow.weekly.log.last_number
   workflow.weekly.log.last_number_loop log «prefix» suffix none 0#usize
 
 /-- [fraktory_tool_decision::workflow::weekly::log::checker_ms]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 39:0-41:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 40:0-42:1
     Visibility: public -/
 def workflow.weekly.log.checker_ms
   (log : Slice Std.U8) : Result (Option (Std.Usize × Std.Usize)) := do
@@ -5876,7 +5876,7 @@ def workflow.weekly.log.checker_ms
   workflow.weekly.log.last_number log s s1
 
 /-- [fraktory_tool_decision::workflow::weekly::log::explored_states]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 45:0-47:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 46:0-48:1
     Visibility: public -/
 def workflow.weekly.log.explored_states
   (log : Slice Std.U8) : Result (Option (Std.Usize × Std.Usize)) := do
@@ -5894,7 +5894,7 @@ def workflow.weekly.log.explored_states
   workflow.weekly.log.last_number log s s1
 
 /-- [fraktory_tool_decision::workflow::weekly::log::explore_ms]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 51:0-53:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 52:0-54:1
     Visibility: public -/
 def workflow.weekly.log.explore_ms
   (log : Slice Std.U8) : Result (Option (Std.Usize × Std.Usize)) := do
@@ -5908,7 +5908,7 @@ def workflow.weekly.log.explore_ms
   workflow.weekly.log.last_number log s s1
 
 /-- [fraktory_tool_decision::workflow::weekly::log::starts_checker]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 59:2-66:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 60:2-67:1
     Visibility: public -/
 @[rust_loop_body]
 def workflow.weekly.log.starts_checker_loop.body
@@ -5934,7 +5934,7 @@ def workflow.weekly.log.starts_checker_loop.body
   else ok (done false)
 
 /-- [fraktory_tool_decision::workflow::weekly::log::starts_checker]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 59:2-66:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 60:2-67:1
     Visibility: public -/
 @[rust_loop]
 def workflow.weekly.log.starts_checker_loop
@@ -5944,7 +5944,7 @@ def workflow.weekly.log.starts_checker_loop
     «at»
 
 /-- [fraktory_tool_decision::workflow::weekly::log::starts_checker]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 57:0-66:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/weekly/log.rs', lines 58:0-67:1
     Visibility: public -/
 @[reducible]
 def workflow.weekly.log.starts_checker

@@ -1,8 +1,9 @@
 //! What the summary of the Veil check reads from its log.
 //!
 //! Each number is the last match in the log, as `grep -oE '<pattern>' | grep -oE '[0-9]+' | tail -n 1` read it in the
-//! former step. A match never overlaps another, because each pattern starts with a byte that the rest of a match does
-//! not hold, so the last match of a scan from every position is the last match of `grep -o`.
+//! former step. A match never overlaps another. The first byte of a pattern recurs inside a match only as the second
+//! `"` of `"elapsedMs":`, and the byte after it is `:`, not `e`, so no match starts there. The last match of a scan from
+//! every position is therefore the last match of `grep -o`.
 
 use crate::{gate::holds_at, workflow::queue_ref::digits_end};
 
