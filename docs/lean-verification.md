@@ -172,9 +172,9 @@ Actions の利用時間（非公開組織の Free プランでは月2000分）�
 
 ### 週1回の検査（`verification-weekly.yml`）
 
-毎週日曜の 17:41（UTC）に動きます。前回の schedule の実行から `main` が進んでいなければ何もしません。手動（workflow_dispatch）でも実行でき、そのときは必須の CI もあわせて動かし、`quint verify` の深さ（`--max-steps`）を入力で指定できます。
+毎週日曜の 17:41（UTC）に動きます。前回の schedule の実行から `main` が進んでいなければ何もしません。手動（workflow_dispatch）でも実行でき、そのときは必須の CI もあわせて動かします。
 
-- `quint verify` を深く（既定では `--max-steps 20`）実行する。
+- `models/attractor/value_rules.qnt`（参照先の `models/attractor/types.qnt` を含む）の `valueRulesInvariant` を、Veil のコンパイル済みモデル検査器（`--backend veil`、`#model_check compiled`、Lean `v4.35.0`・mathlib なし）で到達する状態の範囲を残らずたどって検査する（非必須ジョブ）。信頼の前提は Quint のパーサと型検査、Veil の取り込み、Veil のモデル検査器の実装、Lean のコンパイラと実行時であり、Lean のカーネルが検査した証明ではない。Actions のキャッシュは保持7日・上限10GBのため、週1回の schedule では空のキャッシュから組み立てるのが通常の経路になる。
 - 種をランダムにしたモデルベーステスト（200本の操作列）を実行し、使った種をログに出す。種は `QUINT_SEED` で固定して再現できる。
 - キャッシュを使わずに、Lean のファイルを生成し直して比べ、Aeneas の Lean ライブラリもソースからビルドして証明を検査する。
 

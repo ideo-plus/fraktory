@@ -1,17 +1,11 @@
 name: Verification Weekly
 
 # 週に1回、main を深く検査する。schedule では、前回の schedule の実行から main が進んだときだけ動く。
-# workflow_dispatch では、必須の CI もあわせて全部を動かし、Quint の検査の深さを入力で変えられる。
+# workflow_dispatch では、必須の CI もあわせて全部を動かす。
 on:
   schedule:
     - cron: "41 17 * * 0"
   workflow_dispatch:
-    inputs:
-      quint_max_steps:
-        description: quint verify の --max-steps
-        required: false
-        default: 20
-        type: number
 
 permissions:
   contents: read
@@ -69,12 +63,122 @@ jobs:
         with:
           version: "2026.10.17"
       - uses: ./.github/actions/quint-evaluator
-      - name: Quint invariants
-        env:
-          QUINT_VERIFY_MAX_STEPS: ${{ inputs.quint_max_steps || 20 }}
-        run: mise run verify-model
       - name: Model-based tests with a random seed
         run: mise run test-model-random
+
+  veil:
+    name: Veil full-state check
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+      - name: Resolve Quint version
+        id: quint
+        shell: bash
+        run: |
+          version=$(mise exec -- quint --version | tr -d '\r\n')
+          printf 'Quint version: %s\n' "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        id: veil_cache
+        with:
+          path: |
+            ~/.elan
+            ~/.quint/veil
+          key: veil-${{ runner.os }}-${{ runner.arch }}-${{ steps.quint.outputs.version }}
+      - name: Install elan and Lean v4.35.0 for Veil
+        shell: bash
+        run: |
+          # Veil は Lean v4.35.0（mathlib なし）を使う。Aeneas 用の mise 管理 Lean v4.36.0 とは別ジョブにし、
+          # elan の bin を PATH の先頭に置いて v4.35.0 の lake が選ばれるようにする。
+          if [[ ! -x "$HOME/.elan/bin/elan" ]]; then
+            if [[ "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
+              echo "::error::The pinned elan archive is for Linux X64, not $RUNNER_OS $RUNNER_ARCH."
+              exit 1
+            fi
+            elan_archive="$RUNNER_TEMP/elan.tar.gz"
+            curl --fail --silent --show-error --location --retry 3 --output "$elan_archive" \
+              "https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz"
+            printf '%s  %s\n' "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63" "$elan_archive" | sha256sum --check
+            tar -xzf "$elan_archive" -C "$RUNNER_TEMP"
+            "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain leanprover/lean4:v4.35.0
+          fi
+          "$HOME/.elan/bin/elan" toolchain install leanprover/lean4:v4.35.0
+          printf '%s/.elan/bin\n' "$HOME" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          which lake
+          elan --version
+          lake --version
+      - name: Run Veil full-state check
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.veil_cache.outputs.cache-hit }}
+          SPEC_PATH: models/attractor/value_rules.qnt
+          INVARIANT: valueRulesInvariant
+          QUINT_VERSION: ${{ steps.quint.outputs.version }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.elan/bin:$PATH"
+          log_file="$RUNNER_TEMP/veil-check.log"
+          start_epoch=$(date +%s)
+          build_end_epoch=""
+
+          set +e
+          mise exec -- bash -c '
+            export PATH="$HOME/.elan/bin:$PATH"
+            printf "Selected lake: %s (%s)\n" "$(which lake)" "$(lake --version)"
+            exec quint verify "$1" --backend veil --invariants "$2" --verbosity 4
+          ' _ "$SPEC_PATH" "$INVARIANT" 2>&1 \
+            | while IFS= read -r line; do
+                printf '%s\n' "$line"
+                printf '%s\n' "$line" >> "$log_file"
+                if [[ -z "$build_end_epoch" && "$line" == *"[Veil] Running Veil's model checker"* ]]; then
+                  build_end_epoch=$(date +%s)
+                  printf '%s\n' "$build_end_epoch" > "$RUNNER_TEMP/veil-build-end.txt"
+                fi
+              done
+          status=${PIPESTATUS[0]}
+          set -e
+
+          end_epoch=$(date +%s)
+          total_sec=$((end_epoch - start_epoch))
+          if [[ -f "$RUNNER_TEMP/veil-build-end.txt" ]]; then
+            build_end_epoch=$(cat "$RUNNER_TEMP/veil-build-end.txt")
+            workspace_build_sec=$((build_end_epoch - start_epoch))
+            check_phase_sec=$((end_epoch - build_end_epoch))
+          else
+            workspace_build_sec="n/a"
+            check_phase_sec="n/a"
+          fi
+
+          checker_ms=$(grep -oE '\[ok\] No violation found \([0-9]+ms\)' "$log_file" | grep -oE '[0-9]+' | tail -n 1 || true)
+          explored_states=$(grep -oE '\[Veil\] Explored [0-9]+ states\.' "$log_file" | grep -oE '[0-9]+' | tail -n 1 || true)
+          explore_ms=$(grep -oE '"elapsedMs":[0-9]+' "$log_file" | grep -oE '[0-9]+' | tail -n 1 || true)
+
+          summary=$(cat <<EOF
+          ## Veil 全状態の検査
+
+          - **対象**: Quint の仕様 \`$SPEC_PATH\`（参照先の \`models/attractor/types.qnt\` を含む、コミット \`$GITHUB_SHA\`）、不変条件 \`$INVARIANT\`
+          - **道具**: Quint \`$QUINT_VERSION\`、Veil（Lean \`v4.35.0\`・mathlib なし）、キャッシュヒット: \`${CACHE_HIT:-false}\`
+          - **結果**: 終了コード \`$status\`、到達状態数 \`${explored_states:-unknown}\`
+          - **所要時間**:
+            - 合計（壁時計）: ${total_sec}s
+            - Veil ワークスペース構築（開始〜チェッカー起動前）: ${workspace_build_sec}s
+            - チェッカー構築と探索（チェッカー起動〜終了）: ${check_phase_sec}s（Veil 報告: ${checker_ms:-unknown}ms、探索本体: ${explore_ms:-unknown}ms）
+          - **信頼の前提**: Quint のパーサと型検査、Veil の取り込み（\`Embed.lean\`・\`Builtins.lean\`）、Veil のモデル検査器の実装（\`#model_check compiled\`）、Lean のコンパイラと実行時を信頼した上で成り立つ。これは仕様に書いた標本の定数と到達する状態の範囲を残らずたどった検査であって、Lean のカーネルが検査した証明ではない。Rust 実装が仕様どおりに動くことは MBT（\`quint-connect\`）と Aeneas＋Lean で別途検証する。
+          EOF
+          )
+
+          printf '\n%s\n' "$summary"
+          printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
   # 必須の CI では、.qnt の変異検査は関係するファイルが変わったときだけ走る。定期実行では変更に関係なく走らせる。
   # workflow_dispatch では上の required（必須の CI）が全部を走らせるので、ここでは動かさない。
@@ -132,7 +236,7 @@ jobs:
 
   report:
     name: Open an issue on failure
-    needs: [changes, model, mutations, lean-from-scratch]
+    needs: [changes, model, veil, mutations, lean-from-scratch]
     if: ${{ failure() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

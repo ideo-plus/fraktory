@@ -97,10 +97,9 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断は、`crates/frakto
 
 ```sh
 mise run verify-model
-QUINT_VERIFY_MAX_STEPS=20 mise run verify-model
 ```
 
-必須の CI では `--max-steps 5` で、週1回の検査では `--max-steps 20` で実行します。
+必須の CI では Apalache を `--max-steps 5` で実行します。週1回の検査（`verification-weekly.yml`）では、`models/attractor/value_rules.qnt`（参照先の `models/attractor/types.qnt` を含む）の `valueRulesInvariant` を Veil のコンパイル済みモデル検査器（`quint verify models/attractor/value_rules.qnt --backend veil --invariants valueRulesInvariant`、`#model_check compiled`）で到達する状態の範囲を残らずたどって検査します。これは仕様の標本の定数と到達状態の範囲での検査であり、Lean のカーネルが検査した証明ではありません（信頼の前提は Quint のパーサと型検査、Veil の取り込み、Veil のモデル検査器の実装、Lean のコンパイラと実行時）。
 
 ### 検査ゲートの判断
 
