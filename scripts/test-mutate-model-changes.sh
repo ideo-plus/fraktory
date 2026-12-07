@@ -17,6 +17,8 @@ for file in docs/testing.md README.md models/attractor/value_rules.qnt models/at
   scripts/mutate-model.mjs scripts/mutate-model-changes.sh scripts/verify-lean.sh \
   crates/fraktory-domain/tests/value_rules_mbt.rs crates/fraktory-domain/tests/shape.rs \
   crates/fraktory-domain/src/attractor.rs crates/fraktory-domain/src/attractor/timeout.rs crates/fraktory-domain/src/lib.rs \
+  crates/fraktory-tool-decision/tests/gate_mbt.rs crates/fraktory-tool-decision/src/gate.rs \
+  crates/fraktory-tool-decision/src/gate/decide.rs crates/fraktory-tool-decision/src/merge_pr.rs \
   .github/workflows/ci.yml .github/workflows/main-pr-ci.yml .github/actions/quint-evaluator/action.yml mise.toml; do
   mkdir -p "$(dirname "$file")"
   printf 'base\n' >"$file"
@@ -46,7 +48,8 @@ expect() {
 
 expect false pull_request 'docs だけ' docs/testing.md README.md
 expect false pull_request 'MBT と関係しない Rust と Lean の道具' crates/fraktory-domain/src/lib.rs \
-  crates/fraktory-domain/tests/shape.rs scripts/verify-lean.sh .github/workflows/main-pr-ci.yml
+  crates/fraktory-domain/tests/shape.rs scripts/verify-lean.sh .github/workflows/main-pr-ci.yml \
+  crates/fraktory-tool-decision/src/merge_pr.rs
 expect false pull_request '変更なし'
 expect true pull_request 'models/ の1行' models/attractor/value_rules.qnt
 expect true pull_request '新しい .qnt' models/attractor/new_rules.qnt
@@ -57,6 +60,9 @@ expect true pull_request 'この判定のスクリプト' scripts/mutate-model-c
 expect true pull_request 'MBT の driver' crates/fraktory-domain/tests/value_rules_mbt.rs
 expect true pull_request 'attractor のモジュール' crates/fraktory-domain/src/attractor.rs
 expect true pull_request '値オブジェクト' crates/fraktory-domain/src/attractor/timeout.rs
+expect true pull_request 'ゲートの MBT の driver' crates/fraktory-tool-decision/tests/gate_mbt.rs
+expect true pull_request 'ゲートの判断のモジュール' crates/fraktory-tool-decision/src/gate.rs
+expect true pull_request 'ゲートの判断' crates/fraktory-tool-decision/src/gate/decide.rs
 expect true pull_request 'ci.yml' .github/workflows/ci.yml
 expect true pull_request 'Quint の評価器の準備' .github/actions/quint-evaluator/action.yml
 expect true pull_request 'mise.toml' mise.toml

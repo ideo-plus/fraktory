@@ -14,8 +14,9 @@ const MUTANTS_BASELINE_FAILED: u32 = 4;
 /// The checks run in the order that `gate.sh` ran them, and the first one that does not pass finishes the decision.
 /// Every gate but `rust` first looks at whether a changed file is one it checks.
 #[must_use]
-pub const fn decide(gate: GateKind, observations: &Observations) -> Step {
-  match gate {
+pub const fn decide(kind: GateKind, observations: &Observations) -> Step {
+  // 引数を gate と呼ぶと、Aeneas が生成する Lean で名前空間 gate と衝突する。
+  match kind {
     | GateKind::Red => decide_red(observations),
     | GateKind::Rust => decide_rust(observations),
     | GateKind::Quint => decide_quint(observations),
