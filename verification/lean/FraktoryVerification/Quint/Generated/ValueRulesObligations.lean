@@ -1,7 +1,7 @@
 -- 生成物。手で直さない。証明する命題のどれにも証明があることの検査。
 -- 翻訳元: models/attractor/value_rules.qnt
 -- 生成: cargo xtask quint-lean generate
--- quint 0.32.0
+-- quint 0.35.0
 import FraktoryVerification.Quint.ValueRules
 import FraktoryVerification.Quint.Obligation
 

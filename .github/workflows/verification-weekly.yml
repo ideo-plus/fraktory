@@ -99,8 +99,16 @@ jobs:
           # Veil は Lean v4.35.0（mathlib なし）を使う。Aeneas 用の mise 管理 Lean v4.36.0 とは別ジョブにし、
           # elan の bin を PATH の先頭に置いて v4.35.0 の lake が選ばれるようにする。
           if [[ ! -x "$HOME/.elan/bin/elan" ]]; then
-            curl --proto '=https' --tlsv1.2 -sSf https://elan.lean-lang.org/elan-init.sh \
-              | sh -s -- -y --no-modify-path --default-toolchain leanprover/lean4:v4.35.0
+            if [[ "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
+              echo "::error::The pinned elan archive is for Linux X64, not $RUNNER_OS $RUNNER_ARCH."
+              exit 1
+            fi
+            elan_archive="$RUNNER_TEMP/elan.tar.gz"
+            curl --fail --silent --show-error --location --retry 3 --output "$elan_archive" \
+              "https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz"
+            printf '%s  %s\n' "42b94d4244e8353142c456ec0e4ca6528fd98a6c604d4059f494e706e431f63" "$elan_archive" | sha256sum --check
+            tar -xzf "$elan_archive" -C "$RUNNER_TEMP"
+            "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain leanprover/lean4:v4.35.0
           fi
           "$HOME/.elan/bin/elan" toolchain install leanprover/lean4:v4.35.0
           printf '%s/.elan/bin\n' "$HOME" >> "$GITHUB_PATH"
