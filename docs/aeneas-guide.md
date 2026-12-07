@@ -6,16 +6,16 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 
 ## まず覚えること
 
-1. `lake build`、Charon、Aeneas、`mise run verify-lean` はローカルで `heavy-queue` で包んで実行する
+1. `heavy-queue` を使う環境では、`lake build`、Charon、Aeneas、`mise run verify-lean` を `heavy-queue` で包んで実行する
 2. Lean の定理の文は、Quint Verify が通った `.qnt` から翻訳して書く
 3. 判定の関数は Aeneas が変換できる書き方に限り、文字列の組み立てや入出力は外側の殻に置く
 4. 証明では `omega` と `simp_all` を避け、60秒を超える証明は補助補題に分ける
 
 ## コマンドの流し方
 
-ローカルで `lake build`、Charon、Aeneas、`mise run verify-lean` を実行するときは、`/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>` で包みます。`heavy-queue` を入れ子にしてはいけません。
+複数の作業を並行して動かす開発環境など `heavy-queue` を入れているマシンでは、`lake build`、Charon、Aeneas、`mise run verify-lean` を実行するときに `heavy-queue run -- <コマンド>`（`PATH` にない場合は `~/.local/bin/heavy-queue run -- <コマンド>`）で包みます。`heavy-queue` を入れ子にしてはいけません。`heavy-queue` を使わない環境や CI では、そのままコマンドを実行します。
 
-例外として、ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）は `heavy-queue` の外で実行できます。この例外を使うには、次の4条件をすべて満たす必要があります。
+`heavy-queue` を使う環境でも、ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）は例外として `heavy-queue` の外で実行できます。この例外を使うには、次の4条件をすべて満たす必要があります。
 
 1. 1担当につき同時に1本まで
 2. 新しいビルドを起こさない
@@ -98,3 +98,11 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 - `#![no_std]` で書き、判定の中では `alloc` もできるだけ使いません。`Vec` が要る箇所は、スライスを受け取る形にできないかを先に考えます。
 - 殻（`xtask` など）は判定の関数を呼ぶだけにし、判定を迂回して同じ規則を書き直しません（[tooling.md](tooling.md)）。
 - 呼び出しの入口は値オブジェクトを引数に取らないと呼べない形にし、判定を通らずに済む経路を作りません。
+
+## 現行コードとの差分
+
+この決まりを入れた時点で、既存のコードと証明には次の差分が残っています。新しく書くコードや証明はこの文書の決まりに従い、既存の箇所は別途段階的にそろえます。
+
+- `scripts/verify-lean.sh` はまだ `-loops-to-rec` を付けておらず、既存のループの証明は `loop.spec_decr_nat` を使っています。
+- 既存の証明ファイルには、冒頭に翻訳元の `.qnt` ファイル名・定義名の記載がないもの、`omega` や `simp_all` を使っているもの、定理ごとの非形式の証明の筋コメントがないものがあります。
+- 抽出の起点から届く既存の型には `#[derive(Debug, PartialEq)]` が残っており、一部の判定関数には `str` / `String` の使用やループ内の早い `return` が残っています。
