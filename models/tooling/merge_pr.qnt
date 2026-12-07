@@ -182,13 +182,14 @@ module merge_pr {
 
   pure def asked(needs: List[str], need: str): bool = needs.indices().exists(i => needs[i] == need)
 
-  // 再評価の実行を1回読んだ結果。RunRead: "Unreadable" | "InProgress" | "Completed"。
-  // RunWait::after。完了していれば待つのをやめ、そうでなければ期限の前だけ読み直す。期限で、最後に読めなかったなら
-  // RunUnreadable、読めたが終わっていなければ TimedOut。
+  // 再評価の実行を1回読んだ結果。RunRead: "NotFound"（HTTP 404）| "Unreadable"（ほかの失敗）| "InProgress" | "Completed"。
+  // RunWait::after。完了していれば待つのをやめ、404 以外で読めなければすぐ RunUnreadable にする。404 と、終わって
+  // いない実行は、期限の前だけ読み直す。期限で、404 なら RunUnreadable、終わっていなければ TimedOut。
   pure def afterRead(read: str, elapsed: int, timeout: int): str =
     if (read == "Completed") "Completed"
-    else if (elapsed < timeout) "ReadAgain"
     else if (read == "Unreadable") "RunUnreadable"
+    else if (elapsed < timeout) "ReadAgain"
+    else if (read == "NotFound") "RunUnreadable"
     else "TimedOut"
 
   // 呼び出し側の待ちのループ。k 回目（0 から）の読み取りは、dispatch から k * poll 秒の後に行う。
@@ -212,7 +213,7 @@ module merge_pr {
   pure val ENQUEUES = Set("Queued", "Rejected", "Unconfirmed")
   pure val AUTO_MERGES = Set("Rejected", "Accepted")
   pure val PLAIN_MERGES = Set("Rejected", "Unconfirmed", "Merged", "Queued")
-  pure val RUN_READS = Set("Unreadable", "InProgress", "Completed")
+  pure val RUN_READS = Set("NotFound", "Unreadable", "InProgress", "Completed")
   pure val POLLS = Set(1, 2)
   pure val TIMEOUTS = Set(0, 1, 3)
   // 読み取りの答えの列の長さ。期限 3 秒、間隔 1 秒で、読み取りは最大 4 回（期限の 3 秒の読み取りで止まる）。
@@ -378,11 +379,18 @@ module merge_pr {
       wait_count <= wait_timeout / wait_poll + 2,
     }
 
-  // 読み直すのは期限の前だけで、期限まで読めなかったときだけ RunUnreadable（FAIL）にする。完了を読めば、期限に
-  // 関係なくその結論を使う。
+  // RunUnreadable（FAIL）にするのは、404 以外の失敗で読めなかったときか、期限の時点でまだ 404 だったときだけ。
   val unreadableOnlyAtDeadline =
-    wait_result == "RunUnreadable" implies
-      (wait_reads[wait_count - 1] == "Unreadable" and wait_last_elapsed >= wait_timeout)
+    wait_result == "RunUnreadable" implies or {
+      wait_reads[wait_count - 1] == "Unreadable",
+      wait_reads[wait_count - 1] == "NotFound" and wait_last_elapsed >= wait_timeout,
+    }
+
+  // 読み直したのは、404 か、終わっていない実行を読んだときだけ。404 以外の失敗では待たない。
+  val readAgainOnlyForNotFoundOrInProgress =
+    wait_result != "" implies
+      wait_reads.indices().forall(i => i < wait_count - 1 implies
+        (wait_reads[i] == "NotFound" or wait_reads[i] == "InProgress"))
 
   val completedIsUsed =
     (wait_result != "" and wait_reads[wait_count - 1] == "Completed") implies wait_result == "Completed"
@@ -397,6 +405,7 @@ module merge_pr {
     observationLoopStops,
     waitStops,
     unreadableOnlyAtDeadline,
+    readAgainOnlyForNotFoundOrInProgress,
     completedIsUsed,
   }
 }

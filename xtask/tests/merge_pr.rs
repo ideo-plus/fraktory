@@ -27,7 +27,18 @@ case "$1 $2" in
   'pr checks') printf 'pass Fraktory CI Gate\npass Check unresolved comments\n' ;;
   'repo view') echo 'ideo-plus fraktory' ;;
   'workflow run') echo 'https://github.com/ideo-plus/fraktory/actions/runs/101' ;;
-  'run view') echo 'completed 2026-12-05T06:00:00Z https://github.com/ideo-plus/fraktory/actions/runs/101 success' ;;
+  'run view')
+    if [ -f "$GH_STUB_DIR/run-forbidden" ]; then
+      echo 'HTTP 403: Resource not accessible by integration (https://api.github.com/repos/ideo-plus/fraktory/actions/runs/101)' >&2
+      exit 1
+    fi
+    missing=$(cat "$GH_STUB_DIR/run-missing" 2>/dev/null || echo 0)
+    if [ "$missing" -gt 0 ]; then
+      echo $((missing - 1)) >"$GH_STUB_DIR/run-missing"
+      echo 'failed to get run: HTTP 404: Not Found (https://api.github.com/repos/ideo-plus/fraktory/actions/runs/101)' >&2
+      exit 1
+    fi
+    echo 'completed 2026-12-05T06:00:00Z https://github.com/ideo-plus/fraktory/actions/runs/101 success' ;;
   'api graphql')
     case "$*" in
       *enqueuePullRequest*)
@@ -148,6 +159,29 @@ fn a_queue_entry_at_another_head_is_not_reported_as_queued() {
   assert_eq!(String::from_utf8_lossy(&output.stdout), "FAIL");
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(stderr.contains("merge: PR #24 をマージキューに入れられない: GraphQL: Head branch was modified"), "{stderr}");
+}
+
+#[test]
+fn a_run_not_returned_yet_is_read_again() {
+  let stub = Stub::new("run-404");
+  fs::write(stub.dir.join("run-missing"), "2").unwrap();
+  let output = stub.run(&["--dry-run", "24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "SUCCESS");
+  assert_eq!(stub.calls().iter().filter(|call| call.starts_with("run view ")).count(), 3);
+}
+
+#[test]
+fn a_run_that_cannot_be_read_for_another_reason_fails_at_once() {
+  let stub = Stub::new("run-403");
+  fs::write(stub.dir.join("run-forbidden"), "").unwrap();
+  let output = stub.run(&["--dry-run", "24"]);
+  assert_eq!(String::from_utf8_lossy(&output.stdout), "FAIL");
+  assert_eq!(stub.calls().iter().filter(|call| call.starts_with("run view ")).count(), 1);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(
+    stderr.contains("merge: PR #24 の再評価の実行 101 を読めない: HTTP 403: Resource not accessible"),
+    "{stderr}"
+  );
 }
 
 #[test]

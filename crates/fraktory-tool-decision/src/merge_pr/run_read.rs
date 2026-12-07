@@ -5,7 +5,10 @@ use super::RunConclusion;
 /// What one `gh run view` of the re-evaluation run found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunRead {
-  /// The run could not be read. Right after the dispatch, GitHub may not return the run yet (HTTP 404).
+  /// GitHub does not return the run (HTTP 404). Right after the dispatch, the run may not be visible yet.
+  NotFound,
+  /// The run could not be read for another reason, such as authentication, permission, or a failure of `gh`.
+  /// Waiting does not help.
   Unreadable,
   /// The run has not completed.
   InProgress,

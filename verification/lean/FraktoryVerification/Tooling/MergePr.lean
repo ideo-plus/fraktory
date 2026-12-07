@@ -324,8 +324,10 @@ Quint: `models/tooling/merge_pr.qnt` の `mergeQueueNeverAutoMerges` -/
 theorem decide_merge_queue_never_auto_merges (r : Request) (o : Observations) :
     merge_pr.decide.decide r o ⦃ s => ∀ h, (s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
       o.merge_queue = some .NotRequired ⦄ := by
+  -- 筋: `AutoMerge` と `PlainMerge` を求める枝は、`merge_queue` の `match` で `NotRequired` に入った後にしかない。
+  -- その枝では、場合分けの仮定がそのまま結論になる。ほかの枝は、求めるものの構成子が違うので前提が偽になる。
   unfold merge_pr.decide.decide
-  step* <;> simp_all
+  step* <;> first | (simp [*]; done) | agrind
 
 /-- マージの前の条件を通り、マージの最後の観測が PR はマージキューにあると言うなら、PARTIAL_SUCCESS を返す
 （#65）。
@@ -333,26 +335,27 @@ theorem decide_merge_queue_never_auto_merges (r : Request) (o : Observations) :
 Quint: `models/tooling/merge_pr.qnt` の `queuedIsPartialSuccess` -/
 theorem decide_queued_is_partial_success (r : Request) (o : Observations) (hq : QueuedAfterEveryCheck r o) :
     merge_pr.decide.decide r o ⦃ s => ∃ reason, s = .Finish reason ∧ OutcomeOf reason = .PartialSuccess ⦄ := by
+  -- 筋: 前提はマージの前の観測をすべて決め、キューの観測もキューにあると言う。`decide` の枝のうち前提と矛盾しない
+  -- のは、キューにあることを理由に終わる枝だけで、その理由の語は PARTIAL_SUCCESS である。ほかの枝は、場合分けの
+  -- 仮定（観測の値、スレッドの数の比較、`CommitId.same` の結果）が前提と矛盾する。
   obtain ⟨hdry, ⟨h, hpr, hhead, ⟨c, hc, hcg, hcu⟩, ⟨t, ht, htt, htu⟩, hre, ⟨n, hac, hn⟩⟩, hqueue⟩ := hq
-  rcases c with ⟨g, u⟩
-  rcases t with ⟨tt, tu⟩
-  simp only at hcg hcu htt htu
-  subst hcg hcu
-  unfold merge_pr.decide.decide
-  rcases hqueue with hmq | ⟨hmq, heq⟩ | ⟨hmq, e, ham⟩ | ⟨hmq, ham, hpm⟩ <;>
-    cases hng : r.number_given <;> step* <;> simp_all [OutcomeOf, merge_pr.decide.MAX_REVIEW_THREADS] <;>
-    scalar_tac
+  unfold merge_pr.decide.decide merge_pr.decide.MAX_REVIEW_THREADS
+  step* <;> first | (simp [OutcomeOf]; done) | agrind
 
-/-- 再評価の実行を1回読んだ後の判断。完了を読めば、期限に関係なくその結論で終わる。読み直すのは期限の前だけで、
-期限で読めなかったときだけ RunUnreadable（FAIL）、読めたが終わっていないときだけ TimedOut（RETRY）にする（#61）。
+/-- 再評価の実行を1回読んだ後の判断。完了を読めば、期限に関係なくその結論で終わる。404 以外の失敗で読めなければ、
+待たずに RunUnreadable（FAIL）で終わる。読み直すのは、404 か終わっていない実行の、期限の前だけである。期限で 404
+なら RunUnreadable、終わっていなければ TimedOut（RETRY）にする（#61）。
 
-Quint: `models/tooling/merge_pr.qnt` の `completedIsUsed` と `unreadableOnlyAtDeadline` -/
+Quint: `models/tooling/merge_pr.qnt` の `completedIsUsed`、`unreadableOnlyAtDeadline`、
+`readAgainOnlyForNotFoundOrInProgress` -/
 theorem RunWait.after_spec (read : RunRead) (elapsed timeout : Std.U64) :
     RunWait.after read elapsed timeout ⦃ w =>
       (∀ c b, read = .Completed c b → w = .Finish (.Completed c b)) ∧
-      (w = .ReadAgain → elapsed.val < timeout.val) ∧
-      (w = .Finish .RunUnreadable → read = .Unreadable ∧ timeout.val ≤ elapsed.val) ∧
+      (w = .ReadAgain → (read = .NotFound ∨ read = .InProgress) ∧ elapsed.val < timeout.val) ∧
+      (w = .Finish .RunUnreadable → read = .Unreadable ∨ (read = .NotFound ∧ timeout.val ≤ elapsed.val)) ∧
       (w = .Finish .TimedOut → read = .InProgress ∧ timeout.val ≤ elapsed.val) ⦄ := by
+  -- 筋: 読み取りの4通りで場合分けし、404 と終わっていない実行では、さらに期限との比較で場合分けする。どの枝も
+  -- 返す値が決まるので、4つの主張は構成子の比較と、期限の比較の仮定から出る。
   unfold RunWait.after
   cases read <;> simp only [] <;> (try split) <;> simp [WP.spec_ok] <;> scalar_tac
 
@@ -369,6 +372,6 @@ theorem RunWait.wait_stops (read : RunRead) (elapsed timeout : Std.U64) (poll : 
     exact Nat.lt_mul_div_succ timeout.val hpoll
   apply WP.spec_mono (RunWait.after_spec read elapsed timeout)
   rintro w ⟨_, hagain, _, _⟩ hw
-  exact Nat.lt_asymm (Nat.lt_of_lt_of_le hlt helapsed) (hagain hw)
+  exact Nat.lt_asymm (Nat.lt_of_lt_of_le hlt helapsed) (hagain hw).2
 
 end fraktory_tool_decision

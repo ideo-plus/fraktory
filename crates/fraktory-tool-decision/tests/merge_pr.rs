@@ -82,6 +82,7 @@ fn enqueue() -> impl Strategy<Value = Enqueue> {
 fn run_read() -> impl Strategy<Value = RunRead> {
   let conclusion = prop_oneof![Just(RunConclusion::Success), Just(RunConclusion::Failure), Just(RunConclusion::Other)];
   prop_oneof![
+    Just(RunRead::NotFound),
     Just(RunRead::Unreadable),
     Just(RunRead::InProgress),
     (conclusion, any::<bool>())
@@ -348,9 +349,10 @@ fn a_plain_merge_that_enters_the_queue_partially_succeeds() {
 
 #[test]
 fn a_run_not_returned_yet_is_read_again_until_the_deadline() {
-  assert_eq!(RunWait::after(RunRead::Unreadable, 0, 240), RunWait::ReadAgain);
-  assert_eq!(RunWait::after(RunRead::Unreadable, 239, 240), RunWait::ReadAgain);
-  assert_eq!(RunWait::after(RunRead::Unreadable, 240, 240), RunWait::Finish(Reevaluation::RunUnreadable));
+  assert_eq!(RunWait::after(RunRead::NotFound, 0, 240), RunWait::ReadAgain);
+  assert_eq!(RunWait::after(RunRead::NotFound, 239, 240), RunWait::ReadAgain);
+  assert_eq!(RunWait::after(RunRead::NotFound, 240, 240), RunWait::Finish(Reevaluation::RunUnreadable));
+  assert_eq!(RunWait::after(RunRead::Unreadable, 0, 240), RunWait::Finish(Reevaluation::RunUnreadable));
   assert_eq!(RunWait::after(RunRead::InProgress, 239, 240), RunWait::ReadAgain);
   assert_eq!(RunWait::after(RunRead::InProgress, 240, 240), RunWait::Finish(Reevaluation::TimedOut));
   let completed = RunRead::Completed { conclusion: RunConclusion::Success, created_at_readable: true };
@@ -500,15 +502,17 @@ proptest! {
     prop_assert!(!is_gh_pr_merge(decide(request, &o)));
   }
 
-  // MergePr.lean の RunWait.after_spec。完了は期限に関係なくその結論で終わり、ほかは期限の前だけ読み直す。
+  // MergePr.lean の RunWait.after_spec。完了は期限に関係なくその結論で終わり、404 以外で読めなければすぐ終わる。
+  // 読み直すのは、404 か終わっていないときの、期限の前だけ。
   #[test]
   fn reads_again_only_before_the_deadline(read in run_read(), elapsed in small_count(), timeout in small_count()) {
     match (RunWait::after(read, elapsed, timeout), read) {
       | (RunWait::Finish(Reevaluation::Completed { conclusion, created_at_readable }), RunRead::Completed { conclusion: c, created_at_readable: r }) => {
         prop_assert_eq!((conclusion, created_at_readable), (c, r));
       },
-      | (RunWait::ReadAgain, RunRead::Unreadable | RunRead::InProgress) => prop_assert!(elapsed < timeout),
-      | (RunWait::Finish(Reevaluation::RunUnreadable), RunRead::Unreadable)
+      | (RunWait::ReadAgain, RunRead::NotFound | RunRead::InProgress) => prop_assert!(elapsed < timeout),
+      | (RunWait::Finish(Reevaluation::RunUnreadable), RunRead::Unreadable) => {},
+      | (RunWait::Finish(Reevaluation::RunUnreadable), RunRead::NotFound)
       | (RunWait::Finish(Reevaluation::TimedOut), RunRead::InProgress) => prop_assert!(elapsed >= timeout),
       | (wait, read) => prop_assert!(false, "{wait:?} after {read:?}"),
     }

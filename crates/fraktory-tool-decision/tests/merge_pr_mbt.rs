@@ -255,6 +255,7 @@ const fn outcome_word(outcome: Outcome) -> &'static str {
 
 fn run_read(text: &str) -> Result<RunRead> {
   Ok(match text {
+    | "NotFound" => RunRead::NotFound,
     | "Unreadable" => RunRead::Unreadable,
     | "InProgress" => RunRead::InProgress,
     | "Completed" => RunRead::Completed { conclusion: RunConclusion::Success, created_at_readable: true },

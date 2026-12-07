@@ -191,6 +191,7 @@ struct Merge {
   run_created: String,
   timeout_seconds: u64,
   run_error: String,
+  run_not_found: bool,
   activity: u64,
   node_id: String,
   after_merge: String,
@@ -365,8 +366,8 @@ impl Merge {
     }
   }
 
-  // dispatch の直後は、GitHub がまだ実行を返さず 404 になることがある（#61）。読めなかったことだけを返し、読み直すかは
-  // RunWait::after が決める。
+  // dispatch の直後は、GitHub がまだ実行を返さず 404 になることがある（#61）。404 は NotFound、認証や権限などの
+  // ほかの失敗は Unreadable として返し、読み直すかは RunWait::after が決める。
   fn read_run(&mut self) -> RunRead {
     let output = command::separate(
       "gh",
@@ -382,7 +383,8 @@ impl Merge {
     );
     if !output.success {
       one_line(&output.error).clone_into(&mut self.run_error);
-      return RunRead::Unreadable;
+      self.run_not_found = output.error.contains("HTTP 404");
+      return if self.run_not_found { RunRead::NotFound } else { RunRead::Unreadable };
     }
     let mut fields = output.text.splitn(4, ' ');
     let status = fields.next().unwrap_or("");
@@ -604,8 +606,12 @@ impl Merge {
       | Reason::ReevaluationRunUnidentified => {
         format!("PR #{n} の再評価の実行を特定できない（gh workflow run の出力: {}）", self.dispatch_output)
       },
+      | Reason::ReevaluationRunUnreadable if self.run_not_found => format!(
+        "PR #{n} の再評価の実行 {} を、dispatch から {} 秒たっても GitHub が返さない: {}",
+        self.run_id, self.timeout_seconds, self.run_error
+      ),
       | Reason::ReevaluationRunUnreadable => {
-        format!("PR #{n} の再評価の実行 {} を {} 秒の間読めない: {}", self.run_id, self.timeout_seconds, self.run_error)
+        format!("PR #{n} の再評価の実行 {} を読めない: {}", self.run_id, self.run_error)
       },
       | Reason::ReevaluationTimedOut => format!("PR #{n} の再評価 {url} が {} 秒で終わらない", self.timeout_seconds),
       | Reason::ReevaluationFailed => {
