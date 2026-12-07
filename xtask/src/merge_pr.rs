@@ -5,8 +5,9 @@
 //! code is 0. A usage error exits with 2 and prints no outcome, and so does an I/O failure that the shell script
 //! did not turn into an outcome (exit code 1).
 //!
-//! `decide` in `fraktory-tool-decision` makes every decision. This file only observes what it asks for, keeps the
-//! texts the messages need, and renders the reason.
+//! `decide` in `fraktory-tool-decision` makes every decision, and `RepositorySource::of` reads `GH_REPO` to choose
+//! the repository that the queries name. This file only observes what they ask for, keeps the texts the messages
+//! need, and renders the reason.
 
 use std::{
   env,
@@ -18,7 +19,8 @@ use std::{
 
 use fraktory_tool_decision::merge_pr::{
   decide, Activity, ActivitySource, AutoMerge, Bucket, CheckState, CommitId, Need, Observations, Outcome, PlainMerge,
-  PullRequest, Reason, Reevaluation, Request, RequiredCheck, RequiredChecks, ReviewThreads, RunConclusion, Step,
+  PullRequest, Reason, Reevaluation, RepositoryMalformation, RepositorySource, Request, RequiredCheck, RequiredChecks,
+  ReviewThreads, RunConclusion, Segment, Step,
 };
 
 use crate::command::{self, Output};
@@ -65,18 +67,24 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     eprintln!("{USAGE}");
     return ExitCode::from(2);
   };
-  let mut merge = Merge::new(given_number);
+  let gh_repo = env::var_os("GH_REPO").unwrap_or_default().into_encoded_bytes();
+  let repository = match RepositorySource::of(&gh_repo) {
+    | RepositorySource::Remote => None,
+    | RepositorySource::GhRepo { owner, name } => Some((segment_text(&gh_repo, owner), segment_text(&gh_repo, name))),
+    | RepositorySource::Malformed(malformation) => {
+      let message = format!(
+        "GH_REPO（{}）が [HOST/]OWNER/REPO の形でない（{}）。作業ツリーの remote には落とさない",
+        String::from_utf8_lossy(&gh_repo),
+        describe_malformation(malformation)
+      );
+      return finish(&message, Outcome::Fail);
+    },
+  };
+  let mut merge = Merge::new(given_number, repository);
   let mut observations = Observations::NONE;
   loop {
     match decide(request, &observations) {
-      | Step::Finish(reason) => {
-        eprintln!("merge: {}", merge.describe(reason));
-        print!("{}", word(reason.outcome()));
-        return match io::stdout().flush() {
-          | Ok(()) => ExitCode::SUCCESS,
-          | Err(_) => ExitCode::FAILURE,
-        };
-      },
+      | Step::Finish(reason) => return finish(&merge.describe(reason), reason.outcome()),
       | Step::Observe(need) => {
         if let Err(error) = merge.observe(need, &mut observations) {
           eprintln!("merge: {error}");
@@ -84,6 +92,16 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         }
       },
     }
+  }
+}
+
+/// Writes the reason to standard error and the outcome word to standard output.
+fn finish(message: &str, outcome: Outcome) -> ExitCode {
+  eprintln!("merge: {message}");
+  print!("{}", word(outcome));
+  match io::stdout().flush() {
+    | Ok(()) => ExitCode::SUCCESS,
+    | Err(_) => ExitCode::FAILURE,
   }
 }
 
@@ -109,6 +127,19 @@ const fn word(outcome: Outcome) -> &'static str {
     | Outcome::PartialSuccess => "PARTIAL_SUCCESS",
     | Outcome::Retry => "RETRY",
     | Outcome::Fail => "FAIL",
+  }
+}
+
+// RepositorySource は ASCII の文字だけの部分を返すので、文字列にしても変わらない。
+fn segment_text(value: &[u8], segment: Segment) -> String {
+  String::from_utf8_lossy(&value[segment.start..segment.end]).into_owned()
+}
+
+const fn describe_malformation(malformation: RepositoryMalformation) -> &'static str {
+  match malformation {
+    | RepositoryMalformation::SegmentCount => "/ で区切った部分が2つか3つでない",
+    | RepositoryMalformation::EmptySegment => "空の部分がある",
+    | RepositoryMalformation::InvalidSegment => "英数字と - _ . のほかの文字を含む部分か、. や .. の部分がある",
   }
 }
 
@@ -143,9 +174,9 @@ struct Merge {
 }
 
 impl Merge {
-  fn new(given_number: Option<String>) -> Self {
+  fn new(given_number: Option<String>, repository: Option<(String, String)>) -> Self {
     let number = given_number.clone().unwrap_or_default();
-    Self { given_number, number, ..Self::default() }
+    Self { given_number, number, repository, ..Self::default() }
   }
 
   fn observe(&mut self, need: Need, observations: &mut Observations) -> Result<(), String> {
@@ -215,6 +246,7 @@ impl Merge {
     }
   }
 
+  // GH_REPO が無ければ、作業ツリーの remote から決める。引数のない gh repo view は GH_REPO を見ない。
   fn repository(&mut self) -> Result<(String, String), String> {
     if let Some(repository) = &self.repository {
       return Ok(repository.clone());
