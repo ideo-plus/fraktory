@@ -337,7 +337,7 @@ cargo xtask check [--priority <kind>:#<issue>]
 - 手元の Mac に `heavy-queue-remote-check` があり、`HQRC_LOCAL=1` も `CI` も付いていないときは、`cargo xtask check` が `heavy-queue-remote-check` を呼びます。外側から Mac の `heavy-queue run` で包む必要はありません（Spark 専用の別の列で待ち、Mac の列の枠を取りません）。
 - Spark のコンテナの中（および Spark が使えず Mac に戻ったとき）は、`heavy-queue-remote-check` が `HQRC_LOCAL=1` を付けて `cargo xtask check` を呼びます。`heavy-queue-remote-check` が無い Mac や、手で `HQRC_LOCAL=1` を付けて `heavy-queue` の枠の外から呼んだときは、`cargo xtask check` 自身が `heavy-queue run --` を通して Mac の通常の札を取ります（すでに `HEAVY_QUEUE_HELD` で親の枠にいるとき・`CI`・`heavy-queue` の無い Spark コンテナの中はそのまま流します）。`--priority <kind>:#<issue>` は Spark へ送るときも Mac の `heavy-queue` に並ぶときも同じように受け取り、それ以外の引数は終了コード 2 で断ります。
 - Spark のコンテナには `HQRC_JOBS`（既定 4）が渡ります。`CARGO_BUILD_JOBS` が未設定なら、`cargo xtask check` は各 `cargo` の実行に `CARGO_BUILD_JOBS=$HQRC_JOBS` を渡して並列数を揃えます。
-- `heavy-queue-remote-check` はコミット済みの `HEAD` だけを送ります。作業ツリーに未コミットか未追跡のファイルがあるとき、Spark の台が使えないとき、または `origin` の URL が `https://github.com/<owner>/<repo>` でも `git@github.com:<owner>/<repo>` でもないとき（`ssh://git@j5ik2o.github.com/...` のような SSH 別名を含む）は、`~/.local/state/heavy-queue-remote-check/events.log` に理由を残して Mac の `heavy-queue` へ自動で戻ります。
+- `heavy-queue-remote-check` はコミット済みの `HEAD` だけを送ります。`heavy-queue-remote-check`（`c3c74e92` 以降）は、`ssh://git@j5ik2o.github.com/...` のような SSH の Host 別名の `origin` でも、`ssh -G` で接続先が `github.com` と分かれば Spark で流します。作業ツリーに未コミットか未追跡のファイルがあるとき、Spark の台が使えないとき、または GitHub でない `origin` や `ssh -G` が接続先を返さないときは、`~/.local/state/heavy-queue-remote-check/events.log` に理由を残して Mac の `heavy-queue` へ自動で戻ります。
 
 ### Spark で流す検査と Mac で流す検査
 
