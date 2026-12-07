@@ -164,4 +164,6 @@ TAKT のタスクは、通常の割当（Claude Opus）で流す。`.takt/config
 takt -w fraktory-domain-vo -t "<タスクの本文>"
 ```
 
+タスクの本文に、PR ができた後でしかできない検証（PR の上で push して確かめるなど）を必須として書かない。TAKT の中では PR がまだ無いので、final-gate がその検証を満たせずに BLOCKED を返し、タスクが失敗する。PR の上での検証は、PR ができた後にワーカーがする仕事として、タスクの本文から分けて書く。
+
 `~/.takt` を変えずに試すときは、`TAKT_CONFIG_DIR` に別のディレクトリを指定し、そこへ `takt install claude-sdk` で provider を入れる。mock の provider（`--provider mock` と `TAKT_MOCK_SCENARIO`）を使うと、LLM を呼ばずに分岐だけを確かめられる。

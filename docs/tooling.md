@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 入口 | `mise.toml` のタスク、`scripts/` の薄いスクリプト | 入口と順番だけ。中身は `cargo xtask <命令>` の1行 | なし |
 | xtask | `xtask/`（crate 名 `xtask`） | ファイル、git、gh、GitHub の API を触る薄い外側 | 統合テスト（`xtask/tests/`、`gh` のスタブ） |
-| 判断のライブラリ | `crates/fraktory-tool-decision`（crate 名 `fraktory-tool-decision`） | 入出力を持たない純粋な処理だけ | 例のテスト、proptest、Aeneas で Lean に変換して証明 |
+| 判断のライブラリ | `crates/fraktory-tool-decision`（crate 名 `fraktory-tool-decision`） | 入出力を持たない純粋な処理だけ | Quint のモデル（`models/`）と MBT、例のテスト、proptest、Aeneas で Lean に変換して証明 |
 
 cargo-make は使いません。タスクの入口は mise が担っています。
 
@@ -83,13 +83,16 @@ owner と name は、`gh api` に `-f`（文字列のまま渡す形）で渡し
 
 ## 新しいツールを足す手順
 
+判断のロジックは、Quint のモデルを先に書き、MBT、Lean の証明の順に進めます。Lean の定理は、Quint の不変条件に対応させます。merge-pr（#50）はこの順番を決める前に作ったので、Quint のモデルを持っていません。
+
 1. 今のスクリプトのテストを今の main で流し、緑であることを確かめます。これを移行の正解にします。
-2. 判断の型と関数の形を決めます（入力の型、結果、理由）。`crates/fraktory-tool-decision/src/` にツールの名前のモジュールを足し、`scripts/verify-lean.sh` の `tool_decision_start_from` に判断の関数を足して、`mise run verify-lean generate` で Lean に変換できることを先に小さく確かめます。変換できない書き方は、[lean-verification.md](lean-verification.md) の「適用範囲の制約」に足します。
-3. 判断をライブラリに移します。例のテストと proptest を `crates/fraktory-tool-decision/tests/` に書きます。
-4. `xtask/src/` に命令を足し、`xtask/src/main.rs` の分岐に名前を足します。外側は判断が求めるものを読んで渡すだけにします。統合テストを `xtask/tests/` に書きます。
-5. 入口を `cargo xtask <命令>` の1行にします。mise のタスクは `run = "cargo xtask <命令>"` にします。`scripts/` の入口を残すときは、`scripts/takt/merge-pr.sh` のように、ワークスペースの中で xtask をビルドしてから、作業ディレクトリを変えずにビルドした xtask を動かします。`cargo xtask` の alias と `rust-toolchain.toml` は作業ディレクトリから引かれるので、呼び出し元の作業ディレクトリが別のリポジトリ（`test-merge-pr.sh` の一時リポジトリなど）だと、alias が見つからないか、別の版の Rust でビルドしてしまうためです。
-6. Lean の証明を `verification/lean/FraktoryVerification/Tooling/` に書き、`FraktoryVerification.lean` から import します。
-7. 判断をわざと崩し、proptest と Lean の証明の両方が落ちることを確かめます。
+2. 判断の Quint のモデル（`.qnt`）を `models/` に書き、不変条件を定めて `quint verify` を通します。
+3. 判断の型と関数の形を決めます（入力の型、結果、理由）。`crates/fraktory-tool-decision/src/` にツールの名前のモジュールを足し、`scripts/verify-lean.sh` の `tool_decision_start_from` に判断の関数を足して、`mise run verify-lean generate` で Lean に変換できることを先に小さく確かめます。変換できない書き方は、[lean-verification.md](lean-verification.md) の「適用範囲の制約」に足します。
+4. 判断をライブラリに移します。例のテストと proptest を `crates/fraktory-tool-decision/tests/` に書きます。2 の `.qnt` から MBT の driver を作り、CI に組み込みます。MBT の書き方は [testing.md](testing.md) にあります。
+5. `xtask/src/` に命令を足し、`xtask/src/main.rs` の分岐に名前を足します。外側は判断が求めるものを読んで渡すだけにします。統合テストを `xtask/tests/` に書きます。
+6. 入口を `cargo xtask <命令>` の1行にします。mise のタスクは `run = "cargo xtask <命令>"` にします。`scripts/` の入口を残すときは、`scripts/takt/merge-pr.sh` のように、ワークスペースの中で xtask をビルドしてから、作業ディレクトリを変えずにビルドした xtask を動かします。`cargo xtask` の alias と `rust-toolchain.toml` は作業ディレクトリから引かれるので、呼び出し元の作業ディレクトリが別のリポジトリ（`test-merge-pr.sh` の一時リポジトリなど）だと、alias が見つからないか、別の版の Rust でビルドしてしまうためです。
+7. Lean の証明を `verification/lean/FraktoryVerification/Tooling/` に書き、`FraktoryVerification.lean` から import します。定理は 2 の不変条件に対応させます。
+8. 判断をわざと崩し、proptest、MBT、Lean の証明のどれもが落ちることを確かめます。
 
 ## 移行の記録（merge-pr）
 

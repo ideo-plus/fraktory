@@ -2,6 +2,16 @@
 
 Quint Connect は、Quint のモデルから生成した操作列を Rust で再生し、各操作後の状態が一致するかを検証するテスト用ライブラリです。
 
+## テストの方針
+
+例のテストと PBT（proptest）だけで済ませず、参照モデルを書けるところでは MBT（Quint Connect）も使います。
+
+テストが壊れた版を見分けるかは、変異の検査で確かめることも考えます。`.qnt` の変異検査（後述の「モデルの変異検査」）は、Quint の不変条件と MBT が壊したモデルを見分けるかを確かめます。cargo-mutants は、テストが本番コードの変更を見分けるかを確かめます。TAKT の検査ゲートでは、`mise run mutants-diff` で差分に当たる変異だけを流します。
+
+重い検査は、通常の CI と起動のタイミングを分けます。今は、`.qnt` の変異検査を関係するファイルが変わったときと main への push で動かし、深い検査を週1回の検査（`verification-weekly.yml`）で動かしています。
+
+手段ごとの分担（何をどの手段で守るか）は、TAKT の policy の正本 `prompts/policies/testing.md` にあります。
+
 ## 準備と実行
 
 リポジトリのルートで、mise を使って Node.js と Quint をインストールします。使用するバージョンは `mise.toml` に指定しています。Rust は `rust-toolchain.toml` に従って安定版を使用します。
