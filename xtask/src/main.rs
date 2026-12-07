@@ -11,7 +11,8 @@ mod gate;
 mod merge_pr;
 mod quint_lean;
 
-const USAGE: &str = "usage: cargo xtask <merge-pr [--dry-run] [<PR 番号>] | gate <red|rust|quint|qnt-mutants|lean|mutants> | \
+const USAGE: &str =
+  "usage: cargo xtask <merge-pr [--dry-run] [<PR 番号>] | gate <red|rust|quint|qnt-mutants|lean|mutants> | \
                      quint-lean <命令>>";
 
 fn main() -> ExitCode {
