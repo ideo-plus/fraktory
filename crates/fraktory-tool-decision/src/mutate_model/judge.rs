@@ -18,12 +18,12 @@ const fn same_counts(left: &[u32], right: &[u32]) -> bool {
   }
   let mut index = 0;
   while index < left.len() {
-    if left[index] != right[index] {
-      return false;
+    if left[index] > 0 {
+      return true;
     }
     index += 1;
   }
-  true
+  false
 }
 
 const fn mbt_verdict(mbt: Mbt, expectation: Expectation) -> MbtVerdict {

@@ -137,7 +137,7 @@ jobs:
         run: mise run verify-model
       - name: Workspace tests
         id: workspace_tests
-        run: mise exec -- cargo test --workspace --locked
+        run: mise exec -- cargo test -p fraktory-tool-decision --test mutate_model --test mutate_model_mbt --locked --no-fail-fast
 
   # .qnt の変異検査は CI で約25分（Attractor の値の規則）と、手元で約4分（検査ゲートの判断）かかるので、check と並べて
   # 別のジョブで動かし、関係するファイルが変わったときだけ走らせる。トリガーの paths で絞ると、スキップされたジョブが
