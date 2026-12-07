@@ -2,7 +2,7 @@
 
 `tools/` と `scripts/` のツールの判断にバグがあると、開発が止まります。fraktor-rs では、シェルや Node で書いたツールの判断がたびたびバグり、テストでも拾い切れませんでした。fraktory では、ツールの処理を Rust に寄せ、判断の部分を入出力を持たない純粋なライブラリに分けて、プロパティベーステストと Aeneas（Lean）の証明の対象にします。
 
-最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。
+最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。2つ目は、TAKT の workflow `fraktory-domain-vo` の検査ゲート（`scripts/takt/gate.sh`）の判断です（#54）。
 
 ## 3つの層
 
@@ -96,3 +96,49 @@ TAKT は `merge` 工程を、ビルドのキャッシュが無い新しい複製
 判断のライブラリと xtask は外部の crate に依存しないので、ビルドは1〜2秒で終わります。期限の 300 秒に対して、再評価を待つ最大の 240 秒を足しても余裕があります。このときの PR は CI の途中だったので、結果はどちらも RETRY で、再評価の待ちは含みません。
 
 入口のビルドは heavy-queue で包みません。heavy-queue の待ちは1時間を超えることがあり、工程の期限を確実に超えるためです。ビルドは1〜2秒で、メモリも小さいので、包まないことにしました。
+
+## 移行の記録（gate）
+
+TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました（#54）。Quint のモデルを先に書き、MBT、Lean の証明の順に進めた最初のツールです。
+
+### 置き場所と分け方
+
+判断は、merge-pr と同じ `crates/fraktory-tool-decision` の `gate` モジュールに置きました。入出力を持たない判断という性質が同じで、同じ crate なら `scripts/verify-lean.sh` の translate の行、Lean の生成物、CI の Lean のジョブの差分の判定、syn-check の対象に、そのまま載るためです。crate を分けると、そのどれにも足す必要がありました。
+
+| 層 | 置いたもの |
+| --- | --- |
+| 判断のライブラリ（`gate`） | 差分から各ゲートの対象を決める規則（`TargetRule`）、検査の結果から Outcome を決める処理（`decide`）、標準エラーに出す量の計画（`StderrPlan`）、`verify-lean.sh` の translate の行の読み方（`TranslateDir`）、red の失敗の場所の読み方（`failure_points_at_change`）、base の候補の選び方（`BaseChoice`） |
+| xtask（`cargo xtask gate`） | git の差分と未追跡のファイル、ref の候補と merge-base、検査のコマンドの実行とログへの書き出し、`mise tasks ls`、`in-diff.patch`、`missed.txt` の有無、利用者に見せる理由の文、`last-failure.txt` |
+| 入口（`scripts/takt/gate.sh`） | `HOME` の補い、xtask のビルド、作業ディレクトリを検査するリポジトリにして xtask を動かすこと |
+
+参照モデルは `models/tooling/gate.qnt`、MBT の driver は `crates/fraktory-tool-decision/tests/gate_mbt.rs`、`.qnt` の変異は `models/tooling/gate.mutants.json`（6つ）、Lean の証明は `verification/lean/FraktoryVerification/Tooling/Gate.lean` です。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+
+前の `gate.sh` の `grep -E`、`sed`、`tail | cut`、`awk` と、移した関数が同じ入力で同じ結果になることは、`crates/fraktory-tool-decision/tests/gate_shell.rs` が前のコマンドを C ロケールで動かして確かめます。
+
+### 移すときに変えたこと
+
+判断の規則は変えていません。次の4点だけ、前の `gate.sh` と出力が変わりえます。
+
+- 標準エラーに出すログの各行は、300 バイトで切ります。前の `gate.sh` の `cut -c1-300` は、UTF-8 のロケールでは 300 文字、C ロケールでは 300 バイトで切っていました。TAKT は固定コマンドに `LANG` を渡さない（渡すのは `PATH`、`SHELL`、`TMPDIR` などだけ）ので、TAKT の中では前から 300 バイトでした。手元の UTF-8 の端末で流したときだけ、日本語を含む行の切れ方が変わります。
+- 理由の行を 9,799 バイトで切ります（`HEADER_LIMIT`）。理由の行は決まった文と、リポジトリのパス（mutants）か `verify-lean.sh` の crate のディレクトリ（lean）だけなので、実際には 1KiB にも届かず、切られることはありません。どの入力でも上限を超えないことを証明するために入れました。上限の 21,840 バイトは、TAKT が出力を UTF-8 として読んで不正なバイトを3バイトの U+FFFD に数えることから決めました（3 × 21,840 + 15 = 65,535）。
+- 使い方の誤りの文は、呼び出したパス（`$0`）ではなく `scripts/takt/gate.sh` と書きます。終了コード 2 は同じです。
+- lean の対象は、`verify-lean.sh` の crate のディレクトリを文字どおりの前置きとして比べます。前の `gate.sh` はディレクトリを `grep -E` の式にそのまま埋めていたので、ディレクトリに `.` などがあれば別の意味になりえました。今のディレクトリには特別な文字が無いので、結果は同じです。
+
+入口は xtask をビルドしてから動かすので、タスクが `crates/fraktory-tool-decision` か `xtask` をビルドできない形に壊すと、ゲートは Outcome を返さずに 0 以外で終わり、TAKT の工程は ABORT になります。前の `gate.sh` はビルドに頼らなかったので、これは新しく生まれた止まり方です。merge-pr.sh も同じ形です。
+
+### heavy-queue をどこで包むか
+
+前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます。理由は次の3つです。
+
+- TAKT の工程の期限は 30〜60 分で、heavy-queue の待ちは1時間を超えることがあります。ゲートの中で包むと、待つだけで期限を超えて ABORT になります。
+- TAKT は固定コマンドに `HEAVY_QUEUE_HELD` を渡しません（渡すのは許可した名前の環境変数だけ）。ゲートの中で包むと、外側で包んでいてもそれを知れずに入れ子になり、止まります。
+- AGENTS.md は cargo、Quint、Lean を包むと定めているので、エージェントは入口ごと包みます。ゲートの中でも包むと入れ子になります。
+
+入口の xtask のビルドも、merge-pr.sh と同じ理由で包みません。TAKT が動かすゲートが順番待ちの外で走るのは、移行の前と同じです。
+
+### docs/aeneas-guide.md と違う書き方を選んだところ
+
+- ループは `-loops-to-rec` で抽出していません。`verify-lean.sh` は crate ごとに Aeneas を1回動かすので、付けると merge_pr のループの証明（`loop.spec_decr_nat`）も書き直しになります。gate の証明も同じ `loop.spec_decr_nat` で書きました。切り替えるときは crate 全体をまとめて行います。
+- 判断の型に `#[derive(Debug, Clone, Copy, PartialEq, Eq)]` を付けました。Charon は `--start-from` から辿れるものだけを変換し、これらの実装は判断の関数から呼ばれないので、生成物に入りません（生成物に `PartialEq` と `Debug` は現れません）。テストの `assert_eq!` に使います。merge_pr と同じです。
+- ループの中の早い `return` を、補助の関数に分けていません（`line_end` など）。固定した版の Aeneas は `loop` の形でそのまま変換し、証明も書けました。
+- `decide` の証明で `simp_all` を使いました（`Gate.lean` の `gate_cases`）。ゲートごとの関数を `split` で場合分けすると、観測の仮定（`o.targets = some false` など）と枝の条件が別の仮定に分かれます。`simp_all` は仮定どうしを書き換えて矛盾を見つけるので、これで閉じました。

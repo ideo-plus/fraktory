@@ -178,7 +178,7 @@ fn arbitrary_gate() -> impl Strategy<Value = GateKind> {
   proptest::sample::select(GATES.to_vec())
 }
 
-/// `models/tooling/gate.qnt` の checkFailed: the gate's own checks that ran and did not pass. For red, the tests
+/// `checkFailed` of `models/tooling/gate.qnt`: the gate's own checks that ran and did not pass. For red, the tests
 /// passing before the implementation and a failure away from the change are failures of the gate.
 fn check_failed(gate: GateKind, o: &Observations) -> bool {
   let failed = |run: Option<Run>| run == Some(Run::Failed);
@@ -200,7 +200,7 @@ fn check_failed(gate: GateKind, o: &Observations) -> bool {
   }
 }
 
-/// `models/tooling/gate.qnt` の everyCheckPassed.
+/// `everyCheckPassed` of `models/tooling/gate.qnt`.
 fn every_check_passed(gate: GateKind, o: &Observations) -> bool {
   let passed = |run: Option<Run>| run == Some(Run::Passed);
   let targeted = o.targets == Some(true);

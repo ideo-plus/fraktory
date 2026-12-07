@@ -21,7 +21,8 @@ Rust の関数を参照せずに、`gate.qnt` の `decision`、`checkFailed`、`
 Rust の側を壊すと証明が落ちるようにするためである。
 -/
 
-namespace fraktory_tool_decision
+-- merge_pr の証明と同じ名前（`decide_no_panic` など）を使うので、名前空間を分ける。
+namespace fraktory_tool_decision.Gate
 
 open gate.gate_kind gate.observations gate.reason gate.outcome gate.step gate.run gate.need gate.check
 open gate.target_rule
@@ -717,4 +718,4 @@ theorem failure_points_no_panic (log changed : Slice Std.U8) :
     step*
   · trivial
 
-end fraktory_tool_decision
+end fraktory_tool_decision.Gate
