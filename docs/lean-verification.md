@@ -2,6 +2,8 @@
 
 Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas](https://github.com/AeneasVerif/aeneas) で Lean に変換し、変換結果について Lean で証明を書いて検査します。Quint Connect によるモデルベーステスト（[testing.md](testing.md)）が実行例をモデルと照合するのに対し、こちらはすべての入力について性質が成り立つことを示します。
 
+証明の書き方、Aeneas に合う Rust の書き方の約束、コマンドの流し方は [aeneas-guide.md](aeneas-guide.md) にまとめています。
+
 ## 検証対象
 
 検証対象は `crates/fraktory-domain` と `crates/fraktory-tool-decision` のライブラリの本体です。Charon の `--start-from` で、証明の対象の関数と、そこから辿れるものだけを変換します（`scripts/verify-lean.sh` の `domain_start_from` と `tool_decision_start_from`）。
@@ -40,6 +42,8 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 mise trust
 mise run verify-lean
 ```
+
+`heavy-queue` を使う環境では、`mise run verify-lean` や `mise run lean-build` を `heavy-queue run -- ...` で包んで実行します。`heavy-queue` は入れ子にしません。詳細は [aeneas-guide.md](aeneas-guide.md) の「コマンドの流し方」にあります。
 
 `verify-lean` は Lean のファイルを生成し直してから証明を検査します。Rust のコードを変えたら、生成し直されたファイルもコミットします。用途に合わせて、次の形でも実行できます。
 
