@@ -35,7 +35,7 @@ const fn same(text: &[u8], expected: &[u8]) -> bool {
 }
 
 /// Whether the base may name a commit: it is not empty and not all zeros (`^0+$`, the base of a new branch).
-const fn names_commit(base: &[u8]) -> bool {
+pub(crate) const fn names_commit(base: &[u8]) -> bool {
   let mut index = 0;
   while index < base.len() {
     if base[index] != b'0' {

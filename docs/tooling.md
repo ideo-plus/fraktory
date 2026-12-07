@@ -2,7 +2,7 @@
 
 `tools/` と `scripts/` のツールの判断にバグがあると、開発が止まります。fraktor-rs では、シェルや Node で書いたツールの判断がたびたびバグり、テストでも拾い切れませんでした。fraktory では、ツールの処理を Rust に寄せ、判断の部分を入出力を持たない純粋なライブラリに分けて、プロパティベーステストと Aeneas（Lean）の証明の対象にします。
 
-最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。2つ目は、TAKT の workflow `fraktory-domain-vo` の検査ゲート（`scripts/takt/gate.sh`）の判断です（#54）。3つ目は、`.qnt` の変異検査（旧 `scripts/mutate-model.mjs`）と CI の変更判定（`scripts/mutate-model-changes.sh`）の判断です（#73）。
+最初に移したのは、TAKT のマージ工程（`scripts/takt/merge-pr.sh`）のマージの判断です（#46）。間違えたときの被害が一番大きく、実際に「Check unresolved comments を見ていなかった」見落としがありました。2つ目は、TAKT の workflow `fraktory-domain-vo` の検査ゲート（`scripts/takt/gate.sh`）の判断です（#54）。3つ目は、`.qnt` の変異検査（旧 `scripts/mutate-model.mjs`）と CI の変更判定（`scripts/mutate-model-changes.sh`）の判断です（#73）。4つ目は、workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）と、`.github/workflows/` の `run:` に書いた判断です（#83）。
 
 ## 3つの層
 
@@ -243,3 +243,81 @@ GitHub Actions（`ubuntu-latest`、Quint 0.35.0）で、`main`（`a3372b3`、旧
 - 判定の一致: `models/attractor/value_rules.mutants.json` の全 11 変異と `models/tooling/gate.mutants.json` の全 6 変異について、action の出現回数、違反した不変条件の集合、MBT の最初に食い違った action と項目、自己検査（対照 1、1b、2、3、4）の結果がすべて一致しました。
 - 旧 `scripts/mutate-model.mjs` との比較: 手元で 27 の筋書き（拒否、不変条件違い、MBT の食い違い違い、重複宣言、置き換え回数違い、自己検査など）の出力を比べ、同じ判定と理由を返すことを確かめました。さらに `crates/fraktory-tool-decision/tests/mutate_model_oracles.rs` で、旧 JS の `firstMismatch`・`countOccurrences` との 400 件照合と、`git diff --name-only` の pathspec との 300 件照合を毎回実行します。
 - 所要時間: 移行前（run `47787857225`）は合計 1,240.56 秒（`value_rules` 943 秒、`gate` 295 秒）、移行後（run `47816168651`）は合計 1,409.23 秒（`value_rules` 1,027 秒、`gate` 379 秒）でした。差（約 169 秒、約 13.6%）は共有ランナー上の Apalache と `cargo test` の実行時間の揺らぎの範囲内です。
+
+## 移行の記録（workflow）
+
+workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）と、`.github/workflows/` の `run:` に書いた判断を、`crates/fraktory-tool-decision` の `workflow` モジュールへ移しました（#83）。`security.yml` と `verification-weekly.yml` の `run:` は、PR の CI と merge_group の run で前と後を比べられないので、#86 に分けました。
+
+### 置き場所と分け方
+
+| 層 | 置いたもの |
+| --- | --- |
+| 判断のライブラリ（`workflow`） | イベントで run とジョブができるか（`trigger::subscribed`、`trigger::evaluate`、`trigger::decide`）、CI の checkout の確かめ（`test_merge`、`merge_group_head`）、Lean の検査を走らせるか（`lean_changes::BaseSource::of`、`lean_changes::decide`、`lean_changes::any_relevant`）、`Fraktory CI Gate` の集約（`all_succeeded`）、マージキューの PR 番号（`queue_pr_number`）と `Check unresolved comments` の state（`succeeded`） |
+| xtask | `cargo xtask workflow-triggers`（workflow の `on:` と入口のジョブの `if:` の読み方、`if:` の式の字句と構文、イベントの中身の読み方、イベントの表と負の対照）、`ci-checkout`、`lean-changes`、`ci-gate`、`merge-group-pr`、`merge-group-status`（git と `gh api`、`$GITHUB_OUTPUT`、利用者に見せる文と終了コード） |
+| 入口 | `mise.toml` の `test-workflow-triggers` タスクと、workflow の `run:`。どちらも `cargo xtask <命令>` の1行 |
+
+`if:` の式の字句と構文を xtask に置き、判断のライブラリには、葉に値を入れた節の並び（`trigger::Node`）を渡します。構文の読み取りは再帰下降で書くのが自然で、Aeneas で変換しにくいためです。節の並びは、子が前の節を指すので、1つの `while` で評価でき、証明もループ1つで済みます。式の読み方が前の mjs と同じことは、`xtask/tests/workflow_triggers.rs` が mjs の関数を node で動かして確かめます（[testing.md](testing.md)）。
+
+参照モデルの仕様は `models/tooling/workflow.qnt`（blob SHA `6a06f951ed90ee904e30e7fa38b2d2c75b9d7636`）で、24の不変条件の論理積 `workflowInvariant` を `quint verify --max-steps 1` で検査します（`cargo xtask verify-model`）。MBT の driver は `crates/fraktory-tool-decision/tests/workflow_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/Workflow.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+
+### 移した run: と、移さなかった run:
+
+| workflow | 段 | 扱い |
+| --- | --- | --- |
+| `ci.yml` | `Verify pull request test merge parents` | `cargo xtask ci-checkout pull-request` に移した |
+| `ci.yml` | `Verify merge group head` | `cargo xtask ci-checkout merge-group` に移した |
+| `ci.yml` | `Detect changes to the verified code and tools` | `cargo xtask lean-changes` に移した |
+| `main-pr-ci.yml` | `Require CI success`（`Fraktory CI Gate`） | `cargo xtask ci-gate` に移した |
+| `review-thread-resolution.yml` | `Parse PR number from the merge group ref` | `cargo xtask merge-group-pr` に移した |
+| `review-thread-resolution.yml` | `Publish Check unresolved comments on the merge group head` | `cargo xtask merge-group-status` に移した |
+| `ci.yml` | `Detect changes to the model, the driver and the value objects` | 移さない。`scripts/mutate-model-changes.sh`（#73 で xtask に移した入口）を呼ぶだけで、`${PR_BASE:-$MERGE_GROUP_BASE}` は引数の既定値の展開 |
+| `ci.yml` | `Quint model mutation testing`、`Check the proofs` | 移さない。前の段の出力（`changed`）が `true` でなければ飛ばしたと書いて 0 で終わるだけ。段の `if:` で飛ばすと `outcome` が `skipped` になり、ゲートが success と読めなくなるので、この形を保つ |
+| `ci.yml` | `Start freeing disk space`、`Wait for the free disk space`、`Drop the expanded mathlib files from the dependency cache`、`mise run` の各段 | 移さない。呼び出しと、ディスクの片付けだけ |
+| `security.yml`、`verification-weekly.yml` | `Summarize findings`、`Compare main with the previous scheduled run`、`Run Veil full-state check`、`Open an issue` | #86 に分けた |
+
+`review-thread-resolution.yml` は、`on:` を変えていません。
+
+### 必須の検査が結果を出すこと
+
+`Fraktory CI Gate` と、merge_group の `Check unresolved comments` は、xtask を動かすので checkout し、`contents: read` を持つようにしました。checkout か xtask のビルドが落ちても、必須の検査は結果を出します。
+
+- `Fraktory CI Gate` は job の結果がそのまま検査の結果なので、checkout かビルドが落ちれば failure になります。
+- `Resolve queued PR`（`merge-group-pr`）が落ちると、`merge-group-review` は飛ばされ、`Publish merge group status` が failure を載せます。移す前と同じ動きです。
+- `Publish merge group status` は、判断の段（`cargo xtask merge-group-status`）が status を載せられなかったとき、最後の段が `gh api` で failure を載せます。description には、checkout の失敗、xtask のビルドの失敗、status を載せる段の失敗のどれかを書きます。判断の段は、GitHub が status を受け取った後に `published=true` を `$GITHUB_OUTPUT` に書き、最後の段はそれを見て、載せた status を上書きしません。
+
+xtask は外部の crate に依存しないので、キャッシュの無いランナーでもビルドは十数秒で終わります（`qnt-mutants` の `Detect changes` の段は、xtask のビルドと git の差分で12秒）。
+
+### 移すときに変えたこと
+
+判断の規則は変えていません。次の点だけ、前と出力や止まり方が変わりえます。
+
+- `workflow-triggers` は、mjs の5つの検査に1つ足しました。`workflow.qnt` の Review Thread Resolution の購読の決まりが、知っているイベントのすべての組（2,772 通り）で、本物の workflow について成り立つことを確かめます。
+- `if:` の式を読む時点が変わりました。購読しないイベントでは、前の mjs も今の命令も `if:` を読まずに `no run` を返します。購読するイベントでは、前の mjs は入口のジョブの `if:` を1つずつ読んで評価し、真になったところで残りを読みませんでした（`entryJobIfs.some(...)`）。今の命令は、入口のジョブの `if:` を先に全部読んでから評価します。そのため、真になるジョブより後ろに読めない式があると、前の mjs は通り、今の命令は失敗します。今の workflow の式はどれも読めるので、結果は同じです。
+- 入口のジョブの `if:` の式は、合わせて64個の節までしか評価しません（`trigger::CAPACITY`）。超えると `workflow-triggers` は「if: の式が大きすぎて評価できない」で失敗します。前の mjs には上限がありませんでした。今の Review Thread Resolution の式は合わせて16個、本文の無いボットのレビューを飛ばす負の対照の条件を2つの入口に足しても48個です。上限は、Lean の証明で配列の大きさを固定するために置きました。
+- 式の中の名前は、イベントの中身の自分のプロパティだけを読みます。前の mjs は JavaScript のオブジェクトだったので、`constructor` や `toString` のような名前を書くと、プロトタイプの関数を読んでいました。
+- `lean-changes` が表示する変更したファイルの一覧は、関係するディレクトリの中で名前を変えたファイルを、変える前と後の2行で表示します。前の `git diff` は名前の変更を見つけて後の名前だけを表示していました。走らせるかの判断は同じです。
+- `ci-checkout` は、行頭が `parent ` の見出しの行の2つ目の欄を、空白とタブで区切って読みます。前の `awk` と同じですが、base か head に改行が入った値は比べ方が違いえます。GitHub が渡す SHA に改行は入りません。
+- `merge-group-status` は、status を載せた後に `published=true` を `$GITHUB_OUTPUT` に書きます（上の「必須の検査が結果を出すこと」）。
+
+### docs/aeneas-guide.md に沿うために書き方を変えたところ
+
+Aeneas の変換を先に小さく試し、次の書き方では止まることを確かめました（#83 の CI の `Check the generated Lean files`）。
+
+- ループの中の `return` が、同じ関数のほかのループの中にもあると、「Returns inside of nested loops are not supported yet」で止まります。ループごとに関数を分けました（`queue_pr_number`）。
+- 定数のスライス（`const PARENT: &[u8]`）をループの中で添字で読むか、`len()` を呼ぶと、「Unreachable」か「Nested borrows are not supported yet」で止まります。定数は関数の引数として渡すか（`holds_at(text, start, PARENT)`）、長さを `usize` の定数にしました（`PARENT_LEN`）。
+- 列挙型の構成子に `Bool` と名付けると、変換はできますが、生成した Lean の `Value.same` の戻り値の型 `Result Bool` が、構成子の `Value.Bool` を指してしまい、Lean で型が合いません。構成子は `Boolean` にしました。
+
+### 判断をわざと崩したときの結果
+
+1か所ずつ崩した一時的な PR（#87、#88。確かめた後に閉じた）で、CI と手元の `cargo test --no-fail-fast` の結果を確かめました。
+
+| 崩し方 | proptest と例のテスト | MBT | xtask の検査 | Lean |
+| --- | --- | --- | --- | --- |
+| `Value::truthy` で、空の文字列（`Text(0)`）も真にする（#88、run 47862214527） | `the_arena_evaluates_as_the_tree`（最小の反例は `Or(Not(Leaf(Text(0))), …)`） | `workflow_matches_model` が `Specification and implementation states diverge`（`QUINT_SEED=42`） | `workflow-triggers` の負の対照「ボットの本文の無いレビューを飛ばすと…」が、`ボットの本文が空のレビュー` の違反を出さずに失敗。`xtask/tests/workflow_triggers.rs` の結果の表と式の値の照合も失敗 | `Workflow.lean` の `truthy_spec` の `Text` の場合（`¬↑a = 0` を示せない） |
+| `all_succeeded` で、Lean の結果を見ない（`succeeded(lean) \|\| succeeded(check)`）（#87、run 47862484301） | `the_gate_passes_only_when_every_result_is_success` | `workflow_matches_model` が `Specification and implementation states diverge`（`QUINT_SEED=42`） | `xtask/tests/ci.rs` の `the_gate_decides_and_prints_as_before`（lean だけ failure の組で、前の bash は失敗し、新しい命令は通る） | `Workflow.lean` の `gatePassesOnlyWhenAllSucceed` |
+
+CI は失敗した最初の段で止まるので、#88 の CI では `Review Thread Resolution triggers` の段で止まり、#87 では proptest のテストで止まりました。残りの MBT と xtask のテストの失敗は、手元の `--no-fail-fast` で確かめました。
+
+最初は、ゲートの崩しを proptest も MBT も捕まえませんでした。5つの結果を独立に選んでいたので、「lean だけが success でない」組がほとんど選ばれなかったためです。proptest は各結果を半分の確率で `success` にし、`workflow.qnt` の `decideGate` は「全部が success」「1つだけが success でない」「自由な組」を同じくらい選ぶように直し、崩した版で両方が落ちることを確かめました。
+
+同じように、`outcomes_follow_the_subscription_and_the_entries` は、空の文字列を真にする崩しで落ちませんでした。節の並びを子の添字が自由な形で作っていたので、並びとして正しいものがほとんど作られず、演算子の性質を確かめる部分が動いていなかったためです。子を10回に9回は前の節に向けるように直し、崩した版で落ちることを確かめました。

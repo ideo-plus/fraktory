@@ -38,14 +38,20 @@ jobs:
       contents: read
     uses: ./.github/workflows/ci.yml
 
+  # 判断は cargo xtask ci-gate にある。xtask を動かすので checkout し、読むために contents: read を持つ。
+  # checkout か xtask のビルドが落ちても、この段は failure で終わり、必須の検査は結果を出す。
   gate:
     name: Fraktory CI Gate
     needs: ci
     if: ${{ !cancelled() }}
-    permissions: {}
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Require CI success
         env:
           CI_RESULT: ${{ needs.ci.result }}
@@ -53,11 +59,4 @@ jobs:
           AISLOP_RESULT: ${{ needs.ci.outputs.aislop-result }}
           LEAN_RESULT: ${{ needs.ci.outputs.lean-result }}
           QNT_MUTANTS_RESULT: ${{ needs.ci.outputs.qnt-mutants-result }}
-        run: |
-          if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$AISLOP_RESULT" != success \
-            || "$LEAN_RESULT" != success || "$QNT_MUTANTS_RESULT" != success ]]; then
-            printf 'Required CI returned workflow=%s, tests=%s, aislop=%s, lean=%s, qnt-mutants=%s\n' \
-              "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" "${AISLOP_RESULT:-<missing>}" \
-              "${LEAN_RESULT:-<missing>}" "${QNT_MUTANTS_RESULT:-<missing>}" >&2
-            exit 1
-          fi
+        run: cargo xtask ci-gate "$CI_RESULT" "$CHECK_RESULT" "$AISLOP_RESULT" "$LEAN_RESULT" "$QNT_MUTANTS_RESULT"

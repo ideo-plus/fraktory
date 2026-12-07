@@ -28,6 +28,10 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `mutate_model::judge`、`mutate_model::Verdict::rejected`、`mutate_model::Expectation::other_item`（変異の拒否の判定と自己検査の対照）
 - `mutate_model::Occurrence::of`、`mutate_model::MismatchAt::read`（置き換え元の出現回数と、cargo test 出力からの最初の食い違いの読み取り）
 - `mutate_model::changes::decide`、`mutate_model::changes::Reason::runs`、`mutate_model::changes::any_relevant`（CI で変異検査を走らせるかの判定）
+- `workflow::trigger::decide`、`workflow::trigger::subscribed`（イベントで workflow の run とジョブができるか。中で呼ぶ `evaluate`、`Value::truthy`、`Value::same` も辿られる）
+- `workflow::test_merge`、`workflow::merge_group_head`（CI の checkout が、イベントの名指すコミットか）
+- `workflow::lean_changes::BaseSource::of`、`workflow::lean_changes::decide`、`workflow::lean_changes::Reason::runs`、`workflow::lean_changes::any_relevant`（CI で Lean の検査を走らせるか）
+- `workflow::all_succeeded`、`workflow::queue_pr_number`（`Fraktory CI Gate` の集約と、マージキューの PR 番号。中で呼ぶ `succeeded` も辿られる）
 
 `crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
@@ -39,7 +43,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
-- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に置きます。`Gate.lean` と `MutateModel.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。`MergePr.lean` の定理は #46 からの名前を保ち、`models/tooling/merge_pr.qnt` の不変条件を各定理の説明の `Quint:` の行で指します。
+- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に、workflow の判断の証明を `Workflow.lean` に置きます。`Gate.lean`、`MutateModel.lean`、`Workflow.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`、`models/tooling/workflow.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。`MergePr.lean` の定理は #46 からの名前を保ち、`models/tooling/merge_pr.qnt` の不変条件を各定理の説明の `Quint:` の行で指します。
 - `verification/lean/FraktoryVerification/Quint/` は、Quint のモデルから生成した命題と、その証明です。Aeneas の生成物とは別の仕組みで、生成物は `Quint/Generated/` に置きます。翻訳の表と検査は [quint-lean.md](quint-lean.md) にあります。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
@@ -122,10 +126,18 @@ mise run verify-lean
 | `mutate_model::Expectation::other_item` と自己検査の対照 | どの入力でも panic せず、拒否できた変異の観測で宣言の項目を替える対照1や不変条件を1つ抜く対照2は拒否と判定されない。一方「落ちれば拒否」に退化した判定（`anyFailureRejects`）は対照1でも拒否と数えて自己検査で捕まる（Quint の `controlsAreNotRejected`） | `MutateModel.lean` の `other_item_spec`、`controlsAreNotRejected`、`selfCheckCatchesAnyFailureJudge` |
 | `mutate_model::Occurrence::of`、`mutate_model::MismatchAt::read` | どのバイト列でも panic しない | `MutateModel.lean` の `of_no_panic`、`read_no_panic` |
 | `mutate_model::changes::decide`、`Reason::runs`、`any_relevant` | どの入力でも panic せず、まだ観測していない項目だけを求め、base が空か `0` だけ・またはコミットでなければ必ず走らせ（`Reason.runs = ok true`）、飛ばす（`Reason.runs = ok false`）のは base が空でも `0` だけでもなくコミットかつ関係するファイルが未変更と観測したときだけ（Quint の `noBaseRuns`、`skipNeedsNoRelevantChange`） | `MutateModel.lean` の `decide_observe_spec`、`noBaseRuns`、`skipNeedsNoRelevantChange`、`any_relevant_no_panic` |
+| `workflow::trigger::decide` | 購読していないイベントは、式を見ずに NoRun（Quint の `unsubscribedNeverRuns`）。購読していれば、Evaluated は入口がどれも節の中にあり、どれかの値が真のときだけ、Skipped は入口がどれも節の中にあり、どの値も真でないときだけ（Quint の `evaluatedNeedsTruthyEntry`、`skippedNeedsNoTruthyEntry`、`subscribedValidRuns`） | `Workflow.lean` の `unsubscribedNeverRuns`、`evaluatedNeedsTruthyEntry` |
+| `workflow::trigger::evaluate` の節の値 | `!` は子が偽のときだけ真の真偽値、`&&` は左が真なら右の値で偽なら左の値、`\|\|` は左が真なら左の値で偽なら右の値、`==` と `!=` は左右が同じか違うかの真偽値。どの式の並びでも panic しない（Quint の `operatorsKeepTheirMeaning`） | `Workflow.lean` の `notIsBool`、`andKeepsAnOperand`、`orKeepsAnOperand`、`equalIsSame`、`notEqualIsNotSame`、`evaluate_no_panic` |
+| `workflow::trigger::Value::truthy`、`same` | 偽は `undefined`、`null`、`false`、`0`、空の文字列だけ。等しいのは同じ形で同じ中身のときだけで、`undefined` は `null` と等しくない（Quint の `undefinedIsNotNull`） | `Workflow.lean` の `truthy_spec`、`same_spec`、`undefinedIsNotNull` |
+| `workflow::trigger::subscribed` | 購読するのは、`on:` に名前があり、`types:` と `branches:` が書いていないか、action と base を含むときだけ（Quint の `subscribedNeedsFilters`、`listedWithoutFiltersSubscribes`） | `Workflow.lean` の `subscribedNeedsFilters` |
+| `workflow::test_merge`、`workflow::merge_group_head` | どの入力でも panic せず、テストマージと認めるのは base と head が空でないときだけ。マージキューの checkout を認めるのは、head が空でなく checkout と同じバイト列のときだけ（Quint の `testMergeNeedsBaseThenHead` の一部、`groupHeadNeedsSameCommit`） | `Workflow.lean` の `testMergeNeedsBaseAndHead`、`groupHeadNeedsSameCommit` |
+| `workflow::lean_changes::decide`、`Reason::runs`、`any_relevant`、`BaseSource::of` | どの入力でも panic せず、まだ観測していない項目だけを求め、base が空か `0` だけ・またはコミットでなければ必ず走らせ、飛ばすのは base がコミットで関係するファイルが変わっていないと観測したときだけで、そのときは必ず飛ばす（Quint の `leanNoBaseRuns`、`leanOtherEventsRun`、`leanSkipNeedsNoRelevantChange`、`leanUnchangedSkips`） | `Workflow.lean` の `lean_decide_observe_spec`、`leanNoBaseRuns`、`leanSkipNeedsNoRelevantChange`、`leanUnchangedSkips`、`lean_any_relevant_no_panic`、`of_no_panic` |
+| `workflow::all_succeeded`、`workflow::succeeded` | `Fraktory CI Gate` を通すのは、5つの結果がどれもちょうど `success` のときだけ。`Check unresolved comments` に success を載せるのは、再評価がちょうど `success` のときだけ（Quint の `gatePassesOnlyWhenAllSucceed`、`statusSuccessOnlyOnSuccess`） | `Workflow.lean` の `gatePassesOnlyWhenAllSucceed`、`statusSuccessOnlyOnSuccess`（補題 `equal_spec`） |
+| `workflow::queue_pr_number` | どの ref でも panic せず、番号を返すなら、番号は空でなく ref の中にある（Quint の `queueNumberNeedsQueueRef` の一部） | `Workflow.lean` の `queueNumberNeedsQueueRef` |
 
 単位の表と識別子の規則（`IsStart`、`IsContinue`、`IsIdentifier`）、マージの判断の結果の語の表（`OutcomeOf`）とマージの前の条件（`PassesBeforeMerge`）とキューに入ったこと（`QueuedAfterEveryCheck`）、検査ゲートの結果の語の表（`GateOutcomeOf`）と検査の失敗（`CheckFailed`）とすべての検査が通ったこと（`EveryCheckPassed`）は Rust の表や関数を参照せず、証明のファイルに仕様の値として直接書いています。検査ゲートの3つは、`models/tooling/gate.qnt` の `decision`、`checkFailed`、`everyCheckPassed` を写したものです。Rust の側を壊すと証明が落ちるようにするためです。
 
-証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、`gate` の行は #54、それ以外は PR2 で確認）。
+証明が実装の誤りを捕まえることも確かめています。次のように1か所ずつ壊すと、`mise run verify-lean` はそれぞれの証明の検査で失敗しました（`NodeId` の4行は #18 の PR3、`merge_pr::decide` の行は #46、`gate` の行は #54、`workflow` の行は #83、それ以外は PR2 で確認）。
 
 | 壊し方 | 落ちた証明 |
 | --- | --- |
@@ -141,6 +153,8 @@ mise run verify-lean
 | `gate::decide` の rust のゲートで、clippy の失敗を見ない（`Some(Run::Failed)` と `Some(Run::Passed)` の腕を `Some(_) => {}` の1つにまとめる）（#54） | `Gate.lean` の `decide_rust_failed` と `decide_rust_success`（`failedCheckNeverSucceeds` と `successNeedsEveryCheck` の補題） |
 | `gate::StderrPlan::new` で、理由の行を `STDERR_LIMIT` を超えるときだけ切る（#54） | `Gate.lean` の `new_spec`（理由の行が 9,799 バイト以下であることを示せない） |
 | `mutate_model::Verdict::rejected` の `&&` を `||` に緩める（#73） | `MutateModel.lean` の `rejected_spec`（`false.Matched`、`true.Passed`、`true.Unreadable`、`true.Differs` の 4 ケースで失敗） |
+| `workflow::trigger::Value::truthy` で、空の文字列（`Text(0)`）も真にする（#83） | `Workflow.lean` の `truthy_spec`（`Text` の場合で `¬↑a = 0` を示せない） |
+| `workflow::all_succeeded` で、Lean の結果を見ない（`succeeded(lean) \|\| succeeded(check)`）（#83） | `Workflow.lean` の `gatePassesOnlyWhenAllSucceed` |
 
 ## 導入方式の比較
 

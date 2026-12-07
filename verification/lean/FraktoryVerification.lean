@@ -5,4 +5,5 @@ import FraktoryVerification.Attractor.Timeout
 import FraktoryVerification.Tooling.Gate
 import FraktoryVerification.Tooling.MergePr
 import FraktoryVerification.Tooling.MutateModel
+import FraktoryVerification.Tooling.Workflow
 import FraktoryVerification.Quint.Generated.ValueRulesObligations

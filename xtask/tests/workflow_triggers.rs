@@ -1,0 +1,549 @@
+//! Compares `cargo xtask workflow-triggers` with `scripts/test-workflow-triggers.mjs` as it was before #83 (main at
+//! 20ceb35).
+//!
+//! - The outcome of every event of the table for each definition equals the matrix that the mjs printed
+//!   (`fixtures/workflow_triggers_matrix.tsv`).
+//! - The value of generated `if:` expressions for every event of the table equals what `evaluate` of the mjs gives,
+//!   run by node.
+//! - What the reader takes from the workflows of the repository and from generated variants of them equals what
+//!   `readDefinition` of the mjs takes.
+//!
+//! The expressions use the names that the workflows use, not the names of the prototype of a JavaScript object
+//! (`constructor`, `toString`), which the mjs would have read from the prototype.
+
+use std::{
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+};
+
+/// The functions and the table of events of `scripts/test-workflow-triggers.mjs` at 20ceb35 (lines 86-304), copied
+/// without change, and a main that prints what the command prints.
+const JAVASCRIPT: &str = r#"const TOKEN = /\s*(?:(?<str>'(?:[^']|'')*')|(?<op>&&|\|\||==|!=|[!().])|(?<name>[A-Za-z_][A-Za-z0-9_-]*))/y;
+
+function truthy(value) {
+  return !(value === null || value === undefined || value === false || value === 0 || value === '');
+}
+
+function looseEqual(left, right) {
+  if (typeof left === 'string' && typeof right === 'string') {
+    return left.toLowerCase() === right.toLowerCase();
+  }
+  return left === right;
+}
+
+function unwrap(expression) {
+  const text = expression.trim();
+  return text.startsWith('${{') && text.endsWith('}}') ? text.slice(3, -2).trim() : text;
+}
+
+function tokenize(source) {
+  const text = unwrap(source);
+  const tokens = [];
+  TOKEN.lastIndex = 0;
+  while (TOKEN.lastIndex < text.length) {
+    const start = TOKEN.lastIndex;
+    const match = TOKEN.exec(text);
+    if (!match) {
+      throw new Error(`式を読めない: ${JSON.stringify(text.slice(start, start + 20))}`);
+    }
+    const kind = Object.keys(match.groups).find((key) => match.groups[key] !== undefined);
+    tokens.push({ kind, text: match.groups[kind] });
+  }
+  return tokens;
+}
+
+// 起動条件で使う分だけの GitHub Actions の式（!、&&、||、==、!=、括弧、文字列、プロパティ）を評価する。
+function evaluate(expression, context) {
+  const tokens = tokenize(expression);
+  let pos = 0;
+  const peek = () => tokens[pos]?.text;
+  const take = (expected) => {
+    const token = tokens[pos];
+    if (expected !== undefined && token?.text !== expected) {
+      throw new Error(`${expected} のはずが ${token?.text}`);
+    }
+    pos += 1;
+    return token;
+  };
+
+  const primary = () => {
+    const { kind, text } = take();
+    if (text === '(') {
+      const result = disjunction();
+      take(')');
+      return result;
+    }
+    if (kind === 'str') {
+      return text.slice(1, -1).replaceAll("''", "'");
+    }
+    if (text === 'true' || text === 'false' || text === 'null') {
+      return { true: true, false: false, null: null }[text];
+    }
+    let result = context[text];
+    while (peek() === '.') {
+      take();
+      const key = take().text;
+      result = result !== null && typeof result === 'object' ? result[key] : null;
+    }
+    return result;
+  };
+
+  const unary = () => {
+    if (peek() === '!') {
+      take();
+      return !truthy(unary());
+    }
+    const left = primary();
+    if (peek() === '==' || peek() === '!=') {
+      const op = take().text;
+      const equal = looseEqual(left, primary());
+      return op === '==' ? equal : !equal;
+    }
+    return left;
+  };
+
+  const conjunction = () => {
+    let result = unary();
+    while (peek() === '&&') {
+      take();
+      const right = unary();
+      result = truthy(result) ? right : result;
+    }
+    return result;
+  };
+
+  const disjunction = () => {
+    let result = conjunction();
+    while (peek() === '||') {
+      take();
+      const right = conjunction();
+      result = truthy(result) ? result : right;
+    }
+    return result;
+  };
+
+  const result = disjunction();
+  if (pos !== tokens.length) {
+    throw new Error(`余った字句 ${peek()}`);
+  }
+  return result;
+}
+
+function flowList(block, key) {
+  const match = block.match(new RegExp(`^    ${key}: \\[(.*)\\]$`, 'm'));
+  return match ? match[1].split(',').map((item) => item.trim()) : null;
+}
+
+// ワークフローの on: の購読（イベントの名前から types と branches へ。書いていなければ null）と、
+// 入口ジョブ（needs を持たないジョブ）の if を取り出す。
+function readJobIf(block) {
+  const folded = block.match(/^ {4}if: >-\n((?: {6}.*\n)+)/m);
+  const inline = block.match(/^ {4}if: (?!>-)(.+)$/m);
+  if (folded) {
+    return folded[1]
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join(' ');
+  }
+  return inline ? inline[1] : '${{ true }}';
+}
+
+function readDefinition(text) {
+  const onBlock = text.match(/^on:\n((?:[ #].*\n|\n)*)/m)[1];
+  const triggers = new Map();
+  for (const [, name, block] of onBlock.matchAll(/^ {2}([a-z_]+):\n((?: {4}.*\n)*)/gm)) {
+    triggers.set(name, { types: flowList(block, 'types'), branches: flowList(block, 'branches') });
+  }
+  const jobsBlock = text.match(/^jobs:\n([\s\S]*)$/m)[1];
+  const entryJobIfs = [];
+  for (const [, block] of jobsBlock.matchAll(/^ {2}[a-z0-9_-]+:\n((?: {4}.*\n|\n)*)/gm)) {
+    if (!/^ {4}needs:/m.test(block)) {
+      entryJobIfs.push(readJobIf(block));
+    }
+  }
+  return { triggers, entryJobIfs };
+}
+
+function sender(login) {
+  return { login, type: login.endsWith('[bot]') ? 'Bot' : 'User' };
+}
+
+function prEvent(action, login, { base = 'main', changes } = {}) {
+  return ['pull_request', { action, sender: sender(login), changes, pull_request: { number: 42, base: { ref: base } } }];
+}
+
+function review(action, login, body) {
+  return ['pull_request_review', { action, sender: sender(login), pull_request: { number: 42 }, review: { body } }];
+}
+
+function reviewComment(action, login) {
+  return [
+    'pull_request_review_comment',
+    { action, sender: sender(login), pull_request: { number: 42 }, comment: { user: { login }, body: 'x' } },
+  ];
+}
+
+function comment(action, login, body) {
+  return [
+    'issue_comment',
+    {
+      action,
+      sender: sender(login),
+      issue: { number: 42, pull_request: { url: 'u' } },
+      comment: { user: { login }, body },
+    },
+  ];
+}
+
+function mergeGroup(action) {
+  return ['merge_group', { action, sender: sender('github-merge-queue[bot]') }];
+}
+
+function other(eventName, login) {
+  return [eventName, { sender: sender(login) }];
+}
+
+const SUMMARY = '<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\nWalkthrough';
+
+const EVENTS = [
+  ['人の push', prEvent('synchronize', 'j5ik2o'), 'evaluated'],
+  ['ボットの push', prEvent('synchronize', 'renovate[bot]'), 'evaluated'],
+  ['PR を開く', prEvent('opened', 'j5ik2o'), 'evaluated'],
+  ['PR を再び開く', prEvent('reopened', 'j5ik2o'), 'evaluated'],
+  ['draft を ready にする', prEvent('ready_for_review', 'j5ik2o'), 'no run'],
+  ['PR の本文の編集', prEvent('edited', 'j5ik2o', { changes: { body: { from: '前の本文' } } }), 'skipped'],
+  ['PR のタイトルの編集', prEvent('edited', 'j5ik2o', { changes: { title: { from: '前のタイトル' } } }), 'skipped'],
+  [
+    'base を main に付け替える',
+    prEvent('edited', 'j5ik2o', { changes: { base: { ref: { from: 'feature' }, sha: { from: 'abc' } } } }),
+    'evaluated',
+  ],
+  ['main 以外へ向けた PR への push', prEvent('synchronize', 'j5ik2o', { base: 'feature' }), 'no run'],
+  ['ボットの本文のあるレビュー', review('submitted', 'coderabbitai[bot]', 'Actionable comments posted: 2'), 'evaluated'],
+  ['ボットのスレッドへの返信', review('submitted', 'coderabbitai[bot]', null), 'evaluated'],
+  ['ボットの本文を省いた新しい指摘のレビュー', review('submitted', 'coderabbitai[bot]', null), 'evaluated'],
+  ['ボットの本文が空のレビュー', review('submitted', 'coderabbitai[bot]', ''), 'evaluated'],
+  ['ボットのスレッドへの返信のコメント', reviewComment('created', 'coderabbitai[bot]'), 'no run'],
+  ['人のスレッドへの返信のコメント', reviewComment('created', 'j5ik2o'), 'no run'],
+  ['ボットのレビューの編集', review('edited', 'coderabbitai[bot]', 'Actionable comments posted: 2'), 'evaluated'],
+  ['ボットの本文の無いレビューの却下', review('dismissed', 'coderabbitai[bot]', null), 'evaluated'],
+  ['人のスレッドへの返信', review('submitted', 'j5ik2o', null), 'evaluated'],
+  ['人のレビューでの対応済み', review('submitted', 'j5ik2o', '対応済み：直した'), 'evaluated'],
+  ['人のトップレベルの対応済み', comment('created', 'j5ik2o', '対応済み：直した'), 'no run'],
+  ['CodeRabbit の要約の編集', comment('edited', 'coderabbitai[bot]', SUMMARY), 'no run'],
+  ['Codex のトップレベルのコメント', comment('created', 'chatgpt-codex-connector[bot]', 'Codex Review'), 'no run'],
+  ['マージキューの検査', mergeGroup('checks_requested'), 'evaluated'],
+  ['毎日の再評価', other('schedule', 'j5ik2o'), 'evaluated'],
+  ['手で流す評価', other('workflow_dispatch', 'j5ik2o'), 'evaluated'],
+];
+
+function render(value) {
+  if (value === undefined) return 'undefined';
+  if (value === null) return 'null';
+  if (typeof value === 'boolean' || typeof value === 'number') return String(value);
+  if (typeof value === 'string') return `text:${value.toLowerCase()}`;
+  return 'object';
+}
+
+const input = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
+const lines = [];
+if (input.mode === 'eval') {
+  input.expressions.forEach((expression, index) => {
+    for (const [name, [eventName, payload]] of EVENTS) {
+      let line;
+      try {
+        line = render(evaluate(expression, { github: { event_name: eventName, event: payload }, inputs: {} }));
+      } catch {
+        line = 'error';
+      }
+      lines.push(`${index}\t${name}\t${line}`);
+    }
+  });
+} else {
+  for (const text of input.texts) {
+    let definition;
+    try {
+      definition = readDefinition(text);
+    } catch {
+      lines.push('error', '---');
+      continue;
+    }
+    const list = (items) => (items === null ? 'null' : items.join('|'));
+    for (const name of [...definition.triggers.keys()].sort()) {
+      const filter = definition.triggers.get(name);
+      lines.push(`on\t${name}\t${list(filter.types)}\t${list(filter.branches)}`);
+    }
+    for (const jobIf of definition.entryJobIfs) {
+      lines.push(`if\t${jobIf}`);
+    }
+    lines.push('---');
+  }
+}
+console.log(lines.join('\n'));
+"#;
+
+fn xtask() -> Command {
+  Command::new(env!("CARGO_BIN_EXE_xtask"))
+}
+
+fn root() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask is in the repository").to_path_buf()
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+  let dir = std::env::temp_dir().join(format!("xtask-workflow-triggers-{name}-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&dir);
+  fs::create_dir_all(&dir).expect("temporary directory");
+  dir
+}
+
+/// Runs the copy of the mjs on the input, given as JSON.
+fn node(dir: &Path, input: &str) -> String {
+  let script = dir.join("oracle.cjs");
+  let data = dir.join("input.json");
+  fs::write(&script, JAVASCRIPT).expect("script is written");
+  fs::write(&data, input).expect("input is written");
+  let output = Command::new("node").arg(&script).arg(&data).output().expect("node runs");
+  assert!(output.status.success(), "node failed: {}", String::from_utf8_lossy(&output.stderr));
+  String::from_utf8(output.stdout).expect("node prints UTF-8")
+}
+
+fn json_string(text: &str) -> String {
+  let mut out = String::from("\"");
+  for c in text.chars() {
+    match c {
+      | '"' => out.push_str("\\\""),
+      | '\\' => out.push_str("\\\\"),
+      | '\n' => out.push_str("\\n"),
+      | '\t' => out.push_str("\\t"),
+      | '\r' => out.push_str("\\r"),
+      | c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+      | c => out.push(c),
+    }
+  }
+  out.push('"');
+  out
+}
+
+fn json_list(items: &[String]) -> String {
+  format!("[{}]", items.iter().map(|item| json_string(item)).collect::<Vec<_>>().join(","))
+}
+
+/// A xorshift generator, so that the cases are the same on every run.
+struct Random(u64);
+
+impl Random {
+  fn next(&mut self) -> u64 {
+    self.0 ^= self.0 << 13;
+    self.0 ^= self.0 >> 7;
+    self.0 ^= self.0 << 17;
+    self.0
+  }
+
+  fn below(&mut self, n: usize) -> usize {
+    usize::try_from(self.next() % n as u64).expect("below n")
+  }
+
+  fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+    items[self.below(items.len())]
+  }
+}
+
+const ATOMS: &[&str] = &[
+  "github.event_name",
+  "github.event.action",
+  "github.event.changes.base",
+  "github.event.changes",
+  "github.event.changes.body.from",
+  "github.event.sender.type",
+  "github.event.sender.login",
+  "github.event.review.body",
+  "github.event.review",
+  "github.event.pull_request.number",
+  "github.event.pull_request.base.ref",
+  "github.event.issue.pull_request",
+  "github.event.comment.body",
+  "github.event.missing.x",
+  "github.event_name.length",
+  "github",
+  "inputs",
+  "inputs.wait_for_other_checks",
+  "unknown",
+  "unknown.y",
+  "'merge_group'",
+  "'MERGE_GROUP'",
+  "'pull_request'",
+  "'edited'",
+  "'Bot'",
+  "'bot'",
+  "''",
+  "'it''s'",
+  "'main'",
+  "'synchronize'",
+  "true",
+  "false",
+  "null",
+];
+
+const NOISE: &[&str] = &["=", ")", "(", ".", "'open", "1", "&", "|", "!", "==", "&&", "a b", "'a''", "$"];
+
+const SPACES: &[&str] = &["", " ", "  ", "\t", "\n "];
+
+fn expression(random: &mut Random, depth: usize) -> String {
+  if depth == 0 {
+    return random.pick(ATOMS).to_owned();
+  }
+  match random.below(9) {
+    | 0 => random.pick(ATOMS).to_owned(),
+    | 1 => {
+      let space = random.pick(SPACES);
+      format!("!{space}{}", expression(random, depth - 1))
+    },
+    | 2 => {
+      let left = expression(random, depth - 1);
+      let space = random.pick(SPACES);
+      format!("{left} &&{space}{}", expression(random, depth - 1))
+    },
+    | 3 => {
+      let left = expression(random, depth - 1);
+      let space = random.pick(SPACES);
+      format!("{left}{space}||{}", expression(random, depth - 1))
+    },
+    | 4 => format!("{} == {}", random.pick(ATOMS), random.pick(ATOMS)),
+    | 5 => format!("{}{}!={}", random.pick(ATOMS), random.pick(SPACES), random.pick(ATOMS)),
+    | 6 => {
+      let space = random.pick(SPACES);
+      format!("({space}{})", expression(random, depth - 1))
+    },
+    | 7 => format!("! {} == {}", random.pick(ATOMS), random.pick(ATOMS)),
+    | _ => {
+      let left = expression(random, depth - 1);
+      format!("{left} {}", random.pick(NOISE))
+    },
+  }
+}
+
+fn expressions() -> Vec<String> {
+  let mut random = Random(0x9e37_79b9_7f4a_7c15);
+  let mut found: Vec<String> = (0..1500)
+    .map(|index| {
+      let text = expression(&mut random, 1 + index % 4);
+      if random.below(4) == 0 {
+        format!("${{{{ {text} }}}}")
+      } else {
+        text
+      }
+    })
+    .collect();
+  // The `if:` of Review Thread Resolution and the condition of the negative control.
+  found.push(
+    "${{ github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base) }}"
+      .to_owned(),
+  );
+  found.push("${{ github.event_name == 'merge_group' }}".to_owned());
+  found.push(
+    "!(github.event.sender.type == 'Bot' && github.event_name == 'pull_request_review' && github.event.action == 'submitted' && !github.event.review.body)"
+      .to_owned(),
+  );
+  found
+}
+
+#[test]
+fn every_check_passes_on_the_current_workflow() {
+  let output = xtask().arg("workflow-triggers").current_dir(root()).output().expect("xtask runs");
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  assert!(output.status.success(), "{stdout}{}", String::from_utf8_lossy(&output.stderr));
+  assert!(stdout.contains("ℹ tests 6\nℹ pass 6\nℹ fail 0"), "{stdout}");
+}
+
+#[test]
+fn the_matrix_equals_the_matrix_of_the_mjs() {
+  let output = xtask().args(["workflow-triggers", "--matrix"]).current_dir(root()).output().expect("xtask runs");
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let expected = fs::read_to_string(root().join("xtask/tests/fixtures/workflow_triggers_matrix.tsv")).expect("fixture");
+  assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+}
+
+#[test]
+fn expressions_evaluate_as_in_the_mjs() {
+  let dir = temp_dir("eval");
+  let cases = expressions();
+  let expected = node(&dir, &format!("{{\"mode\":\"eval\",\"expressions\":{}}}", json_list(&cases)));
+  let output = xtask().arg("workflow-triggers").arg("--eval").args(&cases).output().expect("xtask runs");
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let actual = String::from_utf8(output.stdout).expect("UTF-8");
+  // A string value may hold a newline (the summary of CodeRabbit), so a line without an index belongs to the case
+  // before it.
+  let mut index = 0;
+  for (want, got) in expected.lines().zip(actual.lines()) {
+    index = want.split('\t').next().and_then(|index| index.parse().ok()).unwrap_or(index);
+    assert_eq!(got, want, "expression {:?}", cases[index]);
+  }
+  assert_eq!(expected.lines().count(), actual.lines().count());
+  let _ = fs::remove_dir_all(dir);
+}
+
+/// Variants of the workflows: a line dropped, doubled, moved by a space, turned into a comment, given trailing
+/// spaces, or an `if:` folded with `>-` or broken.
+fn variants(texts: &[String]) -> Vec<String> {
+  let mut random = Random(0x2545_f491_4f6c_dd1d);
+  let mut found = Vec::new();
+  for text in texts {
+    let lines: Vec<&str> = text.split('\n').collect();
+    for _ in 0..40 {
+      let mut copy: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+      let at = random.below(copy.len());
+      match random.below(7) {
+        | 0 => {
+          copy.remove(at);
+        },
+        | 1 => copy.insert(at, copy[at].clone()),
+        | 2 => copy[at] = format!(" {}", copy[at]),
+        | 3 => copy[at] = copy[at].strip_prefix(' ').unwrap_or(&copy[at]).to_owned(),
+        | 4 => copy[at] = format!("# {}", copy[at]),
+        | 5 => {
+          if let Some(rest) = copy[at].strip_prefix("    if: ") {
+            let rest = rest.to_owned();
+            copy[at] = "    if: >-".to_owned();
+            copy.insert(at + 1, format!("      {rest}"));
+            copy.insert(at + 2, String::new());
+          } else {
+            copy[at] = "    if: >-".to_owned();
+          }
+        },
+        | _ => copy[at] = format!("{}  ", copy[at]),
+      }
+      found.push(copy.join("\n"));
+    }
+  }
+  found
+}
+
+#[test]
+fn the_reader_reads_as_the_mjs() {
+  let dir = temp_dir("read");
+  let mut texts: Vec<String> = fs::read_dir(root().join(".github/workflows"))
+    .expect("workflows")
+    .map(|entry| fs::read_to_string(entry.expect("entry").path()).expect("workflow"))
+    .collect();
+  texts.sort();
+  let cases: Vec<String> = texts.iter().cloned().chain(variants(&texts)).collect();
+  let expected = node(&dir, &format!("{{\"mode\":\"read\",\"texts\":{}}}", json_list(&cases)));
+  let mut actual = String::new();
+  for (index, text) in cases.iter().enumerate() {
+    let path = dir.join(format!("{index}.yml"));
+    fs::write(&path, text).expect("variant is written");
+    let output = xtask().args(["workflow-triggers", "--read"]).arg(&path).output().expect("xtask runs");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    actual.push_str(&String::from_utf8(output.stdout).expect("UTF-8"));
+    actual.push_str("---\n");
+  }
+  let expected: Vec<&str> = expected.split("---\n").collect();
+  let actual: Vec<&str> = actual.split("---\n").collect();
+  for (index, (want, got)) in expected.iter().zip(&actual).enumerate() {
+    assert_eq!(got, want, "variant {index}:\n{}", cases.get(index).map_or("", String::as_str));
+  }
+  let _ = fs::remove_dir_all(dir);
+}
