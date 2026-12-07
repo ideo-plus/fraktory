@@ -3,6 +3,8 @@
  *
  *   node scripts/mutate-model.mjs models/attractor/value_rules.mutants.json
  *
+ * 定義の package は MBT の driver を持つ crate（省略すると fraktory-domain）、test はその driver のテストの名前。
+ *
  * 変異を「拒否できた」と数えるのは、次の両方が宣言と一致したときだけ。
  * - 違反した不変条件の集合（quint verify）が violated_invariants と完全に一致する。
  * - MBT（cargo test）が失敗し、最初に食い違った action と項目が expect.mbt と一致する。
@@ -79,6 +81,9 @@ function loadDefinition(path) {
     if (typeof definition[key] !== 'string' || definition[key] === '') {
       throw new DefinitionError(`${key} がない`);
     }
+  }
+  if (definition.package !== undefined && (typeof definition.package !== 'string' || definition.package === '')) {
+    throw new DefinitionError('package が空でない文字列でない');
   }
   containedPath(root, definition.spec);
   for (const key of ['actions', 'invariants', 'state_fields', 'mutants']) {
@@ -214,7 +219,7 @@ function firstMismatch(output) {
 function observeMbt(copy, definition) {
   const { status, output } = run(
     'cargo',
-    ['test', '-p', 'fraktory-domain', '--test', definition.test, '--locked'],
+    ['test', '-p', definition.package ?? 'fraktory-domain', '--test', definition.test, '--locked'],
     {
       cwd: copy,
       // 依存の再ビルドを避けるため、リポジトリの target を共有する。QUINT_VERBOSE は action の名前を出させるため。

@@ -57,31 +57,45 @@ description = "gh をスタブに差し替え、マージ工程の merge-pr.sh �
 run = "scripts/takt/test-merge-pr.sh"
 
 [tasks.test-model]
-description = "Attractor の参照モデル（Shape→HandlerType、総実行回数、Timeout のミリ秒、EdgeWeight の比較）と Rust の値オブジェクトを照合する"
+description = "Attractor の参照モデル（Shape→HandlerType、総実行回数、Timeout のミリ秒、EdgeWeight の比較）と Rust の値オブジェクトを照合し、検査ゲートの参照モデルと gate の判断を照合する"
 depends = ["check-model"]
-run = "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --nocapture"
+run = [
+  "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --nocapture",
+  "cargo test -p fraktory-tool-decision --test gate_mbt --locked -- --nocapture",
+]
 
 [tasks.test-model-random]
-description = "種をランダムにして、Attractor の参照モデルと Rust の値オブジェクトを多くの操作列で照合する（QUINT_SEED で種を固定できる）"
+description = "種をランダムにして、参照モデル（Attractor と検査ゲート）と Rust を多くの操作列で照合する（QUINT_SEED で種を固定できる）"
 depends = ["check-model"]
-run = "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --ignored --nocapture"
+run = [
+  "cargo test -p fraktory-domain --test value_rules_mbt --locked -- --ignored --nocapture",
+  "cargo test -p fraktory-tool-decision --test gate_mbt --locked -- --ignored --nocapture",
+]
 
 [tasks.check-model]
-description = "Attractor の Quint モデルを型検査する"
+description = "Attractor と検査ゲートの Quint モデルを型検査する"
 run = [
   "quint typecheck models/attractor/types.qnt",
   "quint typecheck models/attractor/value_rules.qnt",
+  "quint typecheck models/tooling/gate.qnt",
 ]
 
 [tasks.verify-model]
-description = "Attractor の参照モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）"
+description = "Attractor と検査ゲートの参照モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）。ゲートの不変条件は帰納的な不変条件としても確かめる"
 depends = ["check-model"]
-run = "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant valueRulesInvariant models/attractor/value_rules.qnt"
+run = [
+  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant valueRulesInvariant models/attractor/value_rules.qnt",
+  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant gateInvariant models/tooling/gate.qnt",
+  "quint verify --inductive-invariant gateInductive models/tooling/gate.qnt",
+]
 
 [tasks.mutate-model]
 description = ".qnt の変異を、モデル検査と MBT の再生で、宣言した不変条件と最初に食い違った action・項目で拒否できるかを確かめる"
 depends = ["check-model"]
-run = "node scripts/mutate-model.mjs models/attractor/value_rules.mutants.json"
+run = [
+  "node scripts/mutate-model.mjs models/attractor/value_rules.mutants.json",
+  "node scripts/mutate-model.mjs models/tooling/gate.mutants.json",
+]
 
 # 次の2つのタスクの道具は、必須の検査の mise install に含めないよう、タスクだけが使う道具として固定する。
 # Lean の版を変えるときは、両方のタスクと verification/lean/lean-toolchain を揃える。揃っていなければスクリプトが止める。

@@ -110,6 +110,23 @@ module gate {
     ["   translate crates/fraktory-domainx y", "  translate crates/fraktory-tool-decision fraktory_tool_decision x"],
   )
 
+  // 変更したファイルの組。どのゲートにも対象が無い組と、ゲートごとに対象の有無が分かれる組を、同じくらいの数だけ置く。
+  // PATHS のすべての部分集合から選ぶと、対象が1つも無い組はほとんど選ばれない。
+  pure val CHANGE_SETS: Set[Set[str]] = Set(
+    Set(),
+    Set("models/attractor/value_rules.qnt.md", "scripts/qnt"),
+    Set("crates/fraktory-domain/Cargo.toml"),
+    Set("verification/lean/FraktoryVerification/Tooling/Gate.lean"),
+    Set("verification/lean", "verification/leanx/a.lean"),
+    Set("crates/fraktory-domain/tests/node_id.rs"),
+    Set("crates/fraktory-domain/src/attractor.rs"),
+    Set("crates/fraktory-domain/src.rs", "crates/src/lib.rs"),
+    Set("crates/fraktory-domainx/src/lib.rs"),
+    Set("crates/fraktory-domain/src/attractor/node_id.rs", "models/tooling/gate.qnt"),
+    Set("models/tooling/gate.qnt"),
+    Set("xtask/src/gate.rs", "crates/fraktory-tool-decision/src/gate.rs"),
+  )
+
   pure val MUTANTS_STATUSES: Set[int] = Set(0, 1, 2, 3, 4, 101)
 
   pure def isPrefix(prefix: List[str], l: List[str]): bool =
@@ -247,7 +264,7 @@ module gate {
   action runGate = {
     nondet gate_text = GATES.map(gateName).oneOf()
     nondet g = GATES.filter(candidate => gateName(candidate) == gate_text).oneOf()
-    nondet changed = PATHS.keys().powerset().oneOf()
+    nondet changed = CHANGE_SETS.oneOf()
     nondet script = SCRIPTS.oneOf()
     nondet red_tests = Set(true, false).oneOf()
     nondet failure_points_at_change = Set(true, false).oneOf()
