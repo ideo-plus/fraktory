@@ -13,6 +13,8 @@ repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp "${1:-$repo_root/scripts/takt/gate.sh}" "$work/gate.sh"
+# gate.sh は xtask を動かす入口なので、xtask をビルドするワークスペースを渡す（#54 の前の gate.sh はこれを読まない）。
+export FRAKTORY_TOOLS_WORKSPACE=$repo_root
 failures=0
 goal=takt/20261204T1119-goal-766770eb
 # タスクのブランチの名前にも -goal- が入りうる。ゴールのブランチと取り違えないことも確かめる。
