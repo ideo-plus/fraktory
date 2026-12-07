@@ -240,6 +240,7 @@ fn mutate_model_wraps_quint_verify_with_heavy_queue_when_local() {
     .env_remove("CI")
     .env_remove("HEAVY_QUEUE_HELD")
     .env_remove("FRAKTORY_APALACHE_SLOT")
+    .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
     .output()
     .expect("xtask runs");
   assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
@@ -284,6 +285,7 @@ fn mutate_model_reports_timeout_reason_on_exit_code_124() {
     .env_remove("CI")
     .env_remove("HEAVY_QUEUE_HELD")
     .env_remove("FRAKTORY_APALACHE_SLOT")
+    .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
     .output()
     .expect("xtask runs");
   assert_eq!(output.status.code(), Some(1));
