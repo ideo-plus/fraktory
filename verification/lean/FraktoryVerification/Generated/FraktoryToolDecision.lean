@@ -5549,7 +5549,7 @@ def workflow.trivy.finding.Finding.counted
   (self : workflow.trivy.finding.Finding) : Result Bool := do
   match self.section with
   | workflow.trivy.section.Section.Vulnerability => ok true
-  | workflow.trivy.section.Section.Misconfiguration => ok self.status_fail
+  | workflow.trivy.section.Section.Misconfiguration => ok true
   | workflow.trivy.section.Section.Secret => ok true
 
 /-- [fraktory_tool_decision::workflow::trivy::decide::any_counted]: loop body 0:

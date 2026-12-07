@@ -30,7 +30,7 @@ impl Finding {
   pub const fn counted(self) -> bool {
     match self.section {
       | Section::Vulnerability | Section::Secret => true,
-      | Section::Misconfiguration => self.status_fail,
+      | Section::Misconfiguration => true,
     }
   }
 }
