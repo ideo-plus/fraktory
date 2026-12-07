@@ -52,7 +52,7 @@ mise trust
 mise run verify-lean
 ```
 
-`heavy-queue` を使う環境では、`mise run verify-lean` や `mise run lean-build` を `heavy-queue run -- ...` で包んで実行します。`heavy-queue` は入れ子にしません。詳細は [aeneas-guide.md](aeneas-guide.md) の「コマンドの流し方」にあります。
+`heavy-queue` を使う環境では、`mise run verify-lean` や `mise run lean-build` を `heavy-queue run --exclusive -- ...` で包んで実行します。`heavy-queue` は入れ子にしません。詳細は [aeneas-guide.md](aeneas-guide.md) の「コマンドの流し方」にあります。
 
 `verify-lean` は Lean のファイルを生成し直してから証明を検査します。Rust のコードを変えたら、生成し直されたファイルもコミットします。用途に合わせて、次の形でも実行できます。
 

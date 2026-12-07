@@ -89,21 +89,12 @@ run = [
 [tasks.verify-model]
 description = "Attractor、検査ゲート、変異検査、マージ工程の参照モデルの不変条件を Apalache で検査する（QUINT_VERIFY_MAX_STEPS で深さを変える）。ゲートと変異検査の不変条件は帰納的な不変条件としても確かめる"
 depends = ["check-model"]
-run = [
-  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant valueRulesInvariant models/attractor/value_rules.qnt",
-  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant gateInvariant models/tooling/gate.qnt",
-  "quint verify --inductive-invariant gateInductive models/tooling/gate.qnt",
-  "quint verify --inductive-invariant mutateModelInductive models/tooling/mutate_model.qnt",
-  "quint verify --max-steps ${QUINT_VERIFY_MAX_STEPS:-5} --invariant mergePrInvariant models/tooling/merge_pr.qnt",
-]
+run = "cargo xtask verify-model"
 
 [tasks.mutate-model]
 description = ".qnt の変異を、モデル検査と MBT の再生で、宣言した不変条件と最初に食い違った action・項目で拒否できるかを確かめる。判断は crates/fraktory-tool-decision の mutate_model にある"
 depends = ["check-model"]
-run = [
-  "cargo xtask mutate-model models/attractor/value_rules.mutants.json",
-  "cargo xtask mutate-model models/tooling/gate.mutants.json",
-]
+run = "cargo xtask mutate-model models/attractor/value_rules.mutants.json models/tooling/gate.mutants.json"
 
 # 次の2つのタスク（と quint-lean タスク）の道具は、必須の検査の mise install に含めないよう、タスクだけが使う道具として固定する。
 # Lean の版を変えるときは、両方のタスクと verification/lean/lean-toolchain を揃える。揃っていなければスクリプトが止める。
