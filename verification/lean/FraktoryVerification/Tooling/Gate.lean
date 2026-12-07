@@ -26,6 +26,8 @@ namespace fraktory_tool_decision
 open gate.gate_kind gate.observations gate.reason gate.outcome gate.step gate.run gate.need gate.check
 open gate.target_rule
 
+deriving instance DecidableEq for gate.gate_kind.GateKind
+
 /-- 理由ごとの結果の語。`gate.qnt` の `decision` が返す組の1つ目。 -/
 def GateOutcomeOf : Reason → Outcome
   | .Red | .RustPassed | .QuintPassed | .QntMutantsRejected | .LeanPassed | .AllMutantsCaught => .Success
@@ -60,10 +62,152 @@ theorem Reason.outcome_spec (r : Reason) : Reason.outcome r ⦃ x => x = GateOut
   unfold Reason.outcome
   cases r <;> simp [GateOutcomeOf]
 
+/-! ### ゲートごとの判断
+
+`decide` は、ゲートごとの関数（`decide_red` など）に振り分けるだけである。性質はゲートごとに示し、`decide` の定理は
+ゲートで場合分けしてそれらを使う（全部を一度に展開すると、Lean の whnf が heartbeat の上限に達する）。
+どの補題も、関数を展開して `match` と `if` を残らず場合分けし、観測の仮定と矛盾する枝を `simp_all` で閉じる。 -/
+
+/-- ゲートごとの関数の `match` と `if` を残らず場合分けし、仮定から各枝を閉じる。 -/
+local macro "gate_cases" : tactic =>
+  `(tactic| ((repeat' split) <;> simp_all [GateOutcomeOf, CheckFailed, EveryCheckPassed, gate.decide.MUTANTS_TIMED_OUT]
+    <;> first | scalar_tac | rfl))
+
+theorem decide_red_no_panic (o : Observations) : gate.decide.decide_red o ⦃ _ => True ⦄ := by
+  unfold gate.decide.decide_red
+  gate_cases
+
+theorem decide_red_failed (o : Observations) (hf : CheckFailed .Red o) :
+    gate.decide.decide_red o ⦃ s => ∀ r, s = .Finish r →
+      GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
+  simp only [CheckFailed] at hf
+  unfold gate.decide.decide_red
+  gate_cases
+
+theorem decide_red_success (o : Observations) :
+    gate.decide.decide_red o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .Red o ⦄ := by
+  unfold gate.decide.decide_red
+  gate_cases
+
+theorem decide_red_no_target (o : Observations) (ht : o.targets = some false) :
+    gate.decide.decide_red o ⦃ s => ∃ r, s = .Finish r ∧ GateOutcomeOf r = Outcome.Retry ⦄ := by
+  unfold gate.decide.decide_red
+  simp [ht, GateOutcomeOf]
+
+theorem decide_rust_no_panic (o : Observations) : gate.decide.decide_rust o ⦃ _ => True ⦄ := by
+  unfold gate.decide.decide_rust
+  gate_cases
+
+theorem decide_rust_failed (o : Observations) (hf : CheckFailed .Rust o) :
+    gate.decide.decide_rust o ⦃ s => ∀ r, s = .Finish r →
+      GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
+  simp only [CheckFailed] at hf
+  unfold gate.decide.decide_rust
+  gate_cases
+
+theorem decide_rust_success (o : Observations) :
+    gate.decide.decide_rust o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .Rust o ⦄ := by
+  unfold gate.decide.decide_rust
+  gate_cases
+
+theorem decide_quint_no_panic (o : Observations) : gate.decide.decide_quint o ⦃ _ => True ⦄ := by
+  unfold gate.decide.decide_quint
+  gate_cases
+
+theorem decide_quint_failed (o : Observations) (hf : CheckFailed .Quint o) :
+    gate.decide.decide_quint o ⦃ s => ∀ r, s = .Finish r →
+      GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
+  simp only [CheckFailed] at hf
+  unfold gate.decide.decide_quint
+  gate_cases
+
+theorem decide_quint_success (o : Observations) :
+    gate.decide.decide_quint o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .Quint o ⦄ := by
+  unfold gate.decide.decide_quint
+  gate_cases
+
+theorem decide_quint_no_target (o : Observations) (ht : o.targets = some false) :
+    gate.decide.decide_quint o ⦃ s => ∃ r, s = .Finish r ∧ GateOutcomeOf r = Outcome.Skipped ⦄ := by
+  unfold gate.decide.decide_quint
+  simp [ht, GateOutcomeOf]
+
+theorem decide_qnt_mutants_no_panic (o : Observations) : gate.decide.decide_qnt_mutants o ⦃ _ => True ⦄ := by
+  unfold gate.decide.decide_qnt_mutants
+  gate_cases
+
+theorem decide_qnt_mutants_failed (o : Observations) (hf : CheckFailed .QntMutants o) :
+    gate.decide.decide_qnt_mutants o ⦃ s => ∀ r, s = .Finish r →
+      GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
+  simp only [CheckFailed] at hf
+  unfold gate.decide.decide_qnt_mutants
+  gate_cases
+
+theorem decide_qnt_mutants_success (o : Observations) :
+    gate.decide.decide_qnt_mutants o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .QntMutants o ⦄ := by
+  unfold gate.decide.decide_qnt_mutants
+  gate_cases
+
+theorem decide_qnt_mutants_no_target (o : Observations) (ht : o.targets = some false) :
+    gate.decide.decide_qnt_mutants o ⦃ s => ∃ r, s = .Finish r ∧ GateOutcomeOf r = Outcome.Skipped ⦄ := by
+  unfold gate.decide.decide_qnt_mutants
+  simp [ht, GateOutcomeOf]
+
+theorem decide_lean_no_panic (o : Observations) : gate.decide.decide_lean o ⦃ _ => True ⦄ := by
+  unfold gate.decide.decide_lean
+  gate_cases
+
+theorem decide_lean_failed (o : Observations) (hf : CheckFailed .Lean o) :
+    gate.decide.decide_lean o ⦃ s => ∀ r, s = .Finish r →
+      GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
+  simp only [CheckFailed] at hf
+  unfold gate.decide.decide_lean
+  gate_cases
+
+theorem decide_lean_success (o : Observations) :
+    gate.decide.decide_lean o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .Lean o ⦄ := by
+  unfold gate.decide.decide_lean
+  gate_cases
+
+theorem decide_lean_no_target (o : Observations) (ht : o.targets = some false) :
+    gate.decide.decide_lean o ⦃ s => ∃ r, s = .Finish r ∧ GateOutcomeOf r = Outcome.Skipped ⦄ := by
+  unfold gate.decide.decide_lean
+  simp [ht, GateOutcomeOf]
+
+theorem decide_mutants_no_panic (o : Observations) : gate.decide.decide_mutants o ⦃ _ => True ⦄ := by
+  unfold gate.decide.decide_mutants
+  gate_cases
+
+theorem decide_mutants_failed (o : Observations) (hf : CheckFailed .Mutants o) :
+    gate.decide.decide_mutants o ⦃ s => ∀ r, s = .Finish r →
+      GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
+  simp only [CheckFailed] at hf
+  unfold gate.decide.decide_mutants
+  -- 終了コード 0 の枝では、hf の `0 ≠ 0` が矛盾する。
+  (repeat' split) <;> simp_all [GateOutcomeOf, gate.decide.MUTANTS_TIMED_OUT]
+  exact absurd rfl hf
+
+theorem decide_mutants_success (o : Observations) :
+    gate.decide.decide_mutants o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed .Mutants o ⦄ := by
+  unfold gate.decide.decide_mutants
+  gate_cases
+
+theorem decide_mutants_no_target (o : Observations) (ht : o.targets = some false) :
+    gate.decide.decide_mutants o ⦃ s => ∃ r, s = .Finish r ∧ GateOutcomeOf r = Outcome.Skipped ⦄ := by
+  unfold gate.decide.decide_mutants
+  simp [ht, GateOutcomeOf]
+
+/-! ### `decide` の性質 -/
+
 /-- `decide` はどの入力でも panic しない。 -/
 theorem decide_no_panic (g : GateKind) (o : Observations) : gate.decide.decide g o ⦃ _ => True ⦄ := by
   unfold gate.decide.decide
-  cases g <;> simp only <;> step*
+  cases g
+  · exact decide_red_no_panic o
+  · exact decide_rust_no_panic o
+  · exact decide_quint_no_panic o
+  · exact decide_qnt_mutants_no_panic o
+  · exact decide_lean_no_panic o
+  · exact decide_mutants_no_panic o
 
 /-- 対象のファイルが1つも無いゲートは、red なら RETRY、rust 以外のほかのゲートなら SKIPPED で終わる。
 どちらも SUCCESS ではない。
@@ -71,9 +215,15 @@ theorem decide_no_panic (g : GateKind) (o : Observations) : gate.decide.decide g
 Quint: `models/tooling/gate.qnt` の `noTargetIsSkipped` -/
 theorem noTargetIsSkipped (g : GateKind) (o : Observations) (hg : g ≠ .Rust) (ht : o.targets = some false) :
     gate.decide.decide g o ⦃ s => ∃ r, s = .Finish r ∧
-      GateOutcomeOf r = (if g = .Red then .Retry else .Skipped) ⦄ := by
+      GateOutcomeOf r = (if g = .Red then Outcome.Retry else Outcome.Skipped) ⦄ := by
   unfold gate.decide.decide
-  cases g <;> simp only at hg ⊢ <;> step* <;> simp_all [GateOutcomeOf]
+  cases g
+  · simpa using decide_red_no_target o ht
+  · exact absurd rfl hg
+  · simpa using decide_quint_no_target o ht
+  · simpa using decide_qnt_mutants_no_target o ht
+  · simpa using decide_lean_no_target o ht
+  · simpa using decide_mutants_no_target o ht
 
 /-- 検査が1つでも失敗したら、SUCCESS も PARTIAL_SUCCESS も返さない。
 
@@ -82,8 +232,13 @@ theorem failedCheckNeverSucceeds (g : GateKind) (o : Observations) (hf : CheckFa
     gate.decide.decide g o ⦃ s => ∀ r, s = .Finish r →
       GateOutcomeOf r ≠ .Success ∧ GateOutcomeOf r ≠ .PartialSuccess ⦄ := by
   unfold gate.decide.decide
-  cases g <;> simp only [CheckFailed] at hf ⊢ <;> step* <;> simp_all [GateOutcomeOf, gate.decide.MUTANTS_TIMED_OUT] <;>
-    scalar_tac
+  cases g
+  · exact decide_red_failed o hf
+  · exact decide_rust_failed o hf
+  · exact decide_quint_failed o hf
+  · exact decide_qnt_mutants_failed o hf
+  · exact decide_lean_failed o hf
+  · exact decide_mutants_failed o hf
 
 /-- SUCCESS は、ゲートのすべての検査が通ったときだけ返す。
 
@@ -91,6 +246,12 @@ Quint: `models/tooling/gate.qnt` の `successNeedsEveryCheck` -/
 theorem successNeedsEveryCheck (g : GateKind) (o : Observations) :
     gate.decide.decide g o ⦃ s => ∀ r, s = .Finish r → GateOutcomeOf r = .Success → EveryCheckPassed g o ⦄ := by
   unfold gate.decide.decide
-  cases g <;> simp only [EveryCheckPassed] <;> step* <;> simp_all [GateOutcomeOf]
+  cases g
+  · exact decide_red_success o
+  · exact decide_rust_success o
+  · exact decide_quint_success o
+  · exact decide_qnt_mutants_success o
+  · exact decide_lean_success o
+  · exact decide_mutants_success o
 
 end fraktory_tool_decision
