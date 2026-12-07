@@ -316,3 +316,5 @@ Aeneas の変換を先に小さく試し、次の書き方では止まること�
 CI は失敗した最初の段で止まるので、#88 の CI では `Review Thread Resolution triggers` の段で止まり、#87 では proptest のテストで止まりました。残りの MBT と xtask のテストの失敗は、手元の `--no-fail-fast` で確かめました。
 
 最初は、ゲートの崩しを proptest も MBT も捕まえませんでした。5つの結果を独立に選んでいたので、「lean だけが success でない」組がほとんど選ばれなかったためです。proptest は各結果を半分の確率で `success` にし、`workflow.qnt` の `decideGate` は「全部が success」「1つだけが success でない」「自由な組」を同じくらい選ぶように直し、崩した版で両方が落ちることを確かめました。
+
+同じように、`outcomes_follow_the_subscription_and_the_entries` は、空の文字列を真にする崩しで落ちませんでした。節の並びを子の添字が自由な形で作っていたので、並びとして正しいものがほとんど作られず、演算子の性質を確かめる部分が動いていなかったためです。子を10回に9回は前の節に向けるように直し、崩した版で落ちることを確かめました。

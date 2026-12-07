@@ -184,6 +184,8 @@ mise run verify-model
 
 どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、1手で到達できる状態を全部確かめれば、到達できるすべての状態を確かめたことになります。必須の CI（`mise run verify-model`）では `quint verify --max-steps 1` で確かめます（手元で約1分40秒から2分30秒、CI の `Quint model type check and invariants` の段は、このモデルを足して約1分30秒から約5分50秒になりました）。2手（手元で約7分40秒）にしても、確かめる状態は増えません。
 
+`gate.qnt` や `mutate_model.qnt` のような帰納的な不変条件（`--inductive-invariant`）は、必須の検査に置いていません。帰納的な検査は、どの変数にも取りうる値の有限の集合を書く必要があります。このモデルは `if:` の式を節の並び（`List[Node]`）で状態に持つので、並びの集合（式の形 11 通り × 葉の値 11 通りの3乗）を書くことになります。状態に並びの代わりに選び（式の形と葉の値）を持たせ、並びを不変条件の中で求める形に書き直して試したところ、`--inductive-invariant` は手元で21分を超えても終わらず、`--max-steps 1` も11分を超えました（並びを不変条件のたびに求め直すため）。帰納的な検査に替えると必須の検査がかえって長くなるので、今の形と `--max-steps 1` を残しました。
+
 ## モデルの変異検査
 
 `mise run mutate-model` は、`models/attractor/value_rules.mutants.json` と `models/tooling/gate.mutants.json` に定義した変異を参照モデルの写しに1つずつ当て、モデル検査と照合のテストで捕まえられるかを確かめます。定義の `package` は照合のテストを持つ crate で、省略すると `fraktory-domain` です。値の規則の変異は CI で約25分、検査ゲートの変異は手元で約4分かかるので、必須の CI では `Quint model mutations` のジョブで、関係するファイルが変わったときだけ実行します。関係するファイルは、`models/`、変異の定義（`*.mutants.json`）、変異検査の判断（`crates/fraktory-tool-decision/src/mutate_model`）と命令（`xtask/src/mutate_model`、`xtask/src/quint_lean.rs`、`xtask/src/main.rs`、`crates/quint-lean/src/json.rs`）、MBT の driver（`crates/fraktory-domain/tests/value_rules_mbt.rs` と `crates/fraktory-tool-decision/tests/gate_mbt.rs`）、照合する値オブジェクト（`crates/fraktory-domain/src/attractor`）とゲートの判断（`crates/fraktory-tool-decision/src/gate`）、`ci.yml`、Quint の評価器の準備、`mise.toml` と、判定の入口の `scripts/mutate-model-changes.sh` です。関係するパスの一覧は `mutate_model::changes` の `RELEVANT` にあります。main への push と週1回の検査では、変更に関係なく実行します。判定は `mise run test-mutate-model-changes` で確かめられます。

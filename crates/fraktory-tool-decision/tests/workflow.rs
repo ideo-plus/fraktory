@@ -99,17 +99,27 @@ fn tree() -> impl Strategy<Value = Tree> {
   })
 }
 
-/// Any arena, ordered or not.
+/// An arena whose children point to earlier nodes nine times out of ten, and anywhere in `0..8` otherwise, so that
+/// most arenas are ordered and some are not.
 fn arena() -> impl Strategy<Value = Vec<Node>> {
-  let node = prop_oneof![
-    value().prop_map(Node::Leaf),
-    (0_usize..8).prop_map(Node::Not),
-    (0_usize..8, 0_usize..8).prop_map(|(l, r)| Node::And(l, r)),
-    (0_usize..8, 0_usize..8).prop_map(|(l, r)| Node::Or(l, r)),
-    (0_usize..8, 0_usize..8).prop_map(|(l, r)| Node::Equal(l, r)),
-    (0_usize..8, 0_usize..8).prop_map(|(l, r)| Node::NotEqual(l, r)),
-  ];
-  proptest::collection::vec(node, 0..8)
+  let node = (0_u8..6, value(), 0_usize..8, 0_usize..8, proptest::bool::weighted(0.9));
+  proptest::collection::vec(node, 0..8).prop_map(|picks| {
+    picks
+      .into_iter()
+      .enumerate()
+      .map(|(index, (kind, leaf, left, right, earlier))| {
+        let child = |raw: usize| if earlier && index > 0 { raw % index } else { raw };
+        match kind {
+          | 0 => Node::Leaf(leaf),
+          | 1 => Node::Not(child(left)),
+          | 2 => Node::And(child(left), child(right)),
+          | 3 => Node::Or(child(left), child(right)),
+          | 4 => Node::Equal(child(left), child(right)),
+          | _ => Node::NotEqual(child(left), child(right)),
+        }
+      })
+      .collect()
+  })
 }
 
 fn ordered(nodes: &[Node]) -> bool {
