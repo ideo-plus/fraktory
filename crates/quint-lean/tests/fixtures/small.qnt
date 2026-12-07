@@ -1,8 +1,10 @@
 // value_rules.qnt が使わない構文（引数を取る構成子、Bool の状態変数、写像の値の上限を超える整数、0 で割る演算）と、
-// 名前の扱いを試すもの（Lean の予約語の名前、述語の名前と同じ束縛変数、定義と同じ名前の引数）を含む小さなモデル。
+// 集合と写像の状態変数、集合を引数に取る構成子、名前の扱いを試すもの（Lean の予約語の名前、述語の名前と同じ束縛変数、定義と同じ名前の引数）を含む小さなモデル。
 // tests/translate.rs が使う。
 module small {
   type Light = Red | Green | Blinking(int)
+
+  type Holder = Hold(Set[int]) | Nothing
 
   pure val LIMITS: str -> int = Map("a" -> 1, "b" -> 18446744073709551616)
 
@@ -24,11 +26,15 @@ module small {
   var light: Light
   var on: bool
   var limit: int
+  var seen: Set[int]
+  var table: str -> int
 
   action init = all {
     light' = Red,
     on' = false,
     limit' = 0,
+    seen' = Set(),
+    table' = Map(),
   }
 
   action step = {
@@ -37,6 +43,8 @@ module small {
       light' = if (on) Green else Blinking(LIMITS.get(key)),
       on' = not(on),
       limit' = axiom(LIMITS.get(key), opaque),
+      seen' = seen.union(Set(limit)),
+      table' = table.put(key, limit),
     }
   }
 
@@ -47,4 +55,11 @@ module small {
   val allPositive = Set(1, succ(1)).forall(x)
 
   val kIsSmall = k.forall(k => k < 3)
+
+  pure def holderSize(holder: Holder): int = match holder {
+    | Hold(values) => values.size()
+    | Nothing => 0
+  }
+
+  val seenIsCounted = holderSize(Hold(seen)) >= 0 and table.keys().size() <= 2
 }

@@ -101,7 +101,7 @@ Quint では、写像にない鍵の `get` や 0 での割り算は実行時の�
 そこで変換器は、式ごとに「Quint がエラーなしに評価できる条件」も作ります。
 
 - `m.get(k)` と `m.set(k, v)` は `k ∈ QMap.keys m`、`a / b` と `a % b` は `b ≠ 0` を条件にします。
-- 条件は、`and`、`or`、`implies`、`if` では Quint の評価の順に合わせます。`a and b` の `b` の条件は、`a` が成り立つときだけ要ります。集合の演算では、集合のどの要素についても要ります（Quint が要素を評価する順は決まっていないため）。
+- 条件は、`and`、`or`、`implies`、`if` では Quint の評価の順に合わせます。`a and b` の `b` の条件は、`a` が成り立つときだけ要ります。集合の演算では、集合のどの要素についても要ります。Quint の評価器は、`forall` と `exists` を結果の決まった要素で打ち切りますが、要素を評価する順は決まっていないので、どの順でもエラーにならない条件にしています。そのため、ある要素でだけエラーになる述語を量化すると、Lean の条件は Quint より厳しくなり、Quint が実行した遷移が `Next` に入らないことがあります。そのときは実行記録の照合が `Next` の検査で落ちるので、黙って意味が変わることはありません。
 - action では、条件をその場で `∧` に入れます。条件が成り立たない遷移は `Next` に入りません。
 - 条件のある定義には、同じ引数を取る `<名前>_defined` を生成し、使う側の条件に入れます。
 - 条件のある不変条件の命題は `∀ σ, Reachable σ → <名前>_defined σ ∧ <名前> σ` になります。`value_rules.qnt` では `edgeOrderIsTotal` と `valueRulesInvariant` が当たります（`EDGE_WEIGHTS` が `get` を使うため）。
@@ -248,7 +248,7 @@ mise run quint-lean-mutants
 
 ## CI
 
-検査は `ci.yml` の `Lean proofs` のジョブで動き、`Fraktory CI Gate` の必須の検査に含まれます。ジョブは、`models/`、`crates/quint-lean/`、`xtask/` が変わったときにも動くようにしました（ほかの置き場所は [lean-verification.md](lean-verification.md) の「CI」）。順番は、同期の検査、Aeneas の生成物の検査、`lake build`（証明の検査を含む）、訳の正しさの検査です。Quint と Quint の Rust の評価器は、このジョブで入れます。
+検査は `ci.yml` の `Lean proofs` のジョブで動き、`Fraktory CI Gate` の必須の検査に含まれます。ジョブは、`models/`、`crates/quint-lean/`、`xtask/`、`.github/actions/quint-evaluator/` が変わったときにも動くようにしました（ほかの置き場所は [lean-verification.md](lean-verification.md) の「CI」）。順番は、同期の検査、Aeneas の生成物の検査、`lake build`（証明の検査を含む）、訳の正しさの検査です。Quint と Quint の Rust の評価器は、このジョブで入れます。
 
 負の対照と変異の検査は、時間がかかるので毎回の CI には載せていません。
 

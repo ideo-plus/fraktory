@@ -421,7 +421,8 @@ impl<'a> Translator<'a> {
       | "igt" => self.binary(e, args, scope, ">", Kind::Prop),
       | "igte" => self.binary(e, args, scope, "≥", Kind::Prop),
       | "eq" | "neq" => {
-        let operand = self.ty_of(args[0].id)?;
+        let [first, _] = args else { return Err(self.at(e.id, "引数の数が違う演算")) };
+        let operand = self.ty_of(first.id)?;
         if *self.resolve(operand) == Ty::Bool {
           let [left, right] =
             <[Term; 2]>::try_from(self.props(args, scope)?).map_err(|_| self.at(e.id, "引数の数が違う演算"))?;

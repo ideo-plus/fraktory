@@ -38,13 +38,13 @@ inductive TimeUnit where
   | Minute
   | Hour
   | Day
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 inductive EdgeOrder where
   | Less
   | Equal
   | Greater
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 inductive Shape where
   | Mdiamond
@@ -56,7 +56,7 @@ inductive Shape where
   | Tripleoctagon
   | Parallelogram
   | House
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 inductive BuiltInHandlerType where
   | Start
@@ -68,7 +68,7 @@ inductive BuiltInHandlerType where
   | ParallelFanIn
   | Tool
   | StackManagerLoop
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 /-- Quint の状態変数。 -/
 structure State where
@@ -78,7 +78,7 @@ structure State where
   timeout_millis_low : Int
   timeout_millis_high : Int
   edge_order : String
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 def init (σ' : State) : Prop :=
   (σ'.shape_text = "") ∧ (σ'.handler_text = "") ∧ (σ'.total_attempts = (-(1 : Int))) ∧ (σ'.timeout_millis_low = (0 : Int)) ∧ (σ'.timeout_millis_high = (0 : Int)) ∧ (σ'.edge_order = "")

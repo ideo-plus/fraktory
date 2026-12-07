@@ -224,7 +224,8 @@ impl Translator<'_> {
             lines.push(format!("  | {} : {} → {}", ident(label), wrap(&self.lean_ty(payload, 0)?), ident(&sum.name)));
           }
         }
-        lines.push("  deriving DecidableEq, Repr, Inhabited".to_string());
+        // Repr は導出しない。集合や写像を引数に持つ構成子で、Finset と Finmap に Repr がないため導出が失敗する。
+        lines.push("  deriving DecidableEq, Inhabited".to_string());
         Ok(lines.join("\n"))
       })
       .collect()

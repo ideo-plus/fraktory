@@ -139,7 +139,7 @@ Actions の利用時間（非公開組織の Free プランでは月2000分）�
 - `verification/lean/`（証明、`lean-toolchain`、`lakefile.toml`、`lake-manifest.json`）
 - `mise.toml`（Charon、Aeneas、Lean の版）
 - `scripts/verify-lean.sh`、`.github/workflows/ci.yml`、`.github/workflows/main-pr-ci.yml`
-- `models/`、`crates/quint-lean/`、`xtask/`（Quint から Lean への翻訳。[quint-lean.md](quint-lean.md)）
+- `models/`、`crates/quint-lean/`、`xtask/`、`.github/actions/quint-evaluator/`（Quint から Lean への翻訳。[quint-lean.md](quint-lean.md)）
 
 変更の判定はトリガーの `paths` ではなくジョブの中で行います。トリガーで絞ると、スキップされたジョブが必須の検査を満たしたことになるためです。
 

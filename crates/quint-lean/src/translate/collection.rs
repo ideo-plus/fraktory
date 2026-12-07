@@ -73,11 +73,15 @@ impl Translator<'_> {
         Ok(Term::value(format!("QMap.keys {}", wrap(&map.text))).with_defined(map.defined))
       },
       | "get" | "set" | "put" => {
+        let arity = if opcode == "get" { 2 } else { 3 };
+        if args.len() != arity {
+          return Err(self.at(e.id, "引数の数が違う演算"));
+        }
         let terms = self.values(args, scope)?;
         let mut defined: Vec<String> = terms.iter().flat_map(|term| term.defined.clone()).collect();
         let texts: Vec<String> = terms.iter().map(|term| wrap(&term.text)).collect();
-        if opcode != "put" {
-          defined.push(format!("{} ∈ QMap.keys {}", texts[1], texts[0]));
+        if let (true, [map, key, ..]) = (opcode != "put", texts.as_slice()) {
+          defined.push(format!("{key} ∈ QMap.keys {map}"));
         }
         let function = if opcode == "get" { "QMap.get" } else { "QMap.put" };
         Ok(Term::value(format!("{function} {}", texts.join(" "))).with_defined(defined))

@@ -93,7 +93,8 @@ impl Model {
     for field in translator.state_fields()? {
       out.push_str(&format!("{field}\n"));
     }
-    out.push_str("  deriving DecidableEq, Repr\n");
+    // Repr は導出しない。mathlib の Finset と Finmap には Repr がなく、集合や写像を持つ状態で導出が失敗する。
+    out.push_str("  deriving DecidableEq\n");
     for block in blocks {
       out.push_str(&format!("\n{block}\n"));
     }
