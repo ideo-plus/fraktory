@@ -42,29 +42,21 @@ impl RepositorySource {
     if gh_repo.is_empty() {
       return Self::Remote;
     }
-    let mut slashes: usize = 0;
-    let mut first = 0;
-    let mut second = 0;
-    let mut index = 0;
-    while index < gh_repo.len() {
-      if gh_repo[index] == b'/' {
-        if slashes == 0 {
-          first = index;
-        } else if slashes == 1 {
-          second = index;
-        }
-        slashes += 1;
-      }
-      index += 1;
+    let first = find_slash(gh_repo, 0);
+    if first == gh_repo.len() {
+      return Self::Malformed(RepositoryMalformation::SegmentCount);
     }
-    let (host, owner, name) = match slashes {
-      | 1 => (None, Segment { start: 0, end: first }, Segment { start: first + 1, end: gh_repo.len() }),
-      | 2 => (
+    let second = find_slash(gh_repo, first + 1);
+    let (host, owner, name) = if second == gh_repo.len() {
+      (None, Segment { start: 0, end: first }, Segment { start: first + 1, end: gh_repo.len() })
+    } else if find_slash(gh_repo, second + 1) == gh_repo.len() {
+      (
         Some(Segment { start: 0, end: first }),
         Segment { start: first + 1, end: second },
         Segment { start: second + 1, end: gh_repo.len() },
-      ),
-      | _ => return Self::Malformed(RepositoryMalformation::SegmentCount),
+      )
+    } else {
+      return Self::Malformed(RepositoryMalformation::SegmentCount);
     };
     let host_empty = match host {
       | Some(host) => host.start == host.end,
@@ -92,20 +84,57 @@ impl RepositorySource {
   }
 }
 
-/// Whether a non-empty segment is neither `.` nor `..` and holds only ASCII letters, digits, `-`, `_` and `.`.
+/// The index of the first `/` in `value[start..]`, or `value.len()` when there is none.
+const fn find_slash(value: &[u8], start: usize) -> usize {
+  let mut index = start;
+  while index < value.len() {
+    if value[index] == b'/' {
+      return index;
+    }
+    index += 1;
+  }
+  value.len()
+}
+
+/// Whether `byte` is allowed in a host, owner, or repository name segment.
 ///
-/// The bytes are matched one by one in a `while` loop, because `is_ascii_*` becomes a bodiless declaration (an axiom)
-/// in Aeneas.
+/// The bytes are matched directly because `u8::is_ascii_*` becomes a bodiless declaration (an axiom) in Aeneas.
+const fn is_allowed_byte(byte: u8) -> bool {
+  matches!(byte, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.')
+}
+
+/// Whether every byte in `value[segment.start..segment.end]` is allowed in a segment.
+const fn all_allowed_bytes(value: &[u8], segment: Segment) -> bool {
+  let mut index = segment.start;
+  while index < segment.end {
+    if !is_allowed_byte(value[index]) {
+      return false;
+    }
+    index += 1;
+  }
+  true
+}
+
+/// Whether a non-empty segment is neither `.` nor `..` and holds only ASCII letters, digits, `-`, `_` and `.`.
 const fn is_valid(value: &[u8], segment: Segment) -> bool {
   let length = segment.end - segment.start;
   if value[segment.start] == b'.' && (length == 1 || (length == 2 && value[segment.start + 1] == b'.')) {
     return false;
   }
-  let mut index = segment.start;
-  while index < segment.end {
-    match value[index] {
-      | b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {},
-      | _ => return false,
+  all_allowed_bytes(value, segment)
+}
+
+/// Whether `value` holds `lower_pattern` at `at`, comparing ASCII uppercase letters as lowercase.
+const fn holds_ascii_lower_at(value: &[u8], at: usize, lower_pattern: &[u8]) -> bool {
+  let mut index = 0;
+  while index < lower_pattern.len() {
+    let byte = value[at + index];
+    let lower = match byte {
+      | b'A'..=b'Z' => byte + (b'a' - b'A'),
+      | _ => byte,
+    };
+    if lower != lower_pattern[index] {
+      return false;
     }
     index += 1;
   }
@@ -122,17 +151,5 @@ const fn is_github_com(value: &[u8], host: Segment) -> bool {
   if suffix > host.start && value[suffix - 1] != b'.' {
     return false;
   }
-  let mut index = 0;
-  while index < GITHUB_COM.len() {
-    let byte = value[suffix + index];
-    let lower = match byte {
-      | b'A'..=b'Z' => byte + (b'a' - b'A'),
-      | _ => byte,
-    };
-    if lower != GITHUB_COM[index] {
-      return false;
-    }
-    index += 1;
-  }
-  true
+  holds_ascii_lower_at(value, suffix, GITHUB_COM)
 }
