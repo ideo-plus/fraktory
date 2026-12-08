@@ -8367,6 +8367,191 @@ def workflow.required.all_succeeded
     else ok false
   else ok false
 
+/-- [fraktory_tool_decision::workflow::sweep::branch_status::BranchStatus]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/branch_status.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.sweep.branch_status.BranchStatus where
+| Live : workflow.sweep.branch_status.BranchStatus
+| Gone : workflow.sweep.branch_status.BranchStatus
+| Unknown : workflow.sweep.branch_status.BranchStatus
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::MERGE_GROUP]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 6:0-6:42 -/
+@[global_simps, irreducible]
+def workflow.sweep.decide.MERGE_GROUP : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 11#usize [
+      109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8, 111#u8,
+      117#u8, 112#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::QUEUED]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 7:0-7:32 -/
+@[global_simps, irreducible]
+def workflow.sweep.decide.QUEUED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 113#u8, 117#u8, 101#u8, 117#u8, 101#u8, 100#u8 ])
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::IN_PROGRESS]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 8:0-8:42 -/
+@[global_simps, irreducible]
+def workflow.sweep.decide.IN_PROGRESS : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 11#usize [
+      105#u8, 110#u8, 95#u8, 112#u8, 114#u8, 111#u8, 103#u8, 114#u8, 101#u8,
+      115#u8, 115#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::WAITING]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 9:0-9:34 -/
+@[global_simps, irreducible]
+def workflow.sweep.decide.WAITING : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      119#u8, 97#u8, 105#u8, 116#u8, 105#u8, 110#u8, 103#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::PENDING]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 10:0-10:34 -/
+@[global_simps, irreducible]
+def workflow.sweep.decide.PENDING : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      112#u8, 101#u8, 110#u8, 100#u8, 105#u8, 110#u8, 103#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::REQUESTED]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 11:0-11:38 -/
+@[global_simps, irreducible]
+def workflow.sweep.decide.REQUESTED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 9#usize [
+      114#u8, 101#u8, 113#u8, 117#u8, 101#u8, 115#u8, 116#u8, 101#u8, 100#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::QUEUE_PREFIX]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 12:0-12:50 -/
+@[global_simps, irreducible]
+def workflow.sweep.decide.QUEUE_PREFIX : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 18#usize [
+      103#u8, 104#u8, 45#u8, 114#u8, 101#u8, 97#u8, 100#u8, 111#u8, 110#u8,
+      108#u8, 121#u8, 45#u8, 113#u8, 117#u8, 101#u8, 117#u8, 101#u8, 47#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::is_merge_group_event]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 16:0-18:1
+    Visibility: public -/
+def workflow.sweep.decide.is_merge_group_event
+  (event : Slice Std.U8) : Result Bool := do
+  workflow.bytes.equal event workflow.sweep.decide.MERGE_GROUP
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::is_unfinished_status]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 23:0-29:1
+    Visibility: public -/
+def workflow.sweep.decide.is_unfinished_status
+  (status : Slice Std.U8) : Result Bool := do
+  let b ← workflow.bytes.equal status workflow.sweep.decide.QUEUED
+  if b
+  then ok true
+  else
+    let b1 ← workflow.bytes.equal status workflow.sweep.decide.IN_PROGRESS
+    if b1
+    then ok true
+    else
+      let b2 ← workflow.bytes.equal status workflow.sweep.decide.WAITING
+      if b2
+      then ok true
+      else
+        let b3 ← workflow.bytes.equal status workflow.sweep.decide.PENDING
+        if b3
+        then ok true
+        else workflow.bytes.equal status workflow.sweep.decide.REQUESTED
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::is_queue_branch]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 33:0-35:1
+    Visibility: public -/
+def workflow.sweep.decide.is_queue_branch
+  (head_branch : Slice Std.U8) : Result Bool := do
+  let i := Slice.len head_branch
+  let i1 := Slice.len workflow.sweep.decide.QUEUE_PREFIX
+  if i > i1
+  then
+    gate.bytes.holds_at head_branch 0#usize workflow.sweep.decide.QUEUE_PREFIX
+  else ok false
+
+/-- [fraktory_tool_decision::workflow::sweep::run_meta::RunMeta]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/run_meta.rs', lines 7:0-20:1
+    Visibility: public -/
+structure workflow.sweep.run_meta.RunMeta where
+  run_id : Std.U64
+  own_run_id : Std.U64
+  created_at : Std.U64
+  own_created_at : Std.U64
+  own_branch_live : Bool
+  branch_status : workflow.sweep.branch_status.BranchStatus
+
+/-- [fraktory_tool_decision::workflow::sweep::decision::Decision]
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decision.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.sweep.decision.Decision where
+| Cancel : workflow.sweep.decision.Decision
+| Keep : workflow.sweep.decision.Decision
+
+/-- [fraktory_tool_decision::workflow::sweep::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decide.rs', lines 49:0-81:1
+    Visibility: public -/
+def workflow.sweep.decide.decide
+  («meta» : workflow.sweep.run_meta.RunMeta) (event : Slice Std.U8)
+  (status : Slice Std.U8) (head_branch : Slice Std.U8)
+  (own_head_branch : Slice Std.U8) :
+  Result workflow.sweep.decision.Decision
+  := do
+  if «meta».own_branch_live
+  then
+    let b ←
+      match «meta».branch_status with
+      | workflow.sweep.branch_status.BranchStatus.Live => ok false
+      | workflow.sweep.branch_status.BranchStatus.Gone => ok true
+      | workflow.sweep.branch_status.BranchStatus.Unknown => ok false
+    if b
+    then
+      if «meta».run_id = «meta».own_run_id
+      then ok workflow.sweep.decision.Decision.Keep
+      else
+        if «meta».created_at >= «meta».own_created_at
+        then ok workflow.sweep.decision.Decision.Keep
+        else
+          let b1 ← workflow.sweep.decide.is_merge_group_event event
+          if b1
+          then
+            let b2 ← workflow.sweep.decide.is_unfinished_status status
+            if b2
+            then
+              let b3 ← workflow.sweep.decide.is_queue_branch head_branch
+              if b3
+              then
+                let b4 ← workflow.bytes.equal head_branch own_head_branch
+                if b4
+                then ok workflow.sweep.decision.Decision.Keep
+                else ok workflow.sweep.decision.Decision.Cancel
+              else ok workflow.sweep.decision.Decision.Keep
+            else ok workflow.sweep.decision.Decision.Keep
+          else ok workflow.sweep.decision.Decision.Keep
+    else ok workflow.sweep.decision.Decision.Keep
+  else ok workflow.sweep.decision.Decision.Keep
+
+/-- [fraktory_tool_decision::workflow::sweep::decision::{fraktory_tool_decision::workflow::sweep::decision::Decision}::cancels]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/sweep/decision.rs', lines 15:2-17:3
+    Visibility: public -/
+def workflow.sweep.decision.Decision.cancels
+  (self : workflow.sweep.decision.Decision) : Result Bool := do
+  match self with
+  | workflow.sweep.decision.Decision.Cancel => ok true
+  | workflow.sweep.decision.Decision.Keep => ok false
+
 /-- [fraktory_tool_decision::workflow::trigger::value::Value]
     Source: 'crates/fraktory-tool-decision/src/workflow/trigger/value.rs', lines 9:0-22:1
     Visibility: public -/

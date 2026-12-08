@@ -24,6 +24,7 @@ GitHub Actions の workflow の判断（`fraktory_tool_decision::workflow`）の
 | `gatePassesOnlyWhenAllSucceed` | `gatePassesOnlyWhenAllSucceed` |
 | `queueNumberNeedsQueueRef` | `queueNumberNeedsQueueRef`（番号が空でなく、ref の中にあることまで。形は証明しない） |
 | `statusSuccessOnlyOnSuccess` | `statusSuccessOnlyOnSuccess` |
+| `sweepNeverCancelsLiveOrUnknownBranch`、`sweepNeverCancelsOwnRunOrBranch`、`sweepCancelsOnlyStaleMergeGroup`、`sweepStaleMergeGroupCancels` | `sweepCancelsOnlyStaleMergeGroup`、`sweepNeverCancelsLiveOrUnknownBranch`、`sweepNeverCancelsOwnRunOrBranch`、`sweepStaleMergeGroupCancels` |
 | `commentsNeverRun` ほか Review Thread Resolution の購読の決まり | 証明しない（本物の workflow を読むのは xtask なので、`cargo xtask workflow-triggers` がイベントの全組で確かめる） |
 
 Quint には panic が無いので、「どの入力でも panic しない」は Lean だけで示す（`*_no_panic` と各 `*_spec`）。
@@ -819,5 +820,179 @@ theorem subscribedNeedsFilters (listed : Bool) (types : Option (Slice Std.U32)) 
       b = true ↔ listed = true ∧ Admits types action ∧ Admits branches base ⦄ := by
   unfold subscribed
   step*
+
+/-! ### 消滅した merge_group 実行のスイープ -/
+
+def QueuedBytes : List Std.U8 :=
+  [113#u8, 117#u8, 101#u8, 117#u8, 101#u8, 100#u8]
+
+def InProgressBytes : List Std.U8 :=
+  [105#u8, 110#u8, 95#u8, 112#u8, 114#u8, 111#u8, 103#u8, 114#u8, 101#u8, 115#u8, 115#u8]
+
+def WaitingBytes : List Std.U8 :=
+  [119#u8, 97#u8, 105#u8, 116#u8, 105#u8, 110#u8, 103#u8]
+
+def PendingBytes : List Std.U8 :=
+  [112#u8, 101#u8, 110#u8, 100#u8, 105#u8, 110#u8, 103#u8]
+
+def RequestedBytes : List Std.U8 :=
+  [114#u8, 101#u8, 113#u8, 117#u8, 101#u8, 115#u8, 116#u8, 101#u8, 100#u8]
+
+def QueuePrefixBytes : List Std.U8 :=
+  [103#u8, 104#u8, 45#u8, 114#u8, 101#u8, 97#u8, 100#u8, 111#u8, 110#u8,
+   108#u8, 121#u8, 45#u8, 113#u8, 117#u8, 101#u8, 117#u8, 101#u8, 47#u8]
+
+/-- 実行の状態が未完了 5 状態のどれか。 -/
+def UnfinishedStatus (status : Slice Std.U8) : Prop :=
+  status.val = QueuedBytes ∨ status.val = InProgressBytes ∨ status.val = WaitingBytes ∨
+    status.val = PendingBytes ∨ status.val = RequestedBytes
+
+/-- `head_branch` が `gh-readonly-queue/` の後ろに 1 バイト以上持つマージキューブランチ。 -/
+def QueueBranch (head_branch : Slice Std.U8) : Prop :=
+  QueuePrefixBytes.length < head_branch.val.length ∧ Gate.HoldsAt head_branch.val 0 QueuePrefixBytes
+
+private theorem sweep_merge_group_bytes : workflow.sweep.decide.MERGE_GROUP.val = MergeGroupBytes := by
+  unfold workflow.sweep.decide.MERGE_GROUP MergeGroupBytes
+  rfl
+
+private theorem sweep_queued_bytes : workflow.sweep.decide.QUEUED.val = QueuedBytes := by
+  unfold workflow.sweep.decide.QUEUED QueuedBytes
+  rfl
+
+private theorem sweep_in_progress_bytes : workflow.sweep.decide.IN_PROGRESS.val = InProgressBytes := by
+  unfold workflow.sweep.decide.IN_PROGRESS InProgressBytes
+  rfl
+
+private theorem sweep_waiting_bytes : workflow.sweep.decide.WAITING.val = WaitingBytes := by
+  unfold workflow.sweep.decide.WAITING WaitingBytes
+  rfl
+
+private theorem sweep_pending_bytes : workflow.sweep.decide.PENDING.val = PendingBytes := by
+  unfold workflow.sweep.decide.PENDING PendingBytes
+  rfl
+
+private theorem sweep_requested_bytes : workflow.sweep.decide.REQUESTED.val = RequestedBytes := by
+  unfold workflow.sweep.decide.REQUESTED RequestedBytes
+  rfl
+
+private theorem sweep_queue_prefix_bytes : workflow.sweep.decide.QUEUE_PREFIX.val = QueuePrefixBytes := by
+  unfold workflow.sweep.decide.QUEUE_PREFIX QueuePrefixBytes
+  rfl
+
+@[step]
+theorem is_merge_group_event_spec (event : Slice Std.U8) :
+    workflow.sweep.decide.is_merge_group_event event ⦃ b => b = true ↔ MergeGroup event ⦄ := by
+  unfold workflow.sweep.decide.is_merge_group_event MergeGroup
+  rw [← sweep_merge_group_bytes]
+  exact equal_spec event workflow.sweep.decide.MERGE_GROUP
+
+@[step]
+theorem is_unfinished_status_spec (status : Slice Std.U8) :
+    workflow.sweep.decide.is_unfinished_status status ⦃ b => b = true ↔ UnfinishedStatus status ⦄ := by
+  unfold workflow.sweep.decide.is_unfinished_status UnfinishedStatus
+  rw [← sweep_queued_bytes, ← sweep_in_progress_bytes, ← sweep_waiting_bytes,
+    ← sweep_pending_bytes, ← sweep_requested_bytes]
+  step*
+
+@[step]
+theorem is_queue_branch_spec (head_branch : Slice Std.U8) :
+    workflow.sweep.decide.is_queue_branch head_branch ⦃ b => b = true ↔ QueueBranch head_branch ⦄ := by
+  unfold workflow.sweep.decide.is_queue_branch QueueBranch
+  dsimp only
+  split
+  · rename_i hgt
+    have hlt : QueuePrefixBytes.length < head_branch.val.length := by
+      rw [← sweep_queue_prefix_bytes]
+      exact hgt
+    apply WP.spec_mono (Gate.holds_at_exact_spec head_branch 0#usize workflow.sweep.decide.QUEUE_PREFIX)
+    intro b hb
+    rw [sweep_queue_prefix_bytes] at hb
+    simp only [UScalar.ofNatCore_val_eq] at hb
+    exact ⟨fun h => ⟨hlt, hb.mp h⟩, fun ⟨_, h⟩ => hb.mpr h⟩
+  · rename_i hle
+    simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+    intro ⟨hlt, _⟩
+    apply hle
+    rw [← sweep_queue_prefix_bytes] at hlt
+    exact hlt
+
+@[step]
+theorem sweep_cancels_spec (d : workflow.sweep.decision.Decision) :
+    workflow.sweep.decision.Decision.cancels d ⦃ b => b = true ↔ d = workflow.sweep.decision.Decision.Cancel ⦄ := by
+  cases d <;> simp [workflow.sweep.decision.Decision.cancels]
+
+/-- `workflow::sweep::decide` は panic せず、自身のブランチが生きており、候補ブランチが `Gone`、
+自身の run ID ではなく、自身より前に作成され、イベントが `merge_group`、状態が未完了、
+ブランチが `gh-readonly-queue/` 配下で、かつ自身のブランチと異なるときだけ `Cancel` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `sweepCancelsOnlyStaleMergeGroup`、`sweepStaleMergeGroupCancels` -/
+@[step]
+theorem sweepCancelsOnlyStaleMergeGroup
+    («meta» : workflow.sweep.run_meta.RunMeta)
+    (event status head_branch own_head_branch : Slice Std.U8) :
+    workflow.sweep.decide.decide «meta» event status head_branch own_head_branch ⦃ d =>
+      d = workflow.sweep.decision.Decision.Cancel ↔
+        «meta».own_branch_live = true ∧
+        «meta».branch_status = workflow.sweep.branch_status.BranchStatus.Gone ∧
+        «meta».run_id ≠ «meta».own_run_id ∧
+        «meta».created_at.val < «meta».own_created_at.val ∧
+        MergeGroup event ∧
+        UnfinishedStatus status ∧
+        QueueBranch head_branch ∧
+        head_branch.val ≠ own_head_branch.val ⦄ := by
+  unfold workflow.sweep.decide.decide
+  cases hlive : «meta».own_branch_live <;> cases hst : «meta».branch_status
+  all_goals step*
+
+/-- 有効なブランチ・状態不明・自身のブランチが一覧に無いときは絶対にキャンセルしない。
+
+Quint: `models/tooling/workflow.qnt` の `sweepNeverCancelsLiveOrUnknownBranch` -/
+theorem sweepNeverCancelsLiveOrUnknownBranch
+    («meta» : workflow.sweep.run_meta.RunMeta)
+    (event status head_branch own_head_branch : Slice Std.U8) :
+    workflow.sweep.decide.decide «meta» event status head_branch own_head_branch ⦃ d =>
+      d = workflow.sweep.decision.Decision.Cancel →
+        «meta».own_branch_live = true ∧
+        «meta».branch_status = workflow.sweep.branch_status.BranchStatus.Gone ⦄ := by
+  apply WP.spec_mono (sweepCancelsOnlyStaleMergeGroup «meta» event status head_branch own_head_branch)
+  intro d hd hcancel
+  obtain ⟨hlive, hgone, _⟩ := hd.mp hcancel
+  exact ⟨hlive, hgone⟩
+
+/-- 現在の run 自身・現在のブランチ・現在以降の実行は絶対にキャンセルしない。
+
+Quint: `models/tooling/workflow.qnt` の `sweepNeverCancelsOwnRunOrBranch` -/
+theorem sweepNeverCancelsOwnRunOrBranch
+    («meta» : workflow.sweep.run_meta.RunMeta)
+    (event status head_branch own_head_branch : Slice Std.U8) :
+    workflow.sweep.decide.decide «meta» event status head_branch own_head_branch ⦃ d =>
+      d = workflow.sweep.decision.Decision.Cancel →
+        «meta».run_id ≠ «meta».own_run_id ∧
+        head_branch.val ≠ own_head_branch.val ∧
+        «meta».created_at.val < «meta».own_created_at.val ⦄ := by
+  apply WP.spec_mono (sweepCancelsOnlyStaleMergeGroup «meta» event status head_branch own_head_branch)
+  intro d hd hcancel
+  obtain ⟨_, _, hrid, hlt, _, _, _, hbr⟩ := hd.mp hcancel
+  exact ⟨hrid, hbr, hlt⟩
+
+/-- 条件をすべて満たす消滅済み `merge_group` 実行は必ず `Cancel` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `sweepStaleMergeGroupCancels` -/
+theorem sweepStaleMergeGroupCancels
+    («meta» : workflow.sweep.run_meta.RunMeta)
+    (event status head_branch own_head_branch : Slice Std.U8)
+    (hlive : «meta».own_branch_live = true)
+    (hgone : «meta».branch_status = workflow.sweep.branch_status.BranchStatus.Gone)
+    (hrid : «meta».run_id ≠ «meta».own_run_id)
+    (hlt : «meta».created_at.val < «meta».own_created_at.val)
+    (hmg : MergeGroup event)
+    (hus : UnfinishedStatus status)
+    (hqb : QueueBranch head_branch)
+    (hbr : head_branch.val ≠ own_head_branch.val) :
+    workflow.sweep.decide.decide «meta» event status head_branch own_head_branch ⦃ d =>
+      d = workflow.sweep.decision.Decision.Cancel ⦄ := by
+  apply WP.spec_mono (sweepCancelsOnlyStaleMergeGroup «meta» event status head_branch own_head_branch)
+  intro d hd
+  exact hd.mpr ⟨hlive, hgone, hrid, hlt, hmg, hus, hqb, hbr⟩
 
 end fraktory_tool_decision.Workflow

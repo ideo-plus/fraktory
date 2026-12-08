@@ -1,0 +1,30 @@
+name: Merge Group Sweep
+run-name: ${{ format('Merge Group Sweep {0}', github.event.merge_group.head_ref) }}
+
+# 再編成（regroup）やマージ完了で gh-readonly-queue/... ブランチが消滅した古い merge_group 実行を
+# 自動キャンセルし、同時実行枠の浪費を防ぐ（#117）。必須チェックではないため、GitHub API を読めない
+# ときは何もキャンセルせずに成功終了する。判断は crates/fraktory-tool-decision の workflow::sweep にある。
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  sweep:
+    name: Cancel stale merge group runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Cancel the runs of merge groups that are gone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: cargo xtask merge-group-sweep
