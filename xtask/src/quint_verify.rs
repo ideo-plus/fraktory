@@ -215,7 +215,7 @@ pub(crate) fn run_verify_model() -> ExitCode {
     .ok()
     .filter(|value| !value.is_empty())
     .unwrap_or_else(|| DEFAULT_MAX_STEPS.to_owned());
-  let checks: [Vec<String>; 8] = [
+  let checks: [Vec<String>; 9] = [
     vec![
       "--max-steps".into(),
       max_steps.clone(),
@@ -262,6 +262,14 @@ pub(crate) fn run_verify_model() -> ExitCode {
       "--invariant".into(),
       "localGateInvariant".into(),
       "models/tooling/local_gate.qnt".into(),
+    ],
+    // bug_pr_mbt.qnt の手も直前の状態を読まないので、同じく1手で足りる。
+    vec![
+      "--max-steps".into(),
+      "1".into(),
+      "--invariant".into(),
+      "bugPrMbtInvariant".into(),
+      "models/tooling/bug_pr_mbt.qnt".into(),
     ],
   ];
   if github_actions && decided_jobs > 1 {

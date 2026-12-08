@@ -3,6 +3,7 @@
 # issue 番号（#<N>）を含まない自由記述の #[ignore] は、ここへ登録した組と完全一致するものだけ許可する。
 # ここに登録されたテストが削除、または #[ignore] 解除されたまま残っている場合は陳腐化として検査で落とす。
 crates/fraktory-domain/tests/value_rules_mbt.rs	value_rules_match_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/bug_pr_mbt_mbt.rs	bug_pr_mbt_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/gate_mbt.rs	gate_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/local_gate_mbt.rs	local_gate_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/merge_pr_mbt.rs	merge_pr_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する

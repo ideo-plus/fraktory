@@ -1,0 +1,85 @@
+{
+  "spec": "models/tooling/bug_pr_mbt.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "bug_pr_mbt_mbt",
+  "actions": ["init", "checkTriage", "checkShiftLeft", "checkOutcome", "checkIssueRef"],
+  "state_fields": [
+    "triage_event",
+    "triage_targets_default",
+    "triage_has_bug_label",
+    "triage_closed_bug_count",
+    "triage_has_decl",
+    "triage_since_verdict",
+    "triage_api_failed",
+    "triage_decision",
+    "triage_should_judge",
+    "triage_exits_cleanly",
+    "sl_has_heading",
+    "sl_stage_count",
+    "sl_stage_valid",
+    "sl_has_check",
+    "sl_check_valid",
+    "sl_has_reason",
+    "sl_reason_valid",
+    "sl_verdict",
+    "sl_passes",
+    "outcome_triage",
+    "outcome_failed_count",
+    "outcome_name",
+    "outcome_exit_code",
+    "ref_sample",
+    "ref_extracted"
+  ],
+  "invariants": [
+    "apiErrorAlwaysFailsClosed",
+    "shiftLeftPassRequiresHeadingStageAndEvidence",
+    "outcomeExitCodeMatchesVerdict",
+    "closedBugCountNonNegative"
+  ],
+  "mutants": [
+    {
+      "id": "api-error-skips-instead-of-fail-closed",
+      "replace": {
+        "from": "if (apiFailed) \"FailApiError\"",
+        "to": "if (apiFailed) \"SkipNonBug\""
+      },
+      "expect": {
+        "violated_invariants": ["apiErrorAlwaysFailsClosed"],
+        "mbt": { "action": "checkTriage", "item": "triage_decision" }
+      }
+    },
+    {
+      "id": "shift-left-allows-missing-heading",
+      "replace": {
+        "from": "if (not(hasHeading)) \"FailMissingHeading\"",
+        "to": "if (false) \"FailMissingHeading\""
+      },
+      "expect": {
+        "violated_invariants": ["shiftLeftPassRequiresHeadingStageAndEvidence"],
+        "mbt": { "action": "checkShiftLeft", "item": "sl_verdict" }
+      }
+    },
+    {
+      "id": "shift-left-failure-exits-zero",
+      "replace": {
+        "from": "else if (outcome == \"FailShiftLeft\") 1",
+        "to": "else if (outcome == \"FailShiftLeft\") 0"
+      },
+      "expect": {
+        "violated_invariants": ["outcomeExitCodeMatchesVerdict"],
+        "mbt": { "action": "checkOutcome", "item": "outcome_exit_code" }
+      }
+    },
+    {
+      "id": "negative-closed-bug-count-parse",
+      "replace": {
+        "from": "nondet closed_cnt = Set(0, 1, 2).oneOf()",
+        "to": "nondet closed_cnt = Set(-1, 1, 2).oneOf()"
+      },
+      "expect": {
+        "violated_invariants": ["closedBugCountNonNegative"],
+        "mbt": { "action": "checkTriage", "item": "parse" }
+      }
+    }
+  ]
+}

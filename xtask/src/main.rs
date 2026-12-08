@@ -6,6 +6,7 @@
 
 use std::{env, process::ExitCode};
 
+mod bug_pr_mbt;
 mod check;
 mod ci;
 mod command;
@@ -39,6 +40,7 @@ const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] [--p
                      merge-group-sweep | \
                      check-ignored-tests [--root <ディレクトリ>] [--repo <owner/name>] [--allowlist <TSV>] [--annotate] | \
                      requirements-trace-daily [--root <ディレクトリ>] [--repo <owner/name>] [--run-url <URL>] [--dry-run] | \
+                     bug-pr-mbt <triage|judge> --repo <owner/name> --since <RFC3339-UTC> [...] | \
                      trivy-summary <Trivy の JSON> <スキャンの名前> | \
                      trivy-summary --scan <スキャンの名前> <Trivy の JSON> <ステップ結果>... | \
                      weekly-changes <イベント名> <workflow の ref> <コミット> | \
@@ -67,6 +69,7 @@ fn main() -> ExitCode {
     | Some("merge-group-sweep") => merge_group_sweep::run(&args.collect::<Vec<_>>()),
     | Some("check-ignored-tests") => ignored_tests::run(&args.collect::<Vec<_>>()),
     | Some("requirements-trace-daily") => requirements_trace_daily::run(&args.collect::<Vec<_>>()),
+    | Some("bug-pr-mbt") => bug_pr_mbt::run(&args.collect::<Vec<_>>()),
     | Some("trivy-summary") => trivy::run(&args.collect::<Vec<_>>()),
     | Some("weekly-changes") => weekly::run_changes(&args.collect::<Vec<_>>()),
     | Some("veil-check") => weekly::run_veil(&args.collect::<Vec<_>>()),

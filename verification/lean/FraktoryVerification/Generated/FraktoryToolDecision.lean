@@ -7379,6 +7379,310 @@ def mutate_model.verdict.Verdict.rejected
     | mutate_model.mbt_verdict.MbtVerdict.Differs => ok false
   else ok false
 
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::bug_pr_outcome::BugPrOutcome]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/bug_pr_outcome.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome where
+| Pass : workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome
+| Skip : workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome
+| FailShiftLeft : workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome
+| FailInvalidTimestamp : workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome
+| FailApiError : workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::bug_pr_outcome::{fraktory_tool_decision::workflow::bug_pr_mbt::bug_pr_outcome::BugPrOutcome}::exit_code]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/bug_pr_outcome.rs', lines 21:2-27:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.exit_code
+  (self : workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome) :
+  Result Std.U8
+  := do
+  match self with
+  | workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.Pass => ok 0#u8
+  | workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.Skip => ok 0#u8
+  | workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.FailShiftLeft => ok 1#u8
+  | workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.FailInvalidTimestamp =>
+    ok 2#u8
+  | workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.FailApiError => ok 2#u8
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::event_kind::EventKind]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/event_kind.rs', lines 11:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.bug_pr_mbt.event_kind.EventKind where
+| PullRequest : workflow.bug_pr_mbt.event_kind.EventKind
+| MergeGroup : workflow.bug_pr_mbt.event_kind.EventKind
+| WorkflowDispatch : workflow.bug_pr_mbt.event_kind.EventKind
+| Other : workflow.bug_pr_mbt.event_kind.EventKind
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::triage_input::TriageInput]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/triage_input.rs', lines 8:0-23:1
+    Visibility: public -/
+structure workflow.bug_pr_mbt.triage_input.TriageInput where
+  event : workflow.bug_pr_mbt.event_kind.EventKind
+  targets_default_branch : Bool
+  has_bug_label : Bool
+  closed_bug_issue_count : Std.U32
+  has_mbt_or_shift_left_declaration : Bool
+  since_verdict : local_gate.evidence.since_verdict.SinceVerdict
+  api_failed : Bool
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::triage_decision::TriageDecision]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/triage_decision.rs', lines 5:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.bug_pr_mbt.triage_decision.TriageDecision where
+| Judge : workflow.bug_pr_mbt.triage_decision.TriageDecision
+| SkipNonBug : workflow.bug_pr_mbt.triage_decision.TriageDecision
+| SkipGrandfathered : workflow.bug_pr_mbt.triage_decision.TriageDecision
+| SkipUnsupportedEvent : workflow.bug_pr_mbt.triage_decision.TriageDecision
+| FailInvalidTimestamp : workflow.bug_pr_mbt.triage_decision.TriageDecision
+| FailApiError : workflow.bug_pr_mbt.triage_decision.TriageDecision
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::decide::decide_triage]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/decide.rs', lines 18:0-52:1
+    Visibility: public -/
+def workflow.bug_pr_mbt.decide.decide_triage
+  (input : workflow.bug_pr_mbt.triage_input.TriageInput) :
+  Result workflow.bug_pr_mbt.triage_decision.TriageDecision
+  := do
+  if input.api_failed
+  then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.FailApiError
+  else
+    match input.event with
+    | workflow.bug_pr_mbt.event_kind.EventKind.PullRequest =>
+      if input.targets_default_branch
+      then
+        match input.since_verdict with
+        | local_gate.evidence.since_verdict.SinceVerdict.Grandfathered =>
+          ok
+            workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipGrandfathered
+        | local_gate.evidence.since_verdict.SinceVerdict.Enforce =>
+          if input.closed_bug_issue_count > 0#u32
+          then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+          else
+            if input.has_bug_label
+            then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+            else
+              if input.has_mbt_or_shift_left_declaration
+              then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+              else
+                ok
+                  workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipNonBug
+        | local_gate.evidence.since_verdict.SinceVerdict.InvalidTimestamp =>
+          ok
+            workflow.bug_pr_mbt.triage_decision.TriageDecision.FailInvalidTimestamp
+      else ok workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipNonBug
+    | workflow.bug_pr_mbt.event_kind.EventKind.MergeGroup =>
+      match input.since_verdict with
+      | local_gate.evidence.since_verdict.SinceVerdict.Grandfathered =>
+        ok workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipGrandfathered
+      | local_gate.evidence.since_verdict.SinceVerdict.Enforce =>
+        if input.closed_bug_issue_count > 0#u32
+        then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+        else
+          if input.has_bug_label
+          then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+          else
+            if input.has_mbt_or_shift_left_declaration
+            then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+            else
+              ok workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipNonBug
+      | local_gate.evidence.since_verdict.SinceVerdict.InvalidTimestamp =>
+        ok
+          workflow.bug_pr_mbt.triage_decision.TriageDecision.FailInvalidTimestamp
+    | workflow.bug_pr_mbt.event_kind.EventKind.WorkflowDispatch =>
+      if input.targets_default_branch
+      then
+        match input.since_verdict with
+        | local_gate.evidence.since_verdict.SinceVerdict.Grandfathered =>
+          ok
+            workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipGrandfathered
+        | local_gate.evidence.since_verdict.SinceVerdict.Enforce =>
+          if input.closed_bug_issue_count > 0#u32
+          then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+          else
+            if input.has_bug_label
+            then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+            else
+              if input.has_mbt_or_shift_left_declaration
+              then ok workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge
+              else
+                ok
+                  workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipNonBug
+        | local_gate.evidence.since_verdict.SinceVerdict.InvalidTimestamp =>
+          ok
+            workflow.bug_pr_mbt.triage_decision.TriageDecision.FailInvalidTimestamp
+      else ok workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipNonBug
+    | workflow.bug_pr_mbt.event_kind.EventKind.Other =>
+      ok
+        workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipUnsupportedEvent
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_verdict::ShiftLeftVerdict]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_verdict.rs', lines 5:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict where
+| PassWithCheck : workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| PassWithReason : workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| FailMissingHeading : workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| FailMissingStage : workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| FailDuplicateStage : workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| FailInvalidStage : workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| FailConflictingCheckAndReason :
+  workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| FailMissingCheckAndReason :
+  workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| FailInvalidCheckEvidence :
+  workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+| FailInvalidReason : workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_input::ShiftLeftInput]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_input.rs', lines 5:0-20:1
+    Visibility: public -/
+structure workflow.bug_pr_mbt.shift_left_input.ShiftLeftInput where
+  has_heading : Bool
+  stage_count : Std.U32
+  stage_valid : Bool
+  has_check_entry : Bool
+  check_has_evidence : Bool
+  has_reason_entry : Bool
+  reason_valid : Bool
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::decide::decide_shift_left]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/decide.rs', lines 56:0-87:1
+    Visibility: public -/
+def workflow.bug_pr_mbt.decide.decide_shift_left
+  (input : workflow.bug_pr_mbt.shift_left_input.ShiftLeftInput) :
+  Result workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict
+  := do
+  if input.has_heading
+  then
+    if input.stage_count = 0#u32
+    then
+      ok
+        workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailMissingStage
+    else
+      if input.stage_count > 1#u32
+      then
+        ok
+          workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailDuplicateStage
+      else
+        if input.stage_valid
+        then
+          if input.has_check_entry
+          then
+            if input.has_reason_entry
+            then
+              ok
+                workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailConflictingCheckAndReason
+            else
+              if input.has_reason_entry
+              then
+                if input.reason_valid
+                then
+                  ok
+                    workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.PassWithReason
+                else
+                  ok
+                    workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailInvalidReason
+              else
+                if input.has_check_entry
+                then
+                  if input.check_has_evidence
+                  then
+                    ok
+                      workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.PassWithCheck
+                  else
+                    ok
+                      workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailInvalidCheckEvidence
+                else
+                  ok
+                    workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailMissingCheckAndReason
+          else
+            if input.has_reason_entry
+            then
+              if input.reason_valid
+              then
+                ok
+                  workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.PassWithReason
+              else
+                ok
+                  workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailInvalidReason
+            else
+              if input.has_check_entry
+              then
+                if input.check_has_evidence
+                then
+                  ok
+                    workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.PassWithCheck
+                else
+                  ok
+                    workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailInvalidCheckEvidence
+              else
+                ok
+                  workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailMissingCheckAndReason
+        else
+          ok
+            workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailInvalidStage
+  else
+    ok
+      workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailMissingHeading
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::decide::decide_bug_pr]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/decide.rs', lines 91:0-106:1
+    Visibility: public -/
+def workflow.bug_pr_mbt.decide.decide_bug_pr
+  (triage : workflow.bug_pr_mbt.triage_decision.TriageDecision)
+  (failed_issue_count : Std.U32) :
+  Result workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome
+  := do
+  match triage with
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge =>
+    if failed_issue_count = 0#u32
+    then ok workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.Pass
+    else ok workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.FailShiftLeft
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipNonBug =>
+    ok workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.Skip
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipGrandfathered =>
+    ok workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.Skip
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipUnsupportedEvent =>
+    ok workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.Skip
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.FailInvalidTimestamp =>
+    ok workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.FailInvalidTimestamp
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.FailApiError =>
+    ok workflow.bug_pr_mbt.bug_pr_outcome.BugPrOutcome.FailApiError
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::event_kind::PULL_REQUEST]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/event_kind.rs', lines 5:0-5:44 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.event_kind.PULL_REQUEST : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8, 117#u8,
+      101#u8, 115#u8, 116#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::event_kind::MERGE_GROUP]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/event_kind.rs', lines 6:0-6:42 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.event_kind.MERGE_GROUP : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 11#usize [
+      109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8, 111#u8,
+      117#u8, 112#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::event_kind::WORKFLOW_DISPATCH]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/event_kind.rs', lines 7:0-7:54 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.event_kind.WORKFLOW_DISPATCH : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 17#usize [
+      119#u8, 111#u8, 114#u8, 107#u8, 102#u8, 108#u8, 111#u8, 119#u8, 95#u8,
+      100#u8, 105#u8, 115#u8, 112#u8, 97#u8, 116#u8, 99#u8, 104#u8
+      ])
+
 /-- [fraktory_tool_decision::workflow::bytes::equal]: loop body 0:
     Source: 'crates/fraktory-tool-decision/src/workflow/bytes.rs', lines 13:2-20:1
     Visibility: public -/
@@ -7420,6 +7724,1782 @@ def workflow.bytes.equal
   if i != i1
   then ok false
   else workflow.bytes.equal_loop left right 0#usize
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::event_kind::{fraktory_tool_decision::workflow::bug_pr_mbt::event_kind::EventKind}::parse]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/event_kind.rs', lines 25:2-35:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.event_kind.EventKind.parse
+  (bytes : Slice Std.U8) :
+  Result workflow.bug_pr_mbt.event_kind.EventKind
+  := do
+  let b ←
+    workflow.bytes.equal bytes workflow.bug_pr_mbt.event_kind.PULL_REQUEST
+  if b
+  then ok workflow.bug_pr_mbt.event_kind.EventKind.PullRequest
+  else
+    let b1 ←
+      workflow.bytes.equal bytes workflow.bug_pr_mbt.event_kind.MERGE_GROUP
+    if b1
+    then ok workflow.bug_pr_mbt.event_kind.EventKind.MergeGroup
+    else
+      let b2 ←
+        workflow.bytes.equal bytes
+          workflow.bug_pr_mbt.event_kind.WORKFLOW_DISPATCH
+      if b2
+      then ok workflow.bug_pr_mbt.event_kind.EventKind.WorkflowDispatch
+      else ok workflow.bug_pr_mbt.event_kind.EventKind.Other
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_RESOLVES]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 9:0-9:39 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_RESOLVES : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 8#usize [
+      114#u8, 101#u8, 115#u8, 111#u8, 108#u8, 118#u8, 101#u8, 115#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_RESOLVED]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 10:0-10:39 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_RESOLVED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 8#usize [
+      114#u8, 101#u8, 115#u8, 111#u8, 108#u8, 118#u8, 101#u8, 100#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_RESOLVE]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 11:0-11:37 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_RESOLVE : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      114#u8, 101#u8, 115#u8, 111#u8, 108#u8, 118#u8, 101#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_CLOSES]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 12:0-12:35 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_CLOSES : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 99#u8, 108#u8, 111#u8, 115#u8, 101#u8, 115#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_CLOSED]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 13:0-13:35 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_CLOSED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 99#u8, 108#u8, 111#u8, 115#u8, 101#u8, 100#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_CLOSE]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 14:0-14:33 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_CLOSE : Slice Std.U8 :=
+  Array.to_slice (Array.make 5#usize [ 99#u8, 108#u8, 111#u8, 115#u8, 101#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_FIXES]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 15:0-15:33 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_FIXES : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 5#usize [ 102#u8, 105#u8, 120#u8, 101#u8, 115#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_FIXED]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 16:0-16:33 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_FIXED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 5#usize [ 102#u8, 105#u8, 120#u8, 101#u8, 100#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::KW_FIX]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 17:0-17:29 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.KW_FIX : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 102#u8, 105#u8, 120#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::HTTPS_GITHUB]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 18:0-18:51 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.HTTPS_GITHUB : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 19#usize [
+      104#u8, 116#u8, 116#u8, 112#u8, 115#u8, 58#u8, 47#u8, 47#u8, 103#u8,
+      105#u8, 116#u8, 104#u8, 117#u8, 98#u8, 46#u8, 99#u8, 111#u8, 109#u8,
+      47#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::HTTP_GITHUB]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 19:0-19:49 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.HTTP_GITHUB : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 18#usize [
+      104#u8, 116#u8, 116#u8, 112#u8, 58#u8, 47#u8, 47#u8, 103#u8, 105#u8,
+      116#u8, 104#u8, 117#u8, 98#u8, 46#u8, 99#u8, 111#u8, 109#u8, 47#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::ISSUES_SEGMENT]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 20:0-20:42 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.issue_ref.ISSUES_SEGMENT : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 8#usize [
+      47#u8, 105#u8, 115#u8, 115#u8, 117#u8, 101#u8, 115#u8, 47#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::ascii_lower]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 22:0-28:1 -/
+def workflow.bug_pr_mbt.issue_ref.ascii_lower
+  (b : Std.U8) : Result Std.U8 := do
+  if b >= 65#u8
+  then if b <= 90#u8
+       then b + 32#u8
+       else ok b
+  else ok b
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_ascii_digit]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 30:0-32:1 -/
+def workflow.bug_pr_mbt.issue_ref.is_ascii_digit
+  (b : Std.U8) : Result Bool := do
+  if b >= 48#u8
+  then ok (b <= 57#u8)
+  else ok false
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_word_byte]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 34:0-36:1 -/
+def workflow.bug_pr_mbt.issue_ref.is_word_byte (b : Std.U8) : Result Bool := do
+  if b >= 97#u8
+  then
+    if b <= 122#u8
+    then ok true
+    else
+      if b >= 65#u8
+      then
+        if b <= 90#u8
+        then ok true
+        else
+          let b1 ← workflow.bug_pr_mbt.issue_ref.is_ascii_digit b
+          if b1
+          then ok true
+          else ok (b = 95#u8)
+      else
+        let b1 ← workflow.bug_pr_mbt.issue_ref.is_ascii_digit b
+        if b1
+        then ok true
+        else ok (b = 95#u8)
+  else
+    if b >= 65#u8
+    then
+      if b <= 90#u8
+      then ok true
+      else
+        let b1 ← workflow.bug_pr_mbt.issue_ref.is_ascii_digit b
+        if b1
+        then ok true
+        else ok (b = 95#u8)
+    else
+      let b1 ← workflow.bug_pr_mbt.issue_ref.is_ascii_digit b
+      if b1
+      then ok true
+      else ok (b = 95#u8)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::starts_with_ignore_ascii_case]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 43:2-50:1 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case_loop.body
+  (bytes : Slice Std.U8) (pos : Std.Usize) (pattern : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len pattern
+  if i < i1
+  then
+    let i2 ← pos + i
+    let i3 ← Slice.index_usize bytes i2
+    let i4 ← workflow.bug_pr_mbt.issue_ref.ascii_lower i3
+    let i5 ← Slice.index_usize pattern i
+    let i6 ← workflow.bug_pr_mbt.issue_ref.ascii_lower i5
+    if i4 != i6
+    then ok (done false)
+    else let i7 ← i + 1#usize
+         ok (cont i7)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::starts_with_ignore_ascii_case]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 43:2-50:1 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case_loop
+  (bytes : Slice Std.U8) (pos : Std.Usize) (pattern : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 =>
+      workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case_loop.body
+      bytes pos pattern i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::starts_with_ignore_ascii_case]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 38:0-50:1 -/
+def workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case
+  (bytes : Slice Std.U8) (pos : Std.Usize) (pattern : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len pattern
+  let i1 ← pos + i
+  let i2 := Slice.len bytes
+  if i1 > i2
+  then ok false
+  else
+    workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case_loop bytes pos
+      pattern 0#usize
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_html_comment_open]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 52:0-58:1 -/
+def workflow.bug_pr_mbt.issue_ref.is_html_comment_open
+  (bytes : Slice Std.U8) (pos : Std.Usize) : Result Bool := do
+  let i ← pos + 4#usize
+  let i1 := Slice.len bytes
+  if i <= i1
+  then
+    let i2 ← Slice.index_usize bytes pos
+    if i2 = 60#u8
+    then
+      let i3 ← pos + 1#usize
+      let i4 ← Slice.index_usize bytes i3
+      if i4 = 33#u8
+      then
+        let i5 ← pos + 2#usize
+        let i6 ← Slice.index_usize bytes i5
+        if i6 = 45#u8
+        then
+          let i7 ← pos + 3#usize
+          let i8 ← Slice.index_usize bytes i7
+          ok (i8 = 45#u8)
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_html_comment_close]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 60:0-62:1 -/
+def workflow.bug_pr_mbt.issue_ref.is_html_comment_close
+  (bytes : Slice Std.U8) (pos : Std.Usize) : Result Bool := do
+  let i ← pos + 3#usize
+  let i1 := Slice.len bytes
+  if i <= i1
+  then
+    let i2 ← Slice.index_usize bytes pos
+    if i2 = 45#u8
+    then
+      let i3 ← pos + 1#usize
+      let i4 ← Slice.index_usize bytes i3
+      if i4 = 45#u8
+      then
+        let i5 ← pos + 2#usize
+        let i6 ← Slice.index_usize bytes i5
+        ok (i6 = 62#u8)
+      else ok false
+    else ok false
+  else ok false
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_html_comment]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 66:2-73:1 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_html_comment_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 ← i + 3#usize
+  let i2 := Slice.len bytes
+  if i1 <= i2
+  then
+    let b ← workflow.bug_pr_mbt.issue_ref.is_html_comment_close bytes i
+    if b
+    then ok (done i1)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else let i3 := Slice.len bytes
+       ok (done i3)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_html_comment]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 66:2-73:1 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_html_comment_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun i1 => workflow.bug_pr_mbt.issue_ref.skip_html_comment_loop.body bytes
+      i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_html_comment]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 64:0-73:1 -/
+def workflow.bug_pr_mbt.issue_ref.skip_html_comment
+  (bytes : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  let i ← start + 4#usize
+  workflow.bug_pr_mbt.issue_ref.skip_html_comment_loop bytes i
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::line_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 77:2-79:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.line_end_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let i2 ← Slice.index_usize bytes i
+    if i2 != 10#u8
+    then let i3 ← i + 1#usize
+         ok (cont i3)
+    else ok (done i)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::line_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 77:2-79:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.line_end_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun i1 => workflow.bug_pr_mbt.issue_ref.line_end_loop.body bytes i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::line_end]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 75:0-81:1 -/
+@[reducible]
+def workflow.bug_pr_mbt.issue_ref.line_end
+  (bytes : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  workflow.bug_pr_mbt.issue_ref.line_end_loop bytes start
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 89:4-92:5 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (scan : Std.Usize)
+  (spaces : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if scan < «end»
+  then
+    let i ← Slice.index_usize bytes scan
+    if i = 32#u8
+    then
+      if spaces < 3#usize
+      then
+        let scan1 ← scan + 1#usize
+        let spaces1 ← spaces + 1#usize
+        ok (cont (scan1, spaces1))
+      else ok (done scan)
+    else ok (done scan)
+  else ok (done scan)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 89:4-92:5 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0_loop0
+  (bytes : Slice Std.U8) («end» : Std.Usize) (scan : Std.Usize)
+  (spaces : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (scan1, spaces1) =>
+      workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0_loop0.body bytes
+      «end» scan1 spaces1)
+    (scan, spaces)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 86:2-103:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
+  (depth : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
+  := do
+  let scan ←
+    workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0_loop0 bytes «end»
+      i 0#usize
+  if scan < «end»
+  then
+    let i1 ← Slice.index_usize bytes scan
+    if i1 = 62#u8
+    then
+      let scan1 ← scan + 1#usize
+      let scan2 ←
+        if scan1 < «end»
+        then
+          do
+          let i2 ← Slice.index_usize bytes scan1
+          if i2 = 32#u8
+          then scan1 + 1#usize
+          else ok scan1
+        else ok scan1
+      let depth1 ← depth + 1#usize
+      ok (cont (scan2, depth1))
+    else ok (done (i, depth))
+  else ok (done (i, depth))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 86:2-103:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
+  (depth : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (i1, depth1) =>
+      workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0.body bytes
+      «end» i1 depth1)
+    (i, depth)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 83:0-104:1 -/
+@[reducible]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes
+  (bytes : Slice Std.U8) (line_start : Std.Usize) («end» : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0 bytes «end»
+    line_start 0#usize
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 113:2-116:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
+  (spaces : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    if i1 = 32#u8
+    then
+      if spaces < 3#usize
+      then
+        let i2 ← i + 1#usize
+        let spaces1 ← spaces + 1#usize
+        ok (cont (i2, spaces1))
+      else ok (done i)
+    else ok (done i)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 113:2-116:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop0
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
+  (spaces : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (i1, spaces1) =>
+      workflow.bug_pr_mbt.issue_ref.opening_fence_loop0.body bytes «end» i1
+      spaces1)
+    (i, spaces)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 125:2-128:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop1.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (ch : Std.U8) (i : Std.Usize)
+  (count : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    if i1 = ch
+    then
+      let i2 ← i + 1#usize
+      let count1 ← count + 1#usize
+      ok (cont (i2, count1))
+    else ok (done (i, count))
+  else ok (done (i, count))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 125:2-128:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop1
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) (ch : Std.U8)
+  (count : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (i1, count1) => workflow.bug_pr_mbt.issue_ref.opening_fence_loop1.body
+      bytes «end» ch i1 count1)
+    (i, count)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 2:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 135:4-143:1 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop2.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (quote_depth : Std.Usize)
+  (ch : Std.U8) (count : Std.Usize) (rest : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option (Std.U8 × Std.Usize × Std.Usize)))
+  := do
+  if rest < «end»
+  then
+    let i ← Slice.index_usize bytes rest
+    if i = 96#u8
+    then ok (done none)
+    else let rest1 ← rest + 1#usize
+         ok (cont rest1)
+  else ok (done (some (ch, count, quote_depth)))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 2:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 135:4-143:1 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop2
+  (bytes : Slice Std.U8) («end» : Std.Usize) (quote_depth : Std.Usize)
+  (ch : Std.U8) (count : Std.Usize) (rest : Std.Usize) :
+  Result (Option (Std.U8 × Std.Usize × Std.Usize))
+  := do
+  loop
+    (fun rest1 => workflow.bug_pr_mbt.issue_ref.opening_fence_loop2.body bytes
+      «end» quote_depth ch count rest1)
+    rest
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 3:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 125:2-128:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop3.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (ch : Std.U8) (i : Std.Usize)
+  (count : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    if i1 = ch
+    then
+      let i2 ← i + 1#usize
+      let count1 ← count + 1#usize
+      ok (cont (i2, count1))
+    else ok (done (i, count))
+  else ok (done (i, count))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 3:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 125:2-128:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop3
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) (ch : Std.U8)
+  (count : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (i1, count1) => workflow.bug_pr_mbt.issue_ref.opening_fence_loop3.body
+      bytes «end» ch i1 count1)
+    (i, count)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 4:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 135:4-143:1 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop4.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (quote_depth : Std.Usize)
+  (ch : Std.U8) (count : Std.Usize) (rest : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option (Std.U8 × Std.Usize × Std.Usize)))
+  := do
+  if rest < «end»
+  then
+    let i ← Slice.index_usize bytes rest
+    if i = 96#u8
+    then ok (done none)
+    else let rest1 ← rest + 1#usize
+         ok (cont rest1)
+  else ok (done (some (ch, count, quote_depth)))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 4:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 135:4-143:1 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.opening_fence_loop4
+  (bytes : Slice Std.U8) («end» : Std.Usize) (quote_depth : Std.Usize)
+  (ch : Std.U8) (count : Std.Usize) (rest : Std.Usize) :
+  Result (Option (Std.U8 × Std.Usize × Std.Usize))
+  := do
+  loop
+    (fun rest1 => workflow.bug_pr_mbt.issue_ref.opening_fence_loop4.body bytes
+      «end» quote_depth ch count rest1)
+    rest
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 109:0-143:1 -/
+def workflow.bug_pr_mbt.issue_ref.opening_fence
+  (bytes : Slice Std.U8) (line_start : Std.Usize) :
+  Result (Option (Std.U8 × Std.Usize × Std.Usize))
+  := do
+  let «end» ← workflow.bug_pr_mbt.issue_ref.line_end bytes line_start
+  let (i, quote_depth) ←
+    workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes bytes line_start «end»
+  let i1 ←
+    workflow.bug_pr_mbt.issue_ref.opening_fence_loop0 bytes «end» i 0#usize
+  if i1 >= «end»
+  then ok none
+  else
+    let ch ← Slice.index_usize bytes i1
+    if ch != 96#u8
+    then
+      if ch != 126#u8
+      then ok none
+      else
+        let (i2, count) ←
+          workflow.bug_pr_mbt.issue_ref.opening_fence_loop1 bytes «end» i1 ch
+            0#usize
+        if count < 3#usize
+        then ok none
+        else
+          if ch = 96#u8
+          then
+            workflow.bug_pr_mbt.issue_ref.opening_fence_loop2 bytes «end»
+              quote_depth ch count i2
+          else ok (some (ch, count, quote_depth))
+    else
+      let (i2, count) ←
+        workflow.bug_pr_mbt.issue_ref.opening_fence_loop3 bytes «end» i1 ch
+          0#usize
+      if count < 3#usize
+      then ok none
+      else
+        if ch = 96#u8
+        then
+          workflow.bug_pr_mbt.issue_ref.opening_fence_loop4 bytes «end»
+            quote_depth ch count i2
+        else ok (some (ch, count, quote_depth))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 153:2-156:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
+  (spaces : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    if i1 = 32#u8
+    then
+      if spaces < 3#usize
+      then
+        let i2 ← i + 1#usize
+        let spaces1 ← spaces + 1#usize
+        ok (cont (i2, spaces1))
+      else ok (done i)
+    else ok (done i)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 153:2-156:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
+  (spaces : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (i1, spaces1) =>
+      workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0.body bytes «end»
+      i1 spaces1)
+    (i, spaces)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 158:2-161:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1.body
+  (bytes : Slice Std.U8) (fence_ch : Std.U8) («end» : Std.Usize)
+  (i : Std.Usize) (count : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    if i1 = fence_ch
+    then
+      let i2 ← i + 1#usize
+      let count1 ← count + 1#usize
+      ok (cont (i2, count1))
+    else ok (done (i, count))
+  else ok (done (i, count))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 158:2-161:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1
+  (bytes : Slice Std.U8) (fence_ch : Std.U8) («end» : Std.Usize)
+  (i : Std.Usize) (count : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (i1, count1) =>
+      workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1.body bytes fence_ch
+      «end» i1 count1)
+    (i, count)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop body 2:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 165:2-173:1 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < «end»
+  then
+    let b ← Slice.index_usize bytes i
+    if b != 32#u8
+    then
+      if b != 9#u8
+      then
+        if b != 13#u8
+        then ok (done false)
+        else let i1 ← i + 1#usize
+             ok (cont i1)
+      else let i1 ← i + 1#usize
+           ok (cont i1)
+    else let i1 ← i + 1#usize
+         ok (cont i1)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop 2:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 165:2-173:1 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2.body bytes
+      «end» i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 146:0-173:1 -/
+def workflow.bug_pr_mbt.issue_ref.is_closing_fence
+  (bytes : Slice Std.U8) (line_start : Std.Usize) (fence_ch : Std.U8)
+  (min_len : Std.Usize) (quote_depth : Std.Usize) :
+  Result Bool
+  := do
+  let «end» ← workflow.bug_pr_mbt.issue_ref.line_end bytes line_start
+  let (i, line_depth) ←
+    workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes bytes line_start «end»
+  if line_depth != quote_depth
+  then ok false
+  else
+    let i1 ←
+      workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0 bytes «end» i
+        0#usize
+    let (i2, count) ←
+      workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1 bytes fence_ch
+        «end» i1 0#usize
+    if count < min_len
+    then ok false
+    else workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2 bytes «end» i2
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_fenced_block]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 187:2-200:1 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_fenced_block_loop.body
+  (bytes : Slice Std.U8) (fence_ch : Std.U8) (fence_len : Std.Usize)
+  (quote_depth : Std.Usize) (pos : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if pos < i
+  then
+    let next_eol ← workflow.bug_pr_mbt.issue_ref.line_end bytes pos
+    let i1 := Slice.len bytes
+    let pos1 ← if next_eol < i1
+                 then next_eol + 1#usize
+                 else ok next_eol
+    let (_, line_depth) ←
+      workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes bytes pos next_eol
+    if line_depth < quote_depth
+    then ok (done pos)
+    else
+      let b ←
+        workflow.bug_pr_mbt.issue_ref.is_closing_fence bytes pos fence_ch
+          fence_len quote_depth
+      if b
+      then ok (done pos1)
+      else ok (cont pos1)
+  else let pos1 := Slice.len bytes
+       ok (done pos1)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_fenced_block]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 187:2-200:1 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_fenced_block_loop
+  (bytes : Slice Std.U8) (fence_ch : Std.U8) (fence_len : Std.Usize)
+  (quote_depth : Std.Usize) (pos : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun pos1 => workflow.bug_pr_mbt.issue_ref.skip_fenced_block_loop.body
+      bytes fence_ch fence_len quote_depth pos1)
+    pos
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_fenced_block]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 176:0-200:1 -/
+def workflow.bug_pr_mbt.issue_ref.skip_fenced_block
+  (bytes : Slice Std.U8) (line_start : Std.Usize) (fence_ch : Std.U8)
+  (fence_len : Std.Usize) (quote_depth : Std.Usize) :
+  Result Std.Usize
+  := do
+  let pos ← workflow.bug_pr_mbt.issue_ref.line_end bytes line_start
+  let i := Slice.len bytes
+  let pos1 ← if pos < i
+               then pos + 1#usize
+               else ok pos
+  workflow.bug_pr_mbt.issue_ref.skip_fenced_block_loop bytes fence_ch fence_len
+    quote_depth pos1
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 209:2-212:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop0.body
+  (bytes : Slice Std.U8) (tick_count : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let i2 ← Slice.index_usize bytes i
+    if i2 = 96#u8
+    then
+      let tick_count1 ← tick_count + 1#usize
+      let i3 ← i + 1#usize
+      ok (cont (tick_count1, i3))
+    else ok (done (tick_count, i))
+  else ok (done (tick_count, i))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 209:2-212:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop0
+  (bytes : Slice Std.U8) (tick_count : Std.Usize) (i : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (tick_count1, i1) =>
+      workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop0.body bytes
+      tick_count1 i1)
+    (tick_count, i)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop body 2:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 217:6-219:7 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0.body
+  (bytes : Slice Std.U8) (next : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if next < i
+  then
+    let i1 ← Slice.index_usize bytes next
+    if i1 = 32#u8
+    then let next1 ← next + 1#usize
+         ok (cont next1)
+    else
+      if i1 = 9#u8
+      then let next1 ← next + 1#usize
+           ok (cont next1)
+      else
+        if i1 = 13#u8
+        then let next1 ← next + 1#usize
+             ok (cont next1)
+        else ok (done next)
+  else ok (done next)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 2:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 217:6-219:7 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0
+  (bytes : Slice Std.U8) (next : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun next1 =>
+      workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0.body
+      bytes next1)
+    next
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop body 3:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 229:6-232:7 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop1.body
+  (bytes : Slice Std.U8) (i : Std.Usize) (close_count : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let i2 ← Slice.index_usize bytes i
+    if i2 = 96#u8
+    then
+      let close_count1 ← close_count + 1#usize
+      let i3 ← i + 1#usize
+      ok (cont (i3, close_count1))
+    else ok (done (i, close_count))
+  else ok (done (i, close_count))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 3:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 229:6-232:7 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop1
+  (bytes : Slice Std.U8) (i : Std.Usize) (close_count : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  loop
+    (fun (i1, close_count1) =>
+      workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop1.body
+      bytes i1 close_count1)
+    (i, close_count)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 214:2-241:1 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1.body
+  (bytes : Slice Std.U8) (tick_count : Std.Usize) (after_open : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let i2 ← Slice.index_usize bytes i
+    if i2 = 10#u8
+    then
+      let next ← i + 1#usize
+      let next1 ←
+        workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0 bytes
+          next
+      let i3 := Slice.len bytes
+      if next1 < i3
+      then
+        let i4 ← Slice.index_usize bytes next1
+        if i4 = 10#u8
+        then ok (done after_open)
+        else
+          let i5 := Slice.len bytes
+          if next1 < i5
+          then
+            let i6 ← i + 1#usize
+            let o ← workflow.bug_pr_mbt.issue_ref.opening_fence bytes i6
+            let b := core.option.Option.is_some o
+            if b
+            then ok (done after_open)
+            else ok (cont i6)
+          else let i6 ← i + 1#usize
+               ok (cont i6)
+      else
+        let i4 := Slice.len bytes
+        if next1 < i4
+        then
+          let i5 ← i + 1#usize
+          let o ← workflow.bug_pr_mbt.issue_ref.opening_fence bytes i5
+          let b := core.option.Option.is_some o
+          if b
+          then ok (done after_open)
+          else ok (cont i5)
+        else let i5 ← i + 1#usize
+             ok (cont i5)
+    else
+      if i2 = 96#u8
+      then
+        let (i3, close_count) ←
+          workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop1 bytes
+            i 0#usize
+        if close_count = tick_count
+        then ok (done i3)
+        else ok (cont i3)
+      else let i3 ← i + 1#usize
+           ok (cont i3)
+  else ok (done after_open)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 214:2-241:1 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1
+  (bytes : Slice Std.U8) (tick_count : Std.Usize) (i : Std.Usize)
+  (after_open : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun i1 => workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1.body
+      bytes tick_count after_open i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 206:0-241:1 -/
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span
+  (bytes : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  let (tick_count, i) ←
+    workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop0 bytes 0#usize
+      start
+  workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1 bytes tick_count i
+    i
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_u64_digits]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 247:2-263:1 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) (value : Std.U64) (digits : Std.Usize)
+  :
+  Result (ControlFlow (Std.Usize × Std.U64 × Std.Usize) (Option (Std.U64 ×
+    Std.Usize)))
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let i2 ← Slice.index_usize bytes i
+    let b ← workflow.bug_pr_mbt.issue_ref.is_ascii_digit i2
+    if b
+    then
+      let i3 ← i2 - 48#u8
+      let d ← lift (UScalar.cast .U64 i3)
+      let i4 ← core.num.U64.MAX - d
+      let i5 ← i4 / 10#u64
+      if value > i5
+      then ok (done none)
+      else
+        let i6 ← value * 10#u64
+        let value1 ← i6 + d
+        let digits1 ← digits + 1#usize
+        let i7 ← i + 1#usize
+        ok (cont (i7, value1, digits1))
+    else
+      if digits = 0#usize
+      then ok (done none)
+      else
+        if value = 0#u64
+        then ok (done none)
+        else
+          let i3 := Slice.len bytes
+          if i < i3
+          then
+            let b1 ← workflow.bug_pr_mbt.issue_ref.is_word_byte i2
+            if b1
+            then ok (done none)
+            else ok (done (some (value, i)))
+          else ok (done (some (value, i)))
+  else
+    if digits = 0#usize
+    then ok (done none)
+    else
+      if value = 0#u64
+      then ok (done none)
+      else
+        let i2 := Slice.len bytes
+        if i < i2
+        then
+          let i3 ← Slice.index_usize bytes i
+          let b ← workflow.bug_pr_mbt.issue_ref.is_word_byte i3
+          if b
+          then ok (done none)
+          else ok (done (some (value, i)))
+        else ok (done (some (value, i)))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_u64_digits]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 247:2-263:1 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) (value : Std.U64) (digits : Std.Usize)
+  :
+  Result (Option (Std.U64 × Std.Usize))
+  := do
+  loop
+    (fun (i1, value1, digits1) =>
+      workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop.body bytes i1 value1
+      digits1)
+    (i, value, digits)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_u64_digits]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 243:0-263:1 -/
+@[reducible]
+def workflow.bug_pr_mbt.issue_ref.parse_u64_digits
+  (bytes : Slice Std.U8) (start : Std.Usize) :
+  Result (Option (Std.U64 × Std.Usize))
+  := do
+  workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop bytes start 0#u64 0#usize
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::match_one_keyword]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 265:0-274:1 -/
+def workflow.bug_pr_mbt.issue_ref.match_one_keyword
+  (bytes : Slice Std.U8) (pos : Std.Usize) (kw : Slice Std.U8) :
+  Result (Option Std.Usize)
+  := do
+  let b ←
+    workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case bytes pos kw
+  if b
+  then
+    let i := Slice.len kw
+    let after ← pos + i
+    let i1 := Slice.len bytes
+    if after < i1
+    then
+      let i2 ← Slice.index_usize bytes after
+      let b1 ← workflow.bug_pr_mbt.issue_ref.is_word_byte i2
+      if b1
+      then ok none
+      else ok (some after)
+    else ok (some after)
+  else ok none
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::match_keyword]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 276:0-305:1 -/
+def workflow.bug_pr_mbt.issue_ref.match_keyword
+  (bytes : Slice Std.U8) (pos : Std.Usize) : Result (Option Std.Usize) := do
+  if pos > 0#usize
+  then
+    let i ← pos - 1#usize
+    let i1 ← Slice.index_usize bytes i
+    let b ← workflow.bug_pr_mbt.issue_ref.is_word_byte i1
+    if b
+    then ok none
+    else
+      let o ←
+        workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+          workflow.bug_pr_mbt.issue_ref.KW_RESOLVES
+      match o with
+      | none =>
+        let o1 ←
+          workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+            workflow.bug_pr_mbt.issue_ref.KW_RESOLVED
+        match o1 with
+        | none =>
+          let o2 ←
+            workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+              workflow.bug_pr_mbt.issue_ref.KW_RESOLVE
+          match o2 with
+          | none =>
+            let o3 ←
+              workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                workflow.bug_pr_mbt.issue_ref.KW_CLOSES
+            match o3 with
+            | none =>
+              let o4 ←
+                workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                  workflow.bug_pr_mbt.issue_ref.KW_CLOSED
+              match o4 with
+              | none =>
+                let o5 ←
+                  workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                    workflow.bug_pr_mbt.issue_ref.KW_CLOSE
+                match o5 with
+                | none =>
+                  let o6 ←
+                    workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                      workflow.bug_pr_mbt.issue_ref.KW_FIXES
+                  match o6 with
+                  | none =>
+                    let o7 ←
+                      workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                        workflow.bug_pr_mbt.issue_ref.KW_FIXED
+                    match o7 with
+                    | none =>
+                      workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                        workflow.bug_pr_mbt.issue_ref.KW_FIX
+                    | some _ => ok o7
+                  | some _ => ok o6
+                | some _ => ok o5
+              | some _ => ok o4
+            | some _ => ok o3
+          | some _ => ok o2
+        | some _ => ok o1
+      | some _ => ok o
+  else
+    let o ←
+      workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+        workflow.bug_pr_mbt.issue_ref.KW_RESOLVES
+    match o with
+    | none =>
+      let o1 ←
+        workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+          workflow.bug_pr_mbt.issue_ref.KW_RESOLVED
+      match o1 with
+      | none =>
+        let o2 ←
+          workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+            workflow.bug_pr_mbt.issue_ref.KW_RESOLVE
+        match o2 with
+        | none =>
+          let o3 ←
+            workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+              workflow.bug_pr_mbt.issue_ref.KW_CLOSES
+          match o3 with
+          | none =>
+            let o4 ←
+              workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                workflow.bug_pr_mbt.issue_ref.KW_CLOSED
+            match o4 with
+            | none =>
+              let o5 ←
+                workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                  workflow.bug_pr_mbt.issue_ref.KW_CLOSE
+              match o5 with
+              | none =>
+                let o6 ←
+                  workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                    workflow.bug_pr_mbt.issue_ref.KW_FIXES
+                match o6 with
+                | none =>
+                  let o7 ←
+                    workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                      workflow.bug_pr_mbt.issue_ref.KW_FIXED
+                  match o7 with
+                  | none =>
+                    workflow.bug_pr_mbt.issue_ref.match_one_keyword bytes pos
+                      workflow.bug_pr_mbt.issue_ref.KW_FIX
+                  | some _ => ok o7
+                | some _ => ok o6
+              | some _ => ok o5
+            | some _ => ok o4
+          | some _ => ok o3
+        | some _ => ok o2
+      | some _ => ok o1
+    | some _ => ok o
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::match_url_prefix]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 307:0-315:1 -/
+def workflow.bug_pr_mbt.issue_ref.match_url_prefix
+  (bytes : Slice Std.U8) (cur : Std.Usize) : Result Std.Usize := do
+  let b ←
+    workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case bytes cur
+      workflow.bug_pr_mbt.issue_ref.HTTPS_GITHUB
+  if b
+  then ok 19#usize
+  else
+    let b1 ←
+      workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case bytes cur
+        workflow.bug_pr_mbt.issue_ref.HTTP_GITHUB
+    if b1
+    then ok 18#usize
+    else ok 0#usize
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref_match::IssueRefMatch]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref_match.rs', lines 5:0-10:1
+    Visibility: public -/
+structure workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch where
+  issue_number : Std.U64
+  next_pos : Std.Usize
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref_match::{fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref_match::IssueRefMatch}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref_match.rs', lines 15:2-17:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch.new
+  (issue_number : Std.U64) (next_pos : Std.Usize) :
+  Result workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch
+  := do
+  ok { issue_number, next_pos }
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_closing_ref_at]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 326:2-329:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at_loop.body
+  (bytes : Slice Std.U8) (cur : Std.Usize) (saw_separator : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) (Std.Usize × Bool))
+  := do
+  let i := Slice.len bytes
+  if cur < i
+  then
+    let i1 ← Slice.index_usize bytes cur
+    if i1 = 32#u8
+    then let cur1 ← cur + 1#usize
+         ok (cont (cur1, true))
+    else
+      if i1 = 9#u8
+      then let cur1 ← cur + 1#usize
+           ok (cont (cur1, true))
+      else ok (done (cur, saw_separator))
+  else ok (done (cur, saw_separator))
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_closing_ref_at]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 326:2-329:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at_loop
+  (bytes : Slice Std.U8) (cur : Std.Usize) (saw_separator : Bool) :
+  Result (Std.Usize × Bool)
+  := do
+  loop
+    (fun (cur1, saw_separator1) =>
+      workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at_loop.body bytes cur1
+      saw_separator1)
+    (cur, saw_separator)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_closing_ref_at]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 317:0-375:1 -/
+def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at
+  (bytes : Slice Std.U8) (pos : Std.Usize) (repo : Slice Std.U8) :
+  Result (Option workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch)
+  := do
+  let o ← workflow.bug_pr_mbt.issue_ref.match_keyword bytes pos
+  match o with
+  | none => ok none
+  | some cur =>
+    let i := Slice.len bytes
+    let (cur1, saw_separator) ←
+      if cur < i
+      then
+        do
+        let i1 ← Slice.index_usize bytes cur
+        if i1 = 58#u8
+        then let cur2 ← cur + 1#usize
+             ok (cur2, true)
+        else ok (cur, false)
+      else ok (cur, false)
+    let (cur2, saw_separator1) ←
+      workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at_loop bytes cur1
+        saw_separator
+    if saw_separator1
+    then
+      let i1 := Slice.len bytes
+      if cur2 >= i1
+      then ok none
+      else
+        let i2 ← Slice.index_usize bytes cur2
+        if i2 = 35#u8
+        then
+          let i3 ← cur2 + 1#usize
+          let o1 ← workflow.bug_pr_mbt.issue_ref.parse_u64_digits bytes i3
+          match o1 with
+          | none => ok none
+          | some p =>
+            let (issue_number, next_pos) := p
+            let irm ←
+              workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch.new
+                issue_number next_pos
+            ok (some irm)
+        else
+          let url_prefix_len ←
+            workflow.bug_pr_mbt.issue_ref.match_url_prefix bytes cur2
+          if url_prefix_len > 0#usize
+          then
+            let b ← core.slice.Slice.is_empty repo
+            if b
+            then ok none
+            else
+              let repo_pos ← cur2 + url_prefix_len
+              let b1 ←
+                workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case
+                  bytes repo_pos repo
+              if b1
+              then
+                let i3 := Slice.len repo
+                let issues_pos ← repo_pos + i3
+                let b2 ←
+                  workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case
+                    bytes issues_pos
+                    workflow.bug_pr_mbt.issue_ref.ISSUES_SEGMENT
+                if b2
+                then
+                  let digits_pos ← issues_pos + 8#usize
+                  let o1 ←
+                    workflow.bug_pr_mbt.issue_ref.parse_u64_digits bytes
+                      digits_pos
+                  match o1 with
+                  | none => ok none
+                  | some p =>
+                    let (issue_number, next_pos) := p
+                    let irm ←
+                      workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch.new
+                        issue_number next_pos
+                    ok (some irm)
+                else ok none
+              else ok none
+          else
+            let b ← core.slice.Slice.is_empty repo
+            if b
+            then ok none
+            else
+              let b1 ←
+                workflow.bug_pr_mbt.issue_ref.starts_with_ignore_ascii_case
+                  bytes cur2 repo
+              if b1
+              then
+                let i3 := Slice.len repo
+                let hash_pos ← cur2 + i3
+                let i4 := Slice.len bytes
+                if hash_pos < i4
+                then
+                  let i5 ← Slice.index_usize bytes hash_pos
+                  if i5 = 35#u8
+                  then
+                    let i6 ← hash_pos + 1#usize
+                    let o1 ←
+                      workflow.bug_pr_mbt.issue_ref.parse_u64_digits bytes i6
+                    match o1 with
+                    | none => ok none
+                    | some p =>
+                      let (issue_number, next_pos) := p
+                      let irm ←
+                        workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch.new
+                          issue_number next_pos
+                      ok (some irm)
+                  else ok none
+                else ok none
+              else ok none
+    else ok none
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::next_closing_issue_ref]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 385:2-412:1
+    Visibility: public -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref_loop.body
+  (body : Slice Std.U8) (repo : Slice Std.U8) (start : Std.Usize)
+  (i : Std.Usize) (at_line_start : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) (Option
+    workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch))
+  := do
+  let i1 := Slice.len body
+  if i < i1
+  then
+    if at_line_start
+    then
+      let o ← workflow.bug_pr_mbt.issue_ref.opening_fence body i
+      match o with
+      | none =>
+        let b ← workflow.bug_pr_mbt.issue_ref.is_html_comment_open body i
+        if b
+        then
+          let i2 ← workflow.bug_pr_mbt.issue_ref.skip_html_comment body i
+          if i2 = 0#usize
+          then ok (cont (i2, true))
+          else
+            let i3 ← i2 - 1#usize
+            let i4 ← Slice.index_usize body i3
+            ok (cont (i2, i4 = 10#u8))
+        else
+          let i2 ← Slice.index_usize body i
+          if i2 = 96#u8
+          then
+            let i3 ←
+              workflow.bug_pr_mbt.issue_ref.skip_inline_code_span body i
+            if i3 > 0#usize
+            then
+              let i4 ← i3 - 1#usize
+              let i5 ← Slice.index_usize body i4
+              ok (cont (i3, i5 = 10#u8))
+            else ok (cont (i3, false))
+          else
+            if i >= start
+            then
+              let o1 ←
+                workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at body i repo
+              match o1 with
+              | none => let i3 ← i + 1#usize
+                        ok (cont (i3, i2 = 10#u8))
+              | some _ => ok (done o1)
+            else let i3 ← i + 1#usize
+                 ok (cont (i3, i2 = 10#u8))
+      | some t =>
+        let (fence_ch, fence_len, quote_depth) := t
+        let i2 ←
+          workflow.bug_pr_mbt.issue_ref.skip_fenced_block body i fence_ch
+            fence_len quote_depth
+        ok (cont (i2, true))
+    else
+      let b ← workflow.bug_pr_mbt.issue_ref.is_html_comment_open body i
+      if b
+      then
+        let i2 ← workflow.bug_pr_mbt.issue_ref.skip_html_comment body i
+        if i2 = 0#usize
+        then ok (cont (i2, true))
+        else
+          let i3 ← i2 - 1#usize
+          let i4 ← Slice.index_usize body i3
+          ok (cont (i2, i4 = 10#u8))
+      else
+        let i2 ← Slice.index_usize body i
+        if i2 = 96#u8
+        then
+          let i3 ← workflow.bug_pr_mbt.issue_ref.skip_inline_code_span body i
+          if i3 > 0#usize
+          then
+            let i4 ← i3 - 1#usize
+            let i5 ← Slice.index_usize body i4
+            ok (cont (i3, i5 = 10#u8))
+          else ok (cont (i3, false))
+        else
+          if i >= start
+          then
+            let o ←
+              workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at body i repo
+            match o with
+            | none => let i3 ← i + 1#usize
+                      ok (cont (i3, i2 = 10#u8))
+            | some _ => ok (done o)
+          else let i3 ← i + 1#usize
+               ok (cont (i3, i2 = 10#u8))
+  else ok (done none)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::next_closing_issue_ref]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 385:2-412:1
+    Visibility: public -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref_loop
+  (body : Slice Std.U8) (repo : Slice Std.U8) (start : Std.Usize)
+  (i : Std.Usize) (at_line_start : Bool) :
+  Result (Option workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch)
+  := do
+  loop
+    (fun (i1, at_line_start1) =>
+      workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref_loop.body body repo
+      start i1 at_line_start1)
+    (i, at_line_start)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::next_closing_issue_ref]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 382:0-412:1
+    Visibility: public -/
+@[reducible]
+def workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref
+  (body : Slice Std.U8) (repo : Slice Std.U8) (start : Std.Usize) :
+  Result (Option workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch)
+  := do
+  workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref_loop body repo start
+    0#usize true
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_input::{fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_input::ShiftLeftInput}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_input.rs', lines 25:2-35:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.shift_left_input.ShiftLeftInput.new
+  (has_heading : Bool) (stage_count : Std.U32) (stage_valid : Bool)
+  (has_check_entry : Bool) (check_has_evidence : Bool)
+  (has_reason_entry : Bool) (reason_valid : Bool) :
+  Result workflow.bug_pr_mbt.shift_left_input.ShiftLeftInput
+  := do
+  ok
+    {
+      has_heading,
+      stage_count,
+      stage_valid,
+      has_check_entry,
+      check_has_evidence,
+      has_reason_entry,
+      reason_valid
+    }
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::STAGE_DESIGN]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 5:0-5:56 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.shift_left_stage.STAGE_DESIGN : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 232#u8, 168#u8, 173#u8, 232#u8, 168#u8, 136#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::STAGE_SPEC]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 6:0-6:34 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.shift_left_stage.STAGE_SPEC : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 83#u8, 112#u8, 101#u8, 99#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::STAGE_QUINT]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 7:0-7:36 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.shift_left_stage.STAGE_QUINT : Slice Std.U8 :=
+  Array.to_slice (Array.make 5#usize [ 81#u8, 117#u8, 105#u8, 110#u8, 116#u8 ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::STAGE_STATIC]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 8:0-8:80 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.shift_left_stage.STAGE_STATIC : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      233#u8, 157#u8, 153#u8, 231#u8, 154#u8, 132#u8, 230#u8, 164#u8, 156#u8,
+      230#u8, 159#u8, 187#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::STAGE_TEST]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 9:0-9:90 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.shift_left_stage.STAGE_TEST : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 15#usize [
+      232#u8, 169#u8, 166#u8, 233#u8, 168#u8, 147#u8, 227#u8, 129#u8, 174#u8,
+      229#u8, 188#u8, 183#u8, 227#u8, 129#u8, 149#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::STAGE_REVIEW]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 10:0-10:80 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.shift_left_stage.STAGE_REVIEW : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      227#u8, 131#u8, 172#u8, 227#u8, 131#u8, 147#u8, 227#u8, 131#u8, 165#u8,
+      227#u8, 131#u8, 188#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::STAGE_CI_OPS]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 11:0-11:70 -/
+@[global_simps, irreducible]
+def workflow.bug_pr_mbt.shift_left_stage.STAGE_CI_OPS : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 11#usize [
+      67#u8, 73#u8, 227#u8, 131#u8, 187#u8, 233#u8, 129#u8, 139#u8, 231#u8,
+      148#u8, 168#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::ShiftLeftStage]
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 15:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage where
+| Design : workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage
+| Spec : workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage
+| Quint : workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage
+| StaticAnalysis : workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage
+| TestStrength : workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage
+| Review : workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage
+| CiOps : workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::{fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_stage::ShiftLeftStage}::parse]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_stage.rs', lines 35:2-53:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage.parse
+  (bytes : Slice Std.U8) :
+  Result (Option workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage)
+  := do
+  let b ←
+    workflow.bytes.equal bytes
+      workflow.bug_pr_mbt.shift_left_stage.STAGE_DESIGN
+  if b
+  then ok (some workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage.Design)
+  else
+    let b1 ←
+      workflow.bytes.equal bytes
+        workflow.bug_pr_mbt.shift_left_stage.STAGE_SPEC
+    if b1
+    then ok (some workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage.Spec)
+    else
+      let b2 ←
+        workflow.bytes.equal bytes
+          workflow.bug_pr_mbt.shift_left_stage.STAGE_QUINT
+      if b2
+      then ok (some workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage.Quint)
+      else
+        let b3 ←
+          workflow.bytes.equal bytes
+            workflow.bug_pr_mbt.shift_left_stage.STAGE_STATIC
+        if b3
+        then
+          ok (some
+            workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage.StaticAnalysis)
+        else
+          let b4 ←
+            workflow.bytes.equal bytes
+              workflow.bug_pr_mbt.shift_left_stage.STAGE_TEST
+          if b4
+          then
+            ok (some
+              workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage.TestStrength)
+          else
+            let b5 ←
+              workflow.bytes.equal bytes
+                workflow.bug_pr_mbt.shift_left_stage.STAGE_REVIEW
+            if b5
+            then
+              ok (some
+                workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage.Review)
+            else
+              let b6 ←
+                workflow.bytes.equal bytes
+                  workflow.bug_pr_mbt.shift_left_stage.STAGE_CI_OPS
+              if b6
+              then
+                ok (some
+                  workflow.bug_pr_mbt.shift_left_stage.ShiftLeftStage.CiOps)
+              else ok none
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_verdict::{fraktory_tool_decision::workflow::bug_pr_mbt::shift_left_verdict::ShiftLeftVerdict}::passes]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/shift_left_verdict.rs', lines 31:2-33:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.passes
+  (self : workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict) :
+  Result Bool
+  := do
+  match self with
+  | workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.PassWithCheck =>
+    ok true
+  | workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.PassWithReason =>
+    ok true
+  | workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailMissingHeading
+    =>
+    ok false
+  | workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailMissingStage =>
+    ok false
+  | workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailDuplicateStage
+    =>
+    ok false
+  | workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailInvalidStage =>
+    ok false
+  |
+    workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailConflictingCheckAndReason
+    =>
+    ok false
+  |
+    workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailMissingCheckAndReason
+    =>
+    ok false
+  |
+    workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailInvalidCheckEvidence
+    =>
+    ok false
+  | workflow.bug_pr_mbt.shift_left_verdict.ShiftLeftVerdict.FailInvalidReason
+    =>
+    ok false
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::triage_decision::{fraktory_tool_decision::workflow::bug_pr_mbt::triage_decision::TriageDecision}::should_judge]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/triage_decision.rs', lines 23:2-25:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.triage_decision.TriageDecision.should_judge
+  (self : workflow.bug_pr_mbt.triage_decision.TriageDecision) :
+  Result Bool
+  := do
+  match self with
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge => ok true
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipNonBug => ok false
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipGrandfathered =>
+    ok false
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipUnsupportedEvent =>
+    ok false
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.FailInvalidTimestamp =>
+    ok false
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.FailApiError => ok false
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::triage_decision::{fraktory_tool_decision::workflow::bug_pr_mbt::triage_decision::TriageDecision}::exits_cleanly]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/triage_decision.rs', lines 29:2-31:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.triage_decision.TriageDecision.exits_cleanly
+  (self : workflow.bug_pr_mbt.triage_decision.TriageDecision) :
+  Result Bool
+  := do
+  match self with
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.Judge => ok false
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipNonBug => ok true
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipGrandfathered =>
+    ok true
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.SkipUnsupportedEvent =>
+    ok true
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.FailInvalidTimestamp =>
+    ok false
+  | workflow.bug_pr_mbt.triage_decision.TriageDecision.FailApiError => ok false
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::triage_input::{fraktory_tool_decision::workflow::bug_pr_mbt::triage_input::TriageInput}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/triage_input.rs', lines 28:2-46:3
+    Visibility: public -/
+def workflow.bug_pr_mbt.triage_input.TriageInput.new
+  (event : workflow.bug_pr_mbt.event_kind.EventKind)
+  (targets_default_branch : Bool) (has_bug_label : Bool)
+  (closed_bug_issue_count : Std.U32) (has_mbt_or_shift_left_declaration : Bool)
+  (since_verdict : local_gate.evidence.since_verdict.SinceVerdict)
+  (api_failed : Bool) :
+  Result workflow.bug_pr_mbt.triage_input.TriageInput
+  := do
+  ok
+    {
+      event,
+      targets_default_branch,
+      has_bug_label,
+      closed_bug_issue_count,
+      has_mbt_or_shift_left_declaration,
+      since_verdict,
+      api_failed
+    }
 
 /-- [fraktory_tool_decision::workflow::checkout::PARENT]
     Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 6:0-6:33 -/
