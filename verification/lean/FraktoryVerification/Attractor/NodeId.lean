@@ -27,17 +27,31 @@ def IsIdentifier (l : List Std.U8) : Prop :=
 @[step]
 theorem is_identifier_start_spec (b : Std.U8) :
     is_identifier_start b ⦃ r => r = true ↔ IsStart b ⦄ := by
-  have h95 : (95#uscalar : Std.U8).val = 95 := rfl
   unfold is_identifier_start IsStart
-  split_ifs <;> (try split) <;> simp_all
+  split_ifs <;> (try split) <;>
+    simp only [WP.spec_ok, true_iff, false_iff, Bool.false_eq_true] <;>
+    first
+    | decide
+    | scalar_tac
+    | (rintro (⟨_, _⟩ | ⟨_, _⟩ | h) <;>
+        first
+        | scalar_tac
+        | exact ‹b = 95#u8 → False› (UScalar.eq_of_val_eq h))
 
 /-- `is_identifier_continue` は panic せず、2文字目以降に置けるバイトのときだけ `true` を返す。 -/
 @[step]
 theorem is_identifier_continue_spec (b : Std.U8) :
     is_identifier_continue b ⦃ r => r = true ↔ IsContinue b ⦄ := by
-  have h95 : (95#uscalar : Std.U8).val = 95 := rfl
   unfold is_identifier_continue IsContinue IsStart
-  split_ifs <;> (try split) <;> simp_all
+  split_ifs <;> (try split) <;>
+    simp only [WP.spec_ok, true_iff, false_iff, Bool.false_eq_true] <;>
+    first
+    | decide
+    | scalar_tac
+    | (rintro ((⟨_, _⟩ | ⟨_, _⟩ | h) | ⟨_, _⟩) <;>
+        first
+        | scalar_tac
+        | exact ‹b = 95#u8 → False› (UScalar.eq_of_val_eq h))
 
 /-- 2文字目以降を見るループは panic しない。`index` より前（先頭を除く）がすべて規則に合うなら、
 `Ok` を返すことと、先頭を除くすべてのバイトが規則に合うことは同値。 -/
@@ -57,17 +71,22 @@ theorem check_identifier_loop_spec (bytes : Slice Std.U8) (index : Std.Usize)
     · step as ⟨ b, hb ⟩
       step as ⟨ c, hc ⟩
       split
-      · step as ⟨ i', hi' ⟩
+      · rename_i hct
+        step as ⟨ i', hi' ⟩
         refine ⟨by scalar_tac, by scalar_tac, ?_, by scalar_tac⟩
         intro j hj hj0 hji
         by_cases hlt : j < i.val
         · exact hipre j hj hj0 hlt
         · have hj_eq : j = i.val := by scalar_tac
           subst hj_eq
-          simp_all
-      · simp only [WP.spec_ok, reduceCtorEq, false_iff, not_forall]
-        refine ⟨i.val, by scalar_tac, by omega, ?_⟩
-        simp_all
+          rw [← hb]
+          exact hc.mp hct
+      · rename_i hcf
+        simp only [WP.spec_ok, reduceCtorEq, false_iff, not_forall]
+        refine ⟨i.val, by scalar_tac, Nat.lt_of_lt_of_le Nat.zero_lt_one hi1, ?_⟩
+        intro hcont
+        rw [← hb] at hcont
+        exact hcf (hc.mpr hcont)
     · simp only [WP.spec_ok, true_iff]
       intro j hj hj0
       exact hipre j hj hj0 (by scalar_tac)
@@ -80,26 +99,34 @@ theorem check_identifier_spec (bytes : Slice Std.U8) :
   unfold check_identifier
   step as ⟨ e, he ⟩
   split
-  · simp only [WP.spec_ok, reduceCtorEq, false_iff, IsIdentifier]
-    simp_all
-  · have hlen : 0 < bytes.length := by
-      simp_all [List.length_pos_iff]
+  · rename_i het
+    simp only [WP.spec_ok, reduceCtorEq, false_iff, IsIdentifier]
+    rintro ⟨hlen, _⟩
+    exact Nat.ne_of_gt hlen (he.mp het)
+  · rename_i hef
+    have hlen : 0 < bytes.length :=
+      Nat.pos_of_ne_zero fun h0 => hef (he.mpr h0)
     step as ⟨ b, hb ⟩
     step as ⟨ s, hs ⟩
     split
-    · apply WP.spec_mono (check_identifier_loop_spec bytes 1#usize (by simp) (by scalar_tac)
-        (by intro j _ h0 h1; simp at h1; omega))
+    · rename_i hst
+      apply WP.spec_mono (check_identifier_loop_spec bytes 1#usize (by simp) (by scalar_tac)
+        (by intro j _ h0 h1; exact False.elim (Nat.ne_of_gt h0 (Nat.lt_one_iff.mp (by simpa using h1)))))
       intro r hr
       rw [hr]
       unfold IsIdentifier
       constructor
       · intro hall
-        exact ⟨hlen, by simp_all, hall⟩
+        refine ⟨hlen, ?_, hall⟩
+        rw [← hb]
+        exact hs.mp hst
       · rintro ⟨_, _, hall⟩
         exact hall
-    · simp only [WP.spec_ok, reduceCtorEq, false_iff, IsIdentifier]
+    · rename_i hsf
+      simp only [WP.spec_ok, reduceCtorEq, false_iff, IsIdentifier]
       rintro ⟨_, hstart, _⟩
-      simp_all
+      rw [← hb] at hstart
+      exact hsf (hs.mpr hstart)
 
 -- [lean->req~attractor-node-id~1]
 /-- `as_bytes` が `b` を返し、`String` の `from` が panic しないなら、`parse` は panic せず、

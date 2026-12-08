@@ -41,7 +41,7 @@ theorem EdgeWeight.cmp_trans (a b c : EdgeWeight)
     (hab : EdgeWeight.Insts.CoreCmpOrd.cmp a b = ok .lt) (hbc : EdgeWeight.Insts.CoreCmpOrd.cmp b c = ok .lt) :
     EdgeWeight.Insts.CoreCmpOrd.cmp a c = ok .lt := by
   simp only [EdgeWeight.cmp_eq, ok.injEq, compare_lt_iff_lt] at *
-  omega
+  exact Int.lt_trans hab hbc
 
 -- [lean->req~attractor-edge-weight-order~1]
 /-- 全順序: どの2つも、`lt`、`eq`、`gt` のちょうど1つになる。 -/
@@ -50,7 +50,10 @@ theorem EdgeWeight.cmp_total (a b : EdgeWeight) :
     (EdgeWeight.Insts.CoreCmpOrd.cmp a b = ok .eq ∧ a.val = b.val) ∨
     (EdgeWeight.Insts.CoreCmpOrd.cmp a b = ok .gt ∧ b.val < a.val) := by
   simp only [EdgeWeight.cmp_eq, ok.injEq, compare_lt_iff_lt, compare_eq_iff_eq, compare_gt_iff_gt]
-  omega
+  rcases lt_trichotomy a.val b.val with h | h | h
+  · exact Or.inl ⟨h, h⟩
+  · exact Or.inr (Or.inl ⟨h, h⟩)
+  · exact Or.inr (Or.inr ⟨h, h⟩)
 
 /-- `partial_cmp` は panic せず、`some (cmp a b)` を返す。 -/
 theorem EdgeWeight.partial_cmp_spec (a b : EdgeWeight) :

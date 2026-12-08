@@ -39,6 +39,14 @@ theorem TimeUnit.millis_of_spec (u : TimeUnit) (amount : Std.U64) :
   have h := U64.checked_mul_bv_spec amount i
   rw [hi] at h
   simp only [lift]
-  cases hmul : amount.checked_mul i <;> simp_all
+  cases hmul : amount.checked_mul i with
+  | none =>
+    rw [hmul] at h
+    simp only [bind_ok, WP.spec_ok]
+    exact ⟨h, trivial⟩
+  | some ms =>
+    rw [hmul] at h
+    simp only [bind_ok, WP.spec_ok]
+    exact ⟨h.1, h.2.1⟩
 
 end fraktory_domain
