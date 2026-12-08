@@ -308,14 +308,19 @@ fn parse_requested_jobs(raw: Option<&OsStr>) -> Result<u8, String> {
   Ok(u8::try_from(parsed).unwrap_or(u8::MAX))
 }
 
-fn has_cached_apalache(home: Option<&OsStr>) -> bool {
-  let Some(home) = home else {
-    return false;
+fn has_cached_apalache(quint_home: Option<&OsStr>, home: Option<&OsStr>) -> bool {
+  let quint_dir = match quint_home {
+    | Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+    | _ => {
+      let Some(home) = home else {
+        return false;
+      };
+      if home.is_empty() {
+        return false;
+      }
+      PathBuf::from(home).join(".quint")
+    },
   };
-  if home.is_empty() {
-    return false;
-  }
-  let quint_dir = PathBuf::from(home).join(".quint");
   let Ok(entries) = fs::read_dir(&quint_dir) else {
     return false;
   };
@@ -327,7 +332,7 @@ fn has_cached_apalache(home: Option<&OsStr>) -> bool {
     if !name_str.starts_with("apalache-dist-") {
       continue;
     }
-    if entry.path().join("apalache/bin/apalache-mc").is_file() {
+    if is_executable(&entry.path().join("apalache/bin/apalache-mc")) {
       return true;
     }
   }
@@ -544,16 +549,18 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
 
   let jvm_args = jvm_args_with_heap_limit(env::var("JVM_ARGS").ok().as_deref());
   let outcomes: Mutex<Vec<Option<TaskOutcome>>> = Mutex::new((0..tasks.len()).map(|_| None).collect());
+  let ports = match allocate_distinct_ports(tasks.len()) {
+    | Ok(ports) => ports,
+    | Err(error) => {
+      eprintln!("Fail Closed: 並列タスク用の専用ポートを確保できない: {error}");
+      return ExitCode::from(2);
+    },
+  };
 
-  let start_index = if !has_cached_apalache(env::var_os("HOME").as_deref()) && !tasks.is_empty() {
-    let warmup_port = match allocate_distinct_ports(1) {
-      | Ok(ports) => ports[0],
-      | Err(error) => {
-        eprintln!("Fail Closed: ウォームアップ用の専用ポートを確保できない: {error}");
-        return ExitCode::from(2);
-      },
-    };
-    let first = run_parallel_task(&tasks[0], warmup_port, &jvm_args);
+  let start_index = if !has_cached_apalache(env::var_os("QUINT_HOME").as_deref(), env::var_os("HOME").as_deref())
+    && !tasks.is_empty()
+  {
+    let first = run_parallel_task(&tasks[0], ports[0], &jvm_args);
     if let Ok(mut guard) = outcomes.lock() {
       guard[0] = Some(first);
     }
@@ -566,27 +573,21 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
   let mut worker_panics: usize = 0;
   if remaining > 0 {
     let worker_count = usize::from(jobs).min(remaining);
-    let ports = match allocate_distinct_ports(worker_count) {
-      | Ok(ports) => ports,
-      | Err(error) => {
-        eprintln!("Fail Closed: 並列ワーカー用の専用ポートを確保できない: {error}");
-        return ExitCode::from(2);
-      },
-    };
     let next_idx = AtomicUsize::new(start_index);
     let tasks_ref = &tasks;
+    let ports_ref = &ports;
     let outcomes_ref = &outcomes;
     let jvm_args_ref = jvm_args.as_str();
     let next_idx_ref = &next_idx;
     thread::scope(|scope| {
       let mut handles = Vec::with_capacity(worker_count);
-      for port in ports {
+      for _ in 0..worker_count {
         handles.push(scope.spawn(move || loop {
           let idx = next_idx_ref.fetch_add(1, Ordering::Relaxed);
           if idx >= tasks_ref.len() {
             break;
           }
-          let outcome = run_parallel_task(&tasks_ref[idx], port, jvm_args_ref);
+          let outcome = run_parallel_task(&tasks_ref[idx], ports_ref[idx], jvm_args_ref);
           let mut guard = outcomes_ref.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
           guard[idx] = Some(outcome);
         }));
@@ -957,7 +958,7 @@ mod tests {
     assert_eq!(parse_requested_jobs(Some(OsStr::new("3"))), Ok(3));
     assert_eq!(parse_requested_jobs(Some(OsStr::new("999"))), Ok(u8::MAX));
 
-    for bad in ["0", "-1", "+2", "abc", " 2", "2 ", "1.5"] {
+    for bad in ["0", "-1", "+2", "abc", " 2", "2 ", "1.5", "99999999999999999999999999999"] {
       assert!(parse_requested_jobs(Some(OsStr::new(bad))).is_err(), "expected error for {bad:?}");
     }
   }
@@ -977,11 +978,31 @@ mod tests {
 
   #[test]
   fn allocate_distinct_ports_returns_unique_nonzero_ports() {
-    let ports = allocate_distinct_ports(3).expect("binds 3 ephemeral ports");
-    assert_eq!(ports.len(), 3);
+    let ports = allocate_distinct_ports(8).expect("binds 8 ephemeral ports");
+    assert_eq!(ports.len(), 8);
     assert!(ports.iter().all(|&p| p > 0));
-    assert_ne!(ports[0], ports[1]);
-    assert_ne!(ports[1], ports[2]);
-    assert_ne!(ports[0], ports[2]);
+    let unique: std::collections::HashSet<u16> = ports.iter().copied().collect();
+    assert_eq!(unique.len(), 8);
+  }
+
+  #[test]
+  fn has_cached_apalache_prefers_quint_home_and_requires_executable_file() {
+    let base = env::temp_dir().join(format!("xtask-quint-home-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let qh = base.join("custom-quint-home");
+    let home = base.join("home");
+    let bin = qh.join("apalache-dist-0.62.4/apalache/bin/apalache-mc");
+    fs::create_dir_all(bin.parent().expect("parent")).expect("create bin parent");
+    fs::create_dir_all(&home).expect("create home");
+    fs::write(&bin, "#!/bin/sh\n").expect("write bin");
+    #[cfg(unix)]
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o644)).expect("set non-exec");
+    #[cfg(unix)]
+    assert!(!has_cached_apalache(Some(qh.as_os_str()), Some(home.as_os_str())));
+    #[cfg(unix)]
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).expect("set exec");
+    assert!(has_cached_apalache(Some(qh.as_os_str()), Some(home.as_os_str())));
+    assert!(!has_cached_apalache(None, Some(home.as_os_str())));
+    let _ = fs::remove_dir_all(&base);
   }
 }

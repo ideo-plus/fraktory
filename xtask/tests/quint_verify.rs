@@ -83,6 +83,7 @@ impl Sandbox {
       .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
       .env_remove("QUINT_VERIFY_MAX_STEPS")
       .env_remove("QUINT_VERIFY_JOBS")
+      .env_remove("QUINT_HOME")
       .env_remove("JVM_ARGS");
     cmd
   }
@@ -98,6 +99,7 @@ impl Sandbox {
     let apalache_bin = home.join(".quint/apalache-dist-test/apalache/bin/apalache-mc");
     fs::create_dir_all(apalache_bin.parent().expect("parent")).expect("apalache dir created");
     fs::write(&apalache_bin, "#!/bin/sh\nexit 0\n").expect("apalache-mc created");
+    fs::set_permissions(&apalache_bin, fs::Permissions::from_mode(0o755)).expect("apalache-mc executable");
     home
   }
 
@@ -282,7 +284,7 @@ fn local_with_heavy_queue_and_jobs_3_stays_serial_under_single_apalache_slot() {
 
 #[test]
 fn invalid_quint_verify_jobs_fails_closed_with_exit_code_2() {
-  for bad in ["abc", "0", "-1"] {
+  for bad in ["abc", "0", "-1", "99999999999999999999999999999"] {
     let box_ = Sandbox::new(&format!("bad-jobs-local-{bad}"));
     let mut local_cmd = box_.cmd(&["verify-model"]);
     local_cmd
@@ -387,7 +389,7 @@ printf 'PWD=%s\nTMPDIR=%s\nENDPOINT=%s\nJVM_ARGS=%s\nMODEL=%s\n' \
   assert_eq!(count, 8, "expected 8 tasks");
   assert_eq!(pwds.len(), 8, "all 8 tasks must have distinct PWDs");
   assert_eq!(tmpdirs.len(), 8, "all 8 tasks must have distinct TMPDIRs");
-  assert!(!endpoints.is_empty() && endpoints.len() <= 3, "expected 1..=3 distinct worker ports, got {endpoints:?}");
+  assert_eq!(endpoints.len(), 8, "all 8 tasks must have distinct --server-endpoint ports, got {endpoints:?}");
   assert!(!box_.dir.join("_apalache-out").exists(), "repo root must not contain _apalache-out");
   assert!(!box_.dir.join("tmp").exists(), "repo root must not contain tmp");
 }
@@ -525,4 +527,36 @@ rmdir "$slot"
     max_concurrent >= 2,
     "expected concurrent execution (>=2) on cache hit, observed max={max_concurrent}\n{max_log}"
   );
+}
+
+#[test]
+fn github_actions_cache_miss_warmup_first_task_failure_is_not_swallowed() {
+  let box_ = Sandbox::new("ci-cache-miss-first-fail");
+  let empty_home = box_.dir.join("empty-home");
+  fs::create_dir_all(&empty_home).expect("empty home");
+
+  box_.write_quint_stub(
+    r#"#!/bin/sh
+model=""
+for arg in "$@"; do
+  model="$arg"
+done
+case "$model" in
+  *value_rules.qnt)
+    printf 'warmup-first-task-failed:%s\n' "$model" >&2
+    exit 1
+    ;;
+esac
+printf 'ok:%s\n' "$model"
+exit 0
+"#,
+  );
+
+  let mut cmd = box_.cmd(&["verify-model"]);
+  cmd.env("GITHUB_ACTIONS", "true").env("HOME", &empty_home);
+  let out = run(cmd);
+  assert_eq!(out.status.code(), Some(1), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("models/attractor/value_rules.qnt"), "stderr missing failed model:\n{stderr}");
+  assert!(stderr.contains("warmup-first-task-failed:"), "stderr missing warmup error output:\n{stderr}");
 }
