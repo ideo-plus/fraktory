@@ -436,7 +436,7 @@ cargo xtask check [--priority <kind>:#<issue>]
 | Spark（`fraktor-rs` イメージ） | `mise run check`（`cargo xtask check`） | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、Quint を使わないワークスペースのテスト（`cargo test --workspace --locked -- --skip _match_model --skip _matches_model`）、要求の追跡と負の対照（`scripts/trace-requirements.sh`・`scripts/test-trace-requirements.sh`）、Attractor 仕様の節の照合（`scripts/attractor-spec-sections.sh`）、pre-push フック（`scripts/test-pre-push.sh`）、TAKT 生成物（`node scripts/takt-generate.mjs --check`）、`scripts/takt/test-merge-pr.sh`、`scripts/test-mutate-model-changes.sh`、`cargo xtask workflow-triggers` |
 | Mac（`heavy-queue run --`） | `mise run syn-check`・`test-syn-check`、`mise run test-model`、`mise run test-takt-gate-base`、`npm run check:aislop` | `syn-check`（イメージに未収録）、Quint を使う MBT テスト（イメージに `quint` が無い）、`mise` を呼ぶ `test-gate-base`、Aislop（Node 24 と `npm ci` が要る） |
 | Mac（`heavy-queue run --kind apalache --`） | `mise run verify-model`、`mise run mutate-model` | Apalache を使うモデル検査と変異検査 |
-| Mac（`heavy-queue run --kind lean --`） | `mise run verify-lean`、`mise run lean-build`、`mise run quint-lean`、`cargo xtask veil-check` | Charon・Aeneas・Lean の変換と証明検査、`quint-lean` 照合、Veil 全状態検査（`elan` 実体ディレクトリを解決） |
+| Mac（`heavy-queue run --kind lean --`） | `mise run verify-lean`、`mise run lean-build`、`mise run quint-lean`、`cargo xtask veil-check <Quint の仕様> <不変条件>` | Charon・Aeneas・Lean の変換と証明検査、`quint-lean` 照合、Veil 全状態検査（`elan` 実体ディレクトリを解決） |
 
 ## ローカル形式検証ゲートと Fail Closed（#107 第 1 段）
 

@@ -113,7 +113,7 @@ fn delegates_phase1_to_remote_check_and_forwards_priority_and_exit_code() {
   fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("chmod hook");
 
   let mut cmd = box_.cmd(&["--priority", "bug:#123", "--base", "HEAD"]);
-  cmd.current_dir(&repo);
+  cmd.current_dir(&repo).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
   cmd.env("STUB_REMOTE_EXIT", "17");
   let fail_out = run(cmd);
   assert_eq!(fail_out.status.code(), Some(17), "stderr: {}", String::from_utf8_lossy(&fail_out.stderr));

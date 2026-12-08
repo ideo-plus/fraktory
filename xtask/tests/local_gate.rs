@@ -170,6 +170,7 @@ fn neg1_broken_qnt_fails_phase2_with_counterexample() {
     .filter(|s| !s.is_empty());
 
   if let Some(real_quint) = quint_path {
+    write_executable(&bin_dir.join("quint"), "#!/bin/sh\nexit 0\n");
     write_executable(&bin_dir.join("lake"), "#!/bin/sh\nexit 0\n");
     write_executable(&bin_dir.join("aeneas"), "#!/bin/sh\nexit 0\n");
     write_executable(&bin_dir.join("charon"), "#!/bin/sh\nexit 0\n");
@@ -214,6 +215,7 @@ fn neg2_sorry_or_mismatched_lean_fails_phase3() {
   let remote_stub = bin_dir.join("heavy-queue-remote-check");
   write_executable(&remote_stub, "#!/bin/sh\nexit 0\n");
 
+  write_executable(&bin_dir.join("quint"), "#!/bin/sh\nexit 0\n");
   write_executable(&bin_dir.join("lake"), "#!/bin/sh\nexit 0\n");
   write_executable(&bin_dir.join("aeneas"), "#!/bin/sh\nexit 0\n");
   write_executable(&bin_dir.join("charon"), "#!/bin/sh\nexit 0\n");
@@ -306,40 +308,46 @@ fn neg3_missing_tools_and_outdated_hook_stop_with_exit_2() {
 #[test]
 fn neg4_spoofed_ci_and_guard_env_bypass_rejected_with_exit_2() {
   let repo = TempRepo::new("spoofed-env");
+  let bin_dir = repo.dir.join("bin");
+  fs::create_dir_all(&bin_dir).expect("mkdir bin");
+  let hq_log = repo.dir.join("spoofed-hq.log");
+  let hq_stub = bin_dir.join("heavy-queue");
+  write_executable(&hq_stub, PASSTHROUGH_HQ);
 
-  for (env_key, env_val) in [
-    ("CI", "1"),
-    ("CI", "true"),
-    ("FRAKTORY_CHECK_QUEUED", "1"),
-    ("FRAKTORY_APALACHE_SLOT", "1"),
-    ("FRAKTORY_LEAN_SLOT", "1"),
-    ("FRAKTORY_HEAVY_QUEUE", ""),
+  for (env_key, env_val, expected_msg) in [
+    ("CI", "1", "GITHUB_ACTIONS=true"),
+    ("CI", "true", "GITHUB_ACTIONS=true"),
+    ("FRAKTORY_CHECK_QUEUED", "1", "内部ガード環境変数"),
+    ("FRAKTORY_APALACHE_SLOT", "1", "内部ガード環境変数"),
+    ("FRAKTORY_LEAN_SLOT", "1", "内部ガード環境変数"),
+    ("FRAKTORY_HEAVY_QUEUE", "", "内部ガード環境変数"),
   ] {
     let mut cmd = repo.xtask_cmd(&["check", "--base", "main"]);
-    cmd.env(env_key, env_val);
+    if env_key != "FRAKTORY_HEAVY_QUEUE" {
+      cmd.env("FRAKTORY_HEAVY_QUEUE", &hq_stub);
+    }
+    cmd.env("HQ_LOG", &hq_log).env(env_key, env_val);
     let out = cmd.output().expect("xtask check with spoofed env");
-    assert_eq!(
-      out.status.code(),
-      Some(2),
-      "{env_key}={env_val} without GITHUB_ACTIONS=true must exit 2:\n{}",
-      combined_output(&out)
-    );
+    let combined = combined_output(&out);
+    assert_eq!(out.status.code(), Some(2), "{env_key}={env_val} must exit 2:\n{combined}");
+    assert!(combined.contains(expected_msg), "{env_key}={env_val} expected {expected_msg} in:\n{combined}");
+    assert!(fs::read_to_string(&hq_log).unwrap_or_default().is_empty(), "heavy-queue stub must not be invoked");
   }
 
   let mut vm_ci = repo.xtask_cmd(&["verify-model"]);
-  vm_ci.env("CI", "1");
+  vm_ci.env("FRAKTORY_HEAVY_QUEUE", &hq_stub).env("HQ_LOG", &hq_log).env("CI", "1");
   let out_vm_ci = vm_ci.output().expect("verify-model with spoofed CI");
-  assert_eq!(out_vm_ci.status.code(), Some(2), "verify-model CI=1 must exit 2:\n{}", combined_output(&out_vm_ci));
+  let combined_vm_ci = combined_output(&out_vm_ci);
+  assert_eq!(out_vm_ci.status.code(), Some(2), "verify-model CI=1 must exit 2:\n{combined_vm_ci}");
+  assert!(combined_vm_ci.contains("GITHUB_ACTIONS=true"), "expected spoofed CI diagnostic:\n{combined_vm_ci}");
 
   let mut vm_slot = repo.xtask_cmd(&["verify-model"]);
-  vm_slot.env("FRAKTORY_APALACHE_SLOT", "1");
+  vm_slot.env("FRAKTORY_HEAVY_QUEUE", &hq_stub).env("HQ_LOG", &hq_log).env("FRAKTORY_APALACHE_SLOT", "1");
   let out_vm_slot = vm_slot.output().expect("verify-model with spoofed slot");
-  assert_eq!(
-    out_vm_slot.status.code(),
-    Some(2),
-    "verify-model FRAKTORY_APALACHE_SLOT=1 without HEAVY_QUEUE_HELD must exit 2:\n{}",
-    combined_output(&out_vm_slot)
-  );
+  let combined_vm_slot = combined_output(&out_vm_slot);
+  assert_eq!(out_vm_slot.status.code(), Some(2), "verify-model slot bypass must exit 2:\n{combined_vm_slot}");
+  assert!(combined_vm_slot.contains("内部ガード環境変数"), "expected guard diagnostic:\n{combined_vm_slot}");
+  assert!(fs::read_to_string(&hq_log).unwrap_or_default().is_empty(), "heavy-queue stub must not be invoked");
 }
 
 /// Negative Control 5: Strict 4-category `Lean 対象外` validation + sibling file non-leakage + allowlist validation.

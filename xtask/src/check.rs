@@ -335,7 +335,9 @@ fn is_valid_pre_push_hook(path: &Path) -> bool {
 
 fn find_missing_formal_tools(planned: &Plan) -> Vec<&'static str> {
   let mut missing = Vec::new();
-  if (planned.quint_check || planned.mbt || planned.quint_verify) && !has_quint() {
+  if (planned.quint_check || planned.mbt || planned.quint_verify || planned.lean_check_generated || planned.lean_build)
+    && !has_quint()
+  {
     missing.push("quint");
   }
   if (planned.lean_check_generated || planned.lean_build) && !has_lake() {
@@ -486,6 +488,11 @@ fn run_orchestrated(
   heavy_queue: Option<&Path>,
   direct_ci: bool,
 ) -> ExitCode {
+  if let Err(error) = env::set_current_dir(root) {
+    eprintln!("リポジトリのルートへ移動できない（{}）: {error}", root.display());
+    return ExitCode::from(2);
+  }
+
   if planned.rust_fast {
     eprintln!("==> Phase 1: Rust / fast checks");
     let phase1_code = if direct_ci {

@@ -154,9 +154,10 @@ pub(crate) fn collect_changed_files(root: &Path, base: Option<&str>) -> Result<V
       .current_dir(root)
       .output()
       .map_err(|e| format!("git diff: {e}"))?;
-    if diff.status.success() {
-      append_nul_paths(&diff.stdout, &mut files);
+    if !diff.status.success() {
+      return Err(format!("git diff {base_ref}...HEAD が失敗した: {}", String::from_utf8_lossy(&diff.stderr).trim()));
     }
+    append_nul_paths(&diff.stdout, &mut files)?;
   }
 
   for git_args in [
@@ -166,9 +167,10 @@ pub(crate) fn collect_changed_files(root: &Path, base: Option<&str>) -> Result<V
   ] {
     let out =
       Command::new("git").args(git_args).current_dir(root).output().map_err(|e| format!("git {:?}: {e}", git_args))?;
-    if out.status.success() {
-      append_nul_paths(&out.stdout, &mut files);
+    if !out.status.success() {
+      return Err(format!("git {:?} が失敗した: {}", git_args, String::from_utf8_lossy(&out.stderr).trim()));
     }
+    append_nul_paths(&out.stdout, &mut files)?;
   }
 
   files.sort();
@@ -190,15 +192,15 @@ fn resolve_default_base(root: &Path) -> Option<String> {
   None
 }
 
-fn append_nul_paths(bytes: &[u8], out: &mut Vec<String>) {
+fn append_nul_paths(bytes: &[u8], out: &mut Vec<String>) -> Result<(), String> {
   for slice in bytes.split(|b| *b == 0) {
     if slice.is_empty() {
       continue;
     }
-    if let Ok(text) = std::str::from_utf8(slice) {
-      out.push(text.to_owned());
-    }
+    let text = std::str::from_utf8(slice).map_err(|_| "git が UTF-8 でないパスを返した".to_owned())?;
+    out.push(text.to_owned());
   }
+  Ok(())
 }
 
 /// Validates formal verification evidence for `changed_files`.
@@ -258,10 +260,13 @@ pub(crate) fn check_evidence_for_files(
       | ExemptionParse::Valid(ExemptionRecord { path_start, path_end, alt_start, alt_end, .. }) => {
         let rel_path = &line[path_start..path_end];
         let alt_path = &line[alt_start..alt_end];
+        let line_no = extract_line_number(line, path_end);
         let full_path = root.join(rel_path);
         let full_alt = root.join(alt_path);
         if !full_path.is_file() {
           invalid_reasons.push(format!("行 {}: 対象ファイルが存在しません: {rel_path}", idx + 1));
+        } else if !line_exists_in_file(&full_path, line_no) {
+          invalid_reasons.push(format!("行 {}: 指定行番号がファイル行数を超えています: {rel_path}:{line_no}", idx + 1));
         } else if !full_alt.exists() {
           invalid_reasons.push(format!("行 {}: 代替検証パスが存在しません: {alt_path}", idx + 1));
         } else {
@@ -316,6 +321,19 @@ pub(crate) fn check_evidence_for_files(
       ExitCode::from(2)
     },
   }
+}
+
+fn extract_line_number(line: &str, path_end: usize) -> usize {
+  let rest = line.get(path_end + 1..).unwrap_or("");
+  let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+  digits.parse::<usize>().unwrap_or(0)
+}
+
+fn line_exists_in_file(path: &Path, line_no: usize) -> bool {
+  if line_no == 0 {
+    return false;
+  }
+  fs::read_to_string(path).is_ok_and(|content| line_no <= content.lines().count())
 }
 
 fn is_valid_allowlist_path(path: &str) -> bool {
