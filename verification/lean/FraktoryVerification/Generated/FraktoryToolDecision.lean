@@ -2577,6 +2577,423 @@ def merge_pr.reason.Reason.outcome
   | merge_pr.reason.Reason.MergeUnconfirmed => ok merge_pr.outcome.Outcome.Fail
   | merge_pr.reason.Reason.Merged => ok merge_pr.outcome.Outcome.Success
 
+/-- [fraktory_tool_decision::merge_pr::repository_malformation::RepositoryMalformation]
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_malformation.rs', lines 5:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge_pr.repository_malformation.RepositoryMalformation where
+| SegmentCount : merge_pr.repository_malformation.RepositoryMalformation
+| EmptySegment : merge_pr.repository_malformation.RepositoryMalformation
+| InvalidSegment : merge_pr.repository_malformation.RepositoryMalformation
+| UnsupportedHost : merge_pr.repository_malformation.RepositoryMalformation
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::GITHUB_COM]
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 6:0-6:40 -/
+@[global_simps, irreducible]
+def merge_pr.repository_source.GITHUB_COM : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 10#usize [
+      103#u8, 105#u8, 116#u8, 104#u8, 117#u8, 98#u8, 46#u8, 99#u8, 111#u8,
+      109#u8
+      ])
+
+/-- [fraktory_tool_decision::merge_pr::segment::Segment]
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/segment.rs', lines 5:0-10:1
+    Visibility: public -/
+structure merge_pr.segment.Segment where
+  start : Std.Usize
+  «end» : Std.Usize
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::RepositorySource]
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 19:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge_pr.repository_source.RepositorySource where
+| Remote : merge_pr.repository_source.RepositorySource
+| GhRepo :
+  merge_pr.segment.Segment →
+  merge_pr.segment.Segment →
+  Bool →
+  merge_pr.repository_source.RepositorySource
+| Malformed :
+  merge_pr.repository_malformation.RepositoryMalformation →
+  merge_pr.repository_source.RepositorySource
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::holds_ascii_lower_at]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 130:2-142:1 -/
+@[rust_loop_body]
+def merge_pr.repository_source.holds_ascii_lower_at_loop.body
+  (value : Slice Std.U8) («at» : Std.Usize) (lower_pattern : Slice Std.U8)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len lower_pattern
+  if index < i
+  then
+    let i1 ← «at» + index
+    let byte ← Slice.index_usize value i1
+    let lower ←
+      if 65#u8 <= byte
+      then
+        if byte <= 90#u8
+        then do
+             let i2 ← 97#u8 - 65#u8
+             byte + i2
+        else ok byte
+      else ok byte
+    let i2 ← Slice.index_usize lower_pattern index
+    if lower != i2
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::holds_ascii_lower_at]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 130:2-142:1 -/
+@[rust_loop]
+def merge_pr.repository_source.holds_ascii_lower_at_loop
+  (value : Slice Std.U8) («at» : Std.Usize) (lower_pattern : Slice Std.U8)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => merge_pr.repository_source.holds_ascii_lower_at_loop.body
+      value «at» lower_pattern index1)
+    index
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::holds_ascii_lower_at]:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 128:0-142:1 -/
+@[reducible]
+def merge_pr.repository_source.holds_ascii_lower_at
+  (value : Slice Std.U8) («at» : Std.Usize) (lower_pattern : Slice Std.U8) :
+  Result Bool
+  := do
+  merge_pr.repository_source.holds_ascii_lower_at_loop value «at»
+    lower_pattern 0#usize
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::is_github_com]:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 145:0-155:1 -/
+def merge_pr.repository_source.is_github_com
+  (value : Slice Std.U8) (host : merge_pr.segment.Segment) : Result Bool := do
+  let length ← host.end - host.start
+  let i := Slice.len merge_pr.repository_source.GITHUB_COM
+  if length < i
+  then ok false
+  else
+    let i1 := Slice.len merge_pr.repository_source.GITHUB_COM
+    let suffix ← host.end - i1
+    if suffix > host.start
+    then
+      let i2 ← suffix - 1#usize
+      let i3 ← Slice.index_usize value i2
+      if i3 != 46#u8
+      then ok false
+      else
+        merge_pr.repository_source.holds_ascii_lower_at value suffix
+          merge_pr.repository_source.GITHUB_COM
+    else
+      merge_pr.repository_source.holds_ascii_lower_at value suffix
+        merge_pr.repository_source.GITHUB_COM
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::is_allowed_byte]:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 102:0-104:1 -/
+def merge_pr.repository_source.is_allowed_byte
+  (byte : Std.U8) : Result Bool := do
+  if 65#u8 <= byte
+  then
+    if byte <= 90#u8
+    then ok true
+    else
+      if 97#u8 <= byte
+      then
+        if byte <= 122#u8
+        then ok true
+        else
+          if 48#u8 <= byte
+          then
+            if byte <= 57#u8
+            then ok true
+            else
+              match byte with
+              | 45#uscalar => ok true
+              | 95#uscalar => ok true
+              | 46#uscalar => ok true
+              | _ => ok false
+          else
+            match byte with
+            | 45#uscalar => ok true
+            | 95#uscalar => ok true
+            | 46#uscalar => ok true
+            | _ => ok false
+      else
+        if 48#u8 <= byte
+        then
+          if byte <= 57#u8
+          then ok true
+          else
+            match byte with
+            | 45#uscalar => ok true
+            | 95#uscalar => ok true
+            | 46#uscalar => ok true
+            | _ => ok false
+        else
+          match byte with
+          | 45#uscalar => ok true
+          | 95#uscalar => ok true
+          | 46#uscalar => ok true
+          | _ => ok false
+  else
+    if 97#u8 <= byte
+    then
+      if byte <= 122#u8
+      then ok true
+      else
+        if 48#u8 <= byte
+        then
+          if byte <= 57#u8
+          then ok true
+          else
+            match byte with
+            | 45#uscalar => ok true
+            | 95#uscalar => ok true
+            | 46#uscalar => ok true
+            | _ => ok false
+        else
+          match byte with
+          | 45#uscalar => ok true
+          | 95#uscalar => ok true
+          | 46#uscalar => ok true
+          | _ => ok false
+    else
+      if 48#u8 <= byte
+      then
+        if byte <= 57#u8
+        then ok true
+        else
+          match byte with
+          | 45#uscalar => ok true
+          | 95#uscalar => ok true
+          | 46#uscalar => ok true
+          | _ => ok false
+      else
+        match byte with
+        | 45#uscalar => ok true
+        | 95#uscalar => ok true
+        | 46#uscalar => ok true
+        | _ => ok false
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::all_allowed_bytes]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 109:2-116:1 -/
+@[rust_loop_body]
+def merge_pr.repository_source.all_allowed_bytes_loop.body
+  (value : Slice Std.U8) (i : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if index < i
+  then
+    let i1 ← Slice.index_usize value index
+    let b ← merge_pr.repository_source.is_allowed_byte i1
+    if b
+    then let index1 ← index + 1#usize
+         ok (cont index1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::all_allowed_bytes]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 109:2-116:1 -/
+@[rust_loop]
+def merge_pr.repository_source.all_allowed_bytes_loop
+  (value : Slice Std.U8) (i : Std.Usize) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => merge_pr.repository_source.all_allowed_bytes_loop.body value
+      i index1)
+    index
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::all_allowed_bytes]:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 107:0-116:1 -/
+@[reducible]
+def merge_pr.repository_source.all_allowed_bytes
+  (value : Slice Std.U8) (segment : merge_pr.segment.Segment) :
+  Result Bool
+  := do
+  merge_pr.repository_source.all_allowed_bytes_loop value segment.end
+    segment.start
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::is_valid]:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 119:0-125:1 -/
+def merge_pr.repository_source.is_valid
+  (value : Slice Std.U8) (segment : merge_pr.segment.Segment) :
+  Result Bool
+  := do
+  let length ← segment.end - segment.start
+  let i ← Slice.index_usize value segment.start
+  if i = 46#u8
+  then
+    if length = 1#usize
+    then ok false
+    else
+      if length = 2#usize
+      then
+        let i1 ← segment.start + 1#usize
+        let i2 ← Slice.index_usize value i1
+        if i2 = 46#u8
+        then ok false
+        else merge_pr.repository_source.all_allowed_bytes value segment
+      else merge_pr.repository_source.all_allowed_bytes value segment
+  else merge_pr.repository_source.all_allowed_bytes value segment
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::find_slash]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 90:2-97:1 -/
+@[rust_loop_body]
+def merge_pr.repository_source.find_slash_loop.body
+  (value : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len value
+  if index < i
+  then
+    let i1 ← Slice.index_usize value index
+    if i1 = 47#u8
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else let index1 := Slice.len value
+       ok (done index1)
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::find_slash]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 90:2-97:1 -/
+@[rust_loop]
+def merge_pr.repository_source.find_slash_loop
+  (value : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun index1 => merge_pr.repository_source.find_slash_loop.body value
+      index1)
+    index
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::find_slash]:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 88:0-97:1 -/
+@[reducible]
+def merge_pr.repository_source.find_slash
+  (value : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  merge_pr.repository_source.find_slash_loop value start
+
+/-- [fraktory_tool_decision::merge_pr::repository_source::{fraktory_tool_decision::merge_pr::repository_source::RepositorySource}::of]:
+    Source: 'crates/fraktory-tool-decision/src/merge_pr/repository_source.rs', lines 41:2-84:3
+    Visibility: public -/
+def merge_pr.repository_source.RepositorySource.of
+  (gh_repo : Slice Std.U8) :
+  Result merge_pr.repository_source.RepositorySource
+  := do
+  let b ← core.slice.Slice.is_empty gh_repo
+  if b
+  then ok merge_pr.repository_source.RepositorySource.Remote
+  else
+    let first ← merge_pr.repository_source.find_slash gh_repo 0#usize
+    let i := Slice.len gh_repo
+    if first = i
+    then
+      ok (merge_pr.repository_source.RepositorySource.Malformed
+        merge_pr.repository_malformation.RepositoryMalformation.SegmentCount)
+    else
+      let i1 ← first + 1#usize
+      let second ← merge_pr.repository_source.find_slash gh_repo i1
+      let i2 := Slice.len gh_repo
+      if second = i2
+      then
+        let i3 := Slice.len gh_repo
+        if 0#usize = first
+        then
+          ok (merge_pr.repository_source.RepositorySource.Malformed
+            merge_pr.repository_malformation.RepositoryMalformation.EmptySegment)
+        else
+          if i1 = i3
+          then
+            ok (merge_pr.repository_source.RepositorySource.Malformed
+              merge_pr.repository_malformation.RepositoryMalformation.EmptySegment)
+          else
+            let b1 ←
+              merge_pr.repository_source.is_valid gh_repo
+                { start := 0#usize, «end» := first }
+            if b1
+            then
+              let b2 ←
+                merge_pr.repository_source.is_valid gh_repo
+                  { start := i1, «end» := i3 }
+              if b2
+              then
+                ok (merge_pr.repository_source.RepositorySource.GhRepo
+                  { start := 0#usize, «end» := first }
+                  { start := i1, «end» := i3 } false)
+              else
+                ok (merge_pr.repository_source.RepositorySource.Malformed
+                  merge_pr.repository_malformation.RepositoryMalformation.InvalidSegment)
+            else
+              ok (merge_pr.repository_source.RepositorySource.Malformed
+                merge_pr.repository_malformation.RepositoryMalformation.InvalidSegment)
+      else
+        let i3 ← second + 1#usize
+        let i4 ← merge_pr.repository_source.find_slash gh_repo i3
+        let i5 := Slice.len gh_repo
+        if i4 = i5
+        then
+          let i6 := Slice.len gh_repo
+          if 0#usize = first
+          then
+            ok (merge_pr.repository_source.RepositorySource.Malformed
+              merge_pr.repository_malformation.RepositoryMalformation.EmptySegment)
+          else
+            if i1 = second
+            then
+              ok (merge_pr.repository_source.RepositorySource.Malformed
+                merge_pr.repository_malformation.RepositoryMalformation.EmptySegment)
+            else
+              if i3 = i6
+              then
+                ok (merge_pr.repository_source.RepositorySource.Malformed
+                  merge_pr.repository_malformation.RepositoryMalformation.EmptySegment)
+              else
+                let host_valid ←
+                  merge_pr.repository_source.is_valid gh_repo
+                    { start := 0#usize, «end» := first }
+                if host_valid
+                then
+                  let b1 ←
+                    merge_pr.repository_source.is_valid gh_repo
+                      { start := i1, «end» := second }
+                  if b1
+                  then
+                    let b2 ←
+                      merge_pr.repository_source.is_valid gh_repo
+                        { start := i3, «end» := i6 }
+                    if b2
+                    then
+                      let b3 ←
+                        merge_pr.repository_source.is_github_com gh_repo
+                          { start := 0#usize, «end» := first }
+                      if b3
+                      then
+                        ok (merge_pr.repository_source.RepositorySource.GhRepo
+                          { start := i1, «end» := second }
+                          { start := i3, «end» := i6 } true)
+                      else
+                        ok
+                          (merge_pr.repository_source.RepositorySource.Malformed
+                          merge_pr.repository_malformation.RepositoryMalformation.UnsupportedHost)
+                    else
+                      ok (merge_pr.repository_source.RepositorySource.Malformed
+                        merge_pr.repository_malformation.RepositoryMalformation.InvalidSegment)
+                  else
+                    ok (merge_pr.repository_source.RepositorySource.Malformed
+                      merge_pr.repository_malformation.RepositoryMalformation.InvalidSegment)
+                else
+                  ok (merge_pr.repository_source.RepositorySource.Malformed
+                    merge_pr.repository_malformation.RepositoryMalformation.InvalidSegment)
+        else
+          ok (merge_pr.repository_source.RepositorySource.Malformed
+            merge_pr.repository_malformation.RepositoryMalformation.SegmentCount)
+
 /-- [fraktory_tool_decision::merge_pr::run_read::RunRead]
     Source: 'crates/fraktory-tool-decision/src/merge_pr/run_read.rs', lines 7:0-22:1
     Visibility: public -/
