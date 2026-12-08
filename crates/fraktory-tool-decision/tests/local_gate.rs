@@ -89,6 +89,7 @@ fn detects_reserved_val_invariant_and_ignores_comments_and_other_names() {
   assert!(!has_reserved_val_invariant(b"  val msg = \"val invariant\"\n"));
   assert!(!has_reserved_val_invariant(b"  val invariantCheck = true\n"));
   assert!(!has_reserved_val_invariant(b"  val my_val invariant = true\n"));
+  assert!(has_reserved_val_invariant(b"  val slash = \"\\\"\n  val invariant = true\n"));
 }
 
 proptest! {

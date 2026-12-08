@@ -146,19 +146,21 @@ fn collect_qnt_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
 /// Collects changed files from `base...HEAD` plus staged, unstaged, and untracked files.
 pub(crate) fn collect_changed_files(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
   let mut files = Vec::new();
-  let resolved_base = base.map(str::to_owned).or_else(|| resolve_default_base(root));
+  let base_ref = match base {
+    | Some(explicit) => explicit.to_owned(),
+    | None => resolve_default_base(root)
+      .ok_or_else(|| "比較基準（origin/main または main）を解決できない（--base で指定してください）".to_owned())?,
+  };
 
-  if let Some(base_ref) = resolved_base {
-    let diff = Command::new("git")
-      .args(["diff", "--name-only", "-z", &format!("{base_ref}...HEAD")])
-      .current_dir(root)
-      .output()
-      .map_err(|e| format!("git diff: {e}"))?;
-    if !diff.status.success() {
-      return Err(format!("git diff {base_ref}...HEAD が失敗した: {}", String::from_utf8_lossy(&diff.stderr).trim()));
-    }
-    append_nul_paths(&diff.stdout, &mut files)?;
+  let diff = Command::new("git")
+    .args(["diff", "--name-only", "-z", &format!("{base_ref}...HEAD")])
+    .current_dir(root)
+    .output()
+    .map_err(|e| format!("git diff: {e}"))?;
+  if !diff.status.success() {
+    return Err(format!("git diff {base_ref}...HEAD が失敗した: {}", String::from_utf8_lossy(&diff.stderr).trim()));
   }
+  append_nul_paths(&diff.stdout, &mut files)?;
 
   for git_args in [
     &["diff", "--name-only", "-z"][..],
@@ -210,7 +212,8 @@ pub(crate) fn check_evidence_for_files(
   pr_body_file: Option<&Path>,
   base: Option<&str>,
 ) -> ExitCode {
-  let prod_files: Vec<&String> = changed_files.iter().filter(|p| is_prod_rust(p.as_bytes(), 0, p.len())).collect();
+  let prod_files: Vec<&String> =
+    changed_files.iter().filter(|p| is_prod_rust(p.as_bytes(), 0, p.len()) && root.join(p.as_str()).exists()).collect();
   let prod_rust_changed = !prod_files.is_empty();
 
   let allowlist = match load_allowlist(root) {

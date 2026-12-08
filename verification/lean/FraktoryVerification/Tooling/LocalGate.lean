@@ -560,7 +560,6 @@ theorem reserved_skip_string_spec (bytes : Slice Std.U8) (i : Std.Usize) (hi : i
   · rintro idx ⟨hlo, hhi⟩
     unfold local_gate.evidence.reserved.skip_string_loop.body
     step*
-    exact ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
   · exact ⟨le_refl _, hi⟩
 
 @[step]

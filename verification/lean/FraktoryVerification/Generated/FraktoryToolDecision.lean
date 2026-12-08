@@ -3019,7 +3019,7 @@ def local_gate.evidence.reserved.skip_block_comment
   local_gate.evidence.reserved.skip_block_comment_loop bytes i
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_string]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 63:2-77:1 -/
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 63:2-70:1 -/
 @[rust_loop_body]
 def local_gate.evidence.reserved.skip_string_loop.body
   (bytes : Slice Std.U8) (i : Std.Usize) :
@@ -3029,25 +3029,15 @@ def local_gate.evidence.reserved.skip_string_loop.body
   if i < i1
   then
     let i2 ← Slice.index_usize bytes i
-    if i2 = 92#u8
-    then
-      let i3 := Slice.len bytes
-      let i4 ← i3 - i
-      if i4 >= 2#usize
-      then let i5 ← i + 2#usize
-           ok (cont i5)
-      else let i5 := Slice.len bytes
-           ok (done i5)
-    else
-      if i2 = 34#u8
-      then let i3 ← i + 1#usize
-           ok (done i3)
-      else let i3 ← i + 1#usize
-           ok (cont i3)
+    if i2 = 34#u8
+    then let i3 ← i + 1#usize
+         ok (done i3)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
   else ok (done i)
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_string]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 63:2-77:1 -/
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 63:2-70:1 -/
 @[rust_loop]
 def local_gate.evidence.reserved.skip_string_loop
   (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
@@ -3056,14 +3046,14 @@ def local_gate.evidence.reserved.skip_string_loop
     i
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_string]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 62:0-77:1 -/
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 62:0-70:1 -/
 @[reducible]
 def local_gate.evidence.reserved.skip_string
   (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
   local_gate.evidence.reserved.skip_string_loop bytes i
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::matches_val_invariant_at]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 79:0-96:1 -/
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 72:0-89:1 -/
 def local_gate.evidence.reserved.matches_val_invariant_at
   (source : Slice Std.U8) (i : Std.Usize) : Result Bool := do
   let b ← local_gate.evidence.reserved.is_boundary_before source i
@@ -3109,7 +3099,7 @@ def local_gate.evidence.reserved.matches_val_invariant_at
   else ok false
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 104:2-118:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 97:2-111:1
     Visibility: public -/
 @[rust_loop_body]
 def local_gate.evidence.reserved.has_reserved_val_invariant_loop.body
@@ -3293,7 +3283,7 @@ def local_gate.evidence.reserved.has_reserved_val_invariant_loop.body
   else ok (done false)
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 104:2-118:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 97:2-111:1
     Visibility: public -/
 @[rust_loop]
 def local_gate.evidence.reserved.has_reserved_val_invariant_loop
@@ -3305,7 +3295,7 @@ def local_gate.evidence.reserved.has_reserved_val_invariant_loop
     i
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 102:0-118:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 95:0-111:1
     Visibility: public -/
 @[reducible]
 def local_gate.evidence.reserved.has_reserved_val_invariant

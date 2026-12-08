@@ -115,6 +115,12 @@ impl TempRepo {
   fn xtask_cmd(&self, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_xtask"));
     cmd.args(args).current_dir(&self.dir);
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null");
+    cmd.env("GIT_CONFIG_NOSYSTEM", "1");
+    cmd.env_remove("GIT_DIR");
+    cmd.env_remove("GIT_WORK_TREE");
+    cmd.env_remove("GIT_INDEX_FILE");
+    cmd.env_remove("GIT_COMMON_DIR");
     cmd.env_remove("CI");
     cmd.env_remove("GITHUB_ACTIONS");
     cmd.env_remove("HQRC_LOCAL");
@@ -520,4 +526,44 @@ fn neg6_reserved_val_invariant_in_qnt_is_rejected() {
     .output()
     .expect("check-qnt-reserved");
   assert!(out_ok.status.success(), "valid model names must pass:\n{}", combined_output(&out_ok));
+}
+
+#[test]
+fn evidence_fails_closed_when_default_base_cannot_be_resolved() {
+  let repo = TempRepo::new("missing-base");
+  run_ok(git_cmd().args(["branch", "-m", "main", "feature"]).current_dir(&repo.dir), "rename branch");
+  let out = repo.xtask_cmd(&["formal-evidence"]).output().expect("formal-evidence");
+  assert_eq!(out.status.code(), Some(2), "missing default base must fail closed:\n{}", combined_output(&out));
+}
+
+#[test]
+fn evidence_excludes_deleted_prod_rust_files_while_checking_existing_ones() {
+  let repo = TempRepo::new("deleted-prod-rust");
+  let empty_body = repo.dir.join("empty.md");
+  fs::write(&empty_body, "cleanup\n").expect("write empty body");
+
+  // Deleting an unverified production Rust file alone must pass formal-evidence.
+  fs::remove_file(repo.dir.join("crates/fraktory-demo/src/lib.rs")).expect("remove lib.rs");
+  let out_del_only = repo
+    .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", empty_body.to_str().unwrap()])
+    .output()
+    .expect("formal-evidence deleted only");
+  assert!(
+    out_del_only.status.success(),
+    "deleting an unverified prod rust file must not fail:\n{}",
+    combined_output(&out_del_only)
+  );
+
+  // Adding an unverified production Rust file alongside the deletion must still fail.
+  repo.write_file("crates/fraktory-demo/src/unverified.rs", "pub fn added() -> u32 { 1 }\n");
+  let out_del_and_add = repo
+    .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", empty_body.to_str().unwrap()])
+    .output()
+    .expect("formal-evidence deleted and added");
+  assert_eq!(
+    out_del_and_add.status.code(),
+    Some(2),
+    "added unverified prod rust file must still fail:\n{}",
+    combined_output(&out_del_and_add)
+  );
 }

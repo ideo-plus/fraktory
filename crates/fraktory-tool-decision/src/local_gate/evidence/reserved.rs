@@ -61,17 +61,10 @@ const fn skip_block_comment(bytes: &[u8], mut i: usize) -> usize {
 
 const fn skip_string(bytes: &[u8], mut i: usize) -> usize {
   while i < bytes.len() {
-    if bytes[i] == b'\\' {
-      if bytes.len() - i >= 2 {
-        i += 2;
-      } else {
-        return bytes.len();
-      }
-    } else if bytes[i] == b'"' {
+    if bytes[i] == b'"' {
       return i + 1;
-    } else {
-      i += 1;
     }
+    i += 1;
   }
   i
 }

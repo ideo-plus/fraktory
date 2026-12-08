@@ -76,6 +76,7 @@ impl Sandbox {
       .env("PATH", self.dir.join("bin"))
       .env("LOG_FILE", self.log_file())
       .env_remove("CI")
+      .env_remove("GITHUB_ACTIONS")
       .env_remove("HEAVY_QUEUE_HELD")
       .env_remove("FRAKTORY_APALACHE_SLOT")
       .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
