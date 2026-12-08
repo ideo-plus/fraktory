@@ -5,6 +5,14 @@ edition = "2021"
 publish = false
 license.workspace = true
 
+[[example]]
+name = "merge-pr-gh-stub"
+path = "examples/merge_pr_gh_stub/main.rs"
+
 [dependencies]
 fraktory-tool-decision = { path = "../crates/fraktory-tool-decision" }
 quint-lean = { path = "../crates/quint-lean" }
+
+[dev-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

@@ -1263,6 +1263,8 @@ version = "0.0.0"
 dependencies = [
  "fraktory-tool-decision",
  "quint-lean",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
