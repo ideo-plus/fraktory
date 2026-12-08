@@ -1,17 +1,5 @@
 {
   "engines": ["format", "lint", "code-quality", "ai-slop", "security"],
   "missingToolsAllowed": {},
-  "accepted": [
-    {
-      "reason": "起動スクリプトは j5ik2o/ci の正本とバイト単位で照合するため、分割せずに取り込む。",
-      "findings": [
-        {
-          "engine": "code-quality",
-          "rule": "complexity/file-too-large",
-          "file": "scripts/aislop-check-bootstrap.mjs",
-          "message": "File too large (limit: 400, flagged above 441 lines)"
-        }
-      ]
-    }
-  ]
+  "accepted": []
 }
