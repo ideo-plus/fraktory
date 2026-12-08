@@ -201,6 +201,33 @@ fn the_lean_checks_compare_with_the_base_of_the_event() {
 }
 
 #[test]
+fn the_gate_allows_omitted_qnt_mutants_only_on_merge_group() {
+  let ok = b"success";
+  assert!(all_succeeded(b"pull_request", ok, ok, ok, ok, ok));
+  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, b"skipped"));
+  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, b"failure"));
+  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, b"cancelled"));
+
+  assert!(all_succeeded(b"merge_group", ok, ok, ok, ok, ok));
+  assert!(all_succeeded(b"merge_group", ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, b"skipped"));
+  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, b"failure"));
+  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, b"cancelled"));
+
+  for bad in [b"".as_slice(), b"skipped", b"failure", b"cancelled"] {
+    assert!(!all_succeeded(b"merge_group", bad, ok, ok, ok, b""));
+    assert!(!all_succeeded(b"merge_group", ok, bad, ok, ok, b""));
+    assert!(!all_succeeded(b"merge_group", ok, ok, bad, ok, b""));
+    assert!(!all_succeeded(b"merge_group", ok, ok, ok, bad, b""));
+  }
+
+  assert!(!all_succeeded(b"", ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"push", ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"merge_group ", ok, ok, ok, ok, b""));
+}
+
+#[test]
 fn queue_refs_name_their_pull_request() {
   let number = |text: &str| queue_pr_number(text.as_bytes()).map(|(start, end)| text[start..end].to_owned());
   assert_eq!(number("refs/heads/gh-readonly-queue/main/pr-85-0123abcdef"), Some("85".to_owned()));
@@ -407,6 +434,7 @@ proptest! {
   /// probability one half, another word, so that a gate that misses one result is caught.
   #[test]
   fn the_gate_passes_only_when_every_result_is_success(
+    event in proptest::sample::select(vec!["pull_request", "merge_group", "push", "", "merge_group "]),
     results in proptest::collection::vec(
       prop_oneof![
         Just("success"),
@@ -415,9 +443,18 @@ proptest! {
       5,
     ),
   ) {
+    let qnt_ok = results[4] == "success" || (event == "merge_group" && results[4].is_empty());
+    let want = results[..4].iter().all(|result| *result == "success") && qnt_ok;
     prop_assert_eq!(
-      all_succeeded(results[0].as_bytes(), results[1].as_bytes(), results[2].as_bytes(), results[3].as_bytes(), results[4].as_bytes()),
-      results.iter().all(|result| *result == "success")
+      all_succeeded(
+        event.as_bytes(),
+        results[0].as_bytes(),
+        results[1].as_bytes(),
+        results[2].as_bytes(),
+        results[3].as_bytes(),
+        results[4].as_bytes(),
+      ),
+      want
     );
     prop_assert_eq!(succeeded(results[0].as_bytes()), results[0] == "success");
   }

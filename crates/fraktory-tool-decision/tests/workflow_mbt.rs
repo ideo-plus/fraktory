@@ -315,6 +315,7 @@ impl Driver for WorkflowDriver {
         self.decide_lean(&event, &base, base_is_commit, &changed)?;
       },
       decideGate(
+        event: String,
         gate_shape: String,
         gate_at: i64,
         gate_bad: String,
@@ -326,7 +327,7 @@ impl Driver for WorkflowDriver {
       ) => {
         let results = gate_results(&gate_shape, gate_at, &gate_bad, [ci, check, aislop, lean, qnt_mutants])?;
         let [ci, check, aislop, lean, qnt_mutants] = results.each_ref().map(|result| result.as_bytes());
-        self.gate_passes = all_succeeded(ci, check, aislop, lean, qnt_mutants);
+        self.gate_passes = all_succeeded(event.as_bytes(), ci, check, aislop, lean, qnt_mutants);
       },
       readQueue(head_ref: String, result: String) => self.read_queue(&head_ref, &result),
     })
