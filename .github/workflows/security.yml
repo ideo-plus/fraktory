@@ -9,56 +9,77 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: "53 18 * * 3"
+    - cron: "17 3 * * *"
 
-permissions:
-  contents: read
+permissions: {}
 
-# 取り消された run が PR のチェックの集計を FAILURE にするので、実行中の run は取り消さない（fraktor-rs #1154）。
+# 同じ PR の実行は同じグループにまとめ、synchronize と push のときだけ古い head の実行を取り消す
+# （取り消されたチェックは古い head に残るため、最新 HEAD の集計を FAILURE にしない）。
+# 再実行（run_attempt != '1'）は元の head を保つため独自グループに分離し、最新 head の実行を取り消さない
+# （fraktor-rs #1139, #1453）。reopen は同じ head のままなので取り消さずに待つ。
 concurrency:
-  group: security-${{ github.ref }}
-  cancel-in-progress: false
+  group: >-
+    ${{ github.run_attempt != '1' && format('security-rerun-{0}', github.run_id)
+      || format('security-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' || github.event_name == 'push' }}
 
 jobs:
+  # 1 ジョブ直列実行（fraktor-rs #1453）。vulnerabilities が失敗しても secrets と要約を継続し、
+  # どちらかが失敗すればジョブ全体を非 0 で失敗させる。
   trivy:
-    name: Trivy (${{ matrix.name }})
+    name: Trivy
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: vulnerabilities
-            scanners: vuln,misconfig
-            severity: HIGH,CRITICAL
-            cache: true
-          - name: secrets
-            scanners: secret
-            severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
-            cache: false
+    # 2 行マトリクス時の各 10 分を 1 ジョブに統合し 20 分（80% 枠 16 分）とする。
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      # SARIF と code scanning は、Free の非公開リポジトリでは使えない。結果は JSON で受け、次の段で集計する。
+      # SARIF と code scanning は、Free の非公開リポジトリでは使えない。結果は JSON で受け、最後の段で集計する。
       # Trivy 自身は落とさず（exit-code 0）、DB の取得や検査の失敗だけでこの段が失敗する。
-      - name: Run Trivy
+      - name: Scan vulnerabilities
+        id: vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.76.1
           scan-type: fs
           scan-ref: .
-          scanners: ${{ matrix.scanners }}
-          severity: ${{ matrix.severity }}
-          format: json
-          output: ${{ runner.temp }}/trivy-${{ matrix.name }}.json
-          exit-code: "0"
           trivy-config: .trivy/config.yaml
-          cache: ${{ matrix.cache }}
+          scanners: vuln,misconfig
+          severity: HIGH,CRITICAL
+          format: json
+          output: ${{ runner.temp }}/trivy-vulnerabilities.json
+          exit-code: "0"
+          cache: true
           cache-dir: ${{ runner.temp }}/trivy-cache
-      # ルールの ID と件数だけを書く。秘密の値や該当行は出さない。判断は cargo xtask trivy-summary にある。
+      - name: Scan secrets
+        id: secrets
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          scan-type: fs
+          scan-ref: .
+          trivy-config: .trivy/config.yaml
+          scanners: secret
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          format: json
+          output: ${{ runner.temp }}/trivy-secrets.json
+          exit-code: "0"
+          cache: false
+          cache-dir: ${{ runner.temp }}/trivy-cache
+      # ルールの ID と件数、および走査対象マニフェストのパス一覧だけを書く。秘密の値や該当行は一切出さない。
+      # 判断は cargo xtask trivy-summary にある。
       - name: Summarize findings
+        if: ${{ !cancelled() }}
         env:
-          REPORT: ${{ runner.temp }}/trivy-${{ matrix.name }}.json
-          SCAN_NAME: ${{ matrix.name }}
-        run: cargo xtask trivy-summary "$REPORT" "$SCAN_NAME"
+          VULNERABILITIES_REPORT: ${{ runner.temp }}/trivy-vulnerabilities.json
+          VULNERABILITIES_OUTCOME: ${{ steps.vulnerabilities.outcome }}
+          SECRETS_REPORT: ${{ runner.temp }}/trivy-secrets.json
+          SECRETS_OUTCOME: ${{ steps.secrets.outcome }}
+        run: >-
+          cargo xtask trivy-summary
+          --scan vulnerabilities "$VULNERABILITIES_REPORT" "$VULNERABILITIES_OUTCOME"
+          --scan secrets "$SECRETS_REPORT" "$SECRETS_OUTCOME"

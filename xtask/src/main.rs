@@ -36,6 +36,7 @@ const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] [--p
                      merge-group-status <再評価の結果> <PR 番号> <head の SHA> <run の URL> | \
                      merge-group-sweep | \
                      trivy-summary <Trivy の JSON> <スキャンの名前> | \
+                     trivy-summary --scan <スキャンの名前> <Trivy の JSON> <ステップ結果>... | \
                      weekly-changes <イベント名> <workflow の ref> <コミット> | \
                      veil-check <Quint の仕様> <不変条件> | weekly-issue>";
 
