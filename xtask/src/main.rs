@@ -24,7 +24,7 @@ const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] | me
                      quint-lean <命令> | verify-model | quint-verify <quint verify の引数...> | workflow-triggers | \
                      ci-checkout <pull-request|merge-group> <base> <head> | \
                      lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット> | \
-                     ci-gate <workflow> <tests> <aislop> <lean> <qnt-mutants> | merge-group-pr <head ref> | \
+                     ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants> | merge-group-pr <head ref> | \
                      merge-group-status <再評価の結果> <PR 番号> <head の SHA> <run の URL> | \
                      trivy-summary <Trivy の JSON> <スキャンの名前> | \
                      weekly-changes <イベント名> <workflow の ref> <コミット> | \
