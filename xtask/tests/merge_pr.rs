@@ -40,8 +40,13 @@ fn gh_stub_bin() -> &'static Path {
   GH_STUB_BIN.get_or_init(|| {
     let xtask_bin = Path::new(env!("CARGO_BIN_EXE_xtask"));
     let profile_dir = xtask_bin.parent().expect("xtask bin parent dir");
-    let target_dir = profile_dir.parent().expect("cargo target dir");
-    let stub_bin = profile_dir.join("examples").join("merge-pr-gh-stub");
+    let parent = profile_dir.parent().expect("cargo target dir");
+    let target_dir = match env::var_os("CARGO_BUILD_TARGET") {
+      | Some(triple) if !triple.is_empty() && parent.file_name() == Some(triple.as_os_str()) => {
+        parent.parent().expect("cargo target root")
+      },
+      | _ => parent,
+    };
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
     let mut cmd = Command::new(env!("CARGO"));
     cmd.current_dir(repo_root).env("CARGO_TARGET_DIR", target_dir).args([
@@ -52,6 +57,7 @@ fn gh_stub_bin() -> &'static Path {
       "xtask",
       "--example",
       "merge-pr-gh-stub",
+      "--message-format=json",
     ]);
     if profile_dir.file_name() == Some(OsStr::new("release")) {
       cmd.arg("--release");
@@ -62,6 +68,14 @@ fn gh_stub_bin() -> &'static Path {
       "failed to build merge-pr-gh-stub example: {}",
       String::from_utf8_lossy(&output.stderr)
     );
+    let stub_bin = String::from_utf8_lossy(&output.stdout)
+      .lines()
+      .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+      .filter(|msg| msg.get("reason").and_then(|v| v.as_str()) == Some("compiler-artifact"))
+      .filter(|msg| msg.get("target").and_then(|t| t.get("name")).and_then(|v| v.as_str()) == Some("merge-pr-gh-stub"))
+      .filter_map(|msg| msg.get("executable").and_then(|v| v.as_str()).map(PathBuf::from))
+      .next_back()
+      .expect("cargo build JSON did not report merge-pr-gh-stub executable");
     assert!(stub_bin.exists(), "expected stub binary at {}", stub_bin.display());
     stub_bin
   })
