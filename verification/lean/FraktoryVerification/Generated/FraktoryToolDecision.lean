@@ -8608,6 +8608,182 @@ def workflow.required.all_succeeded
     else ok false
   else ok false
 
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::daily_input::DailyInput]
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/daily_input.rs', lines 5:0-14:1
+    Visibility: public -/
+structure workflow.requirements_trace_daily.daily_input.DailyInput where
+  trace_ok : Bool
+  spec_sections_ok : Bool
+  has_matching_open_issue : Bool
+  api_failed : Bool
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::daily_input::{fraktory_tool_decision::workflow::requirements_trace_daily::daily_input::DailyInput}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/daily_input.rs', lines 19:2-21:3
+    Visibility: public -/
+def workflow.requirements_trace_daily.daily_input.DailyInput.new
+  (trace_ok : Bool) (spec_sections_ok : Bool) (has_matching_open_issue : Bool)
+  (api_failed : Bool) :
+  Result workflow.requirements_trace_daily.daily_input.DailyInput
+  := do
+  ok { trace_ok, spec_sections_ok, has_matching_open_issue, api_failed }
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::decide::MANAGED_ISSUE_MARKER]
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/decide.rs', lines 7:0-7:86
+    Visibility: public -/
+@[global_simps, irreducible]
+def workflow.requirements_trace_daily.decide.MANAGED_ISSUE_MARKER
+  : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 42#usize [
+      60#u8, 33#u8, 45#u8, 45#u8, 32#u8, 102#u8, 114#u8, 97#u8, 107#u8, 116#u8,
+      111#u8, 114#u8, 121#u8, 58#u8, 114#u8, 101#u8, 113#u8, 117#u8, 105#u8,
+      114#u8, 101#u8, 109#u8, 101#u8, 110#u8, 116#u8, 115#u8, 45#u8, 116#u8,
+      114#u8, 97#u8, 99#u8, 101#u8, 45#u8, 100#u8, 97#u8, 105#u8, 108#u8,
+      121#u8, 32#u8, 45#u8, 45#u8, 62#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::decide::contains_bytes]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/decide.rs', lines 23:2-30:1 -/
+@[rust_loop_body]
+def workflow.requirements_trace_daily.decide.contains_bytes_loop.body
+  (body : Slice Std.U8) (pattern : Slice Std.U8) (limit : Std.Usize)
+  (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if index < limit
+  then
+    let b ← gate.bytes.holds_at body index pattern
+    if b
+    then ok (done true)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::decide::contains_bytes]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/decide.rs', lines 23:2-30:1 -/
+@[rust_loop]
+def workflow.requirements_trace_daily.decide.contains_bytes_loop
+  (body : Slice Std.U8) (pattern : Slice Std.U8) (limit : Std.Usize)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 =>
+      workflow.requirements_trace_daily.decide.contains_bytes_loop.body body
+      pattern limit index1)
+    index
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::decide::contains_bytes]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/decide.rs', lines 14:0-30:1 -/
+def workflow.requirements_trace_daily.decide.contains_bytes
+  (body : Slice Std.U8) (pattern : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty pattern
+  if b
+  then ok true
+  else
+    let i := Slice.len body
+    let i1 := Slice.len pattern
+    if i < i1
+    then ok false
+    else
+      let i2 := Slice.len body
+      let i3 := Slice.len pattern
+      let i4 ← i2 - i3
+      let limit ← i4 + 1#usize
+      workflow.requirements_trace_daily.decide.contains_bytes_loop body pattern
+        limit 0#usize
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::decide::is_managed_issue]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/decide.rs', lines 34:0-36:1
+    Visibility: public -/
+def workflow.requirements_trace_daily.decide.is_managed_issue
+  (body : Slice Std.U8) : Result Bool := do
+  workflow.requirements_trace_daily.decide.contains_bytes body
+    workflow.requirements_trace_daily.decide.MANAGED_ISSUE_MARKER
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::issue_action::IssueAction]
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/issue_action.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.requirements_trace_daily.issue_action.IssueAction where
+| NoOp : workflow.requirements_trace_daily.issue_action.IssueAction
+| OpenIssue : workflow.requirements_trace_daily.issue_action.IssueAction
+| UpdateIssue : workflow.requirements_trace_daily.issue_action.IssueAction
+| CloseIssue : workflow.requirements_trace_daily.issue_action.IssueAction
+| FailApiError : workflow.requirements_trace_daily.issue_action.IssueAction
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/decide.rs', lines 49:0-64:1
+    Visibility: public -/
+def workflow.requirements_trace_daily.decide.decide
+  (input : workflow.requirements_trace_daily.daily_input.DailyInput) :
+  Result workflow.requirements_trace_daily.issue_action.IssueAction
+  := do
+  if input.api_failed
+  then
+    ok workflow.requirements_trace_daily.issue_action.IssueAction.FailApiError
+  else
+    if input.trace_ok
+    then
+      if input.spec_sections_ok
+      then
+        if input.has_matching_open_issue
+        then
+          ok
+            workflow.requirements_trace_daily.issue_action.IssueAction.CloseIssue
+        else ok workflow.requirements_trace_daily.issue_action.IssueAction.NoOp
+      else
+        if input.has_matching_open_issue
+        then
+          ok
+            workflow.requirements_trace_daily.issue_action.IssueAction.UpdateIssue
+        else
+          ok
+            workflow.requirements_trace_daily.issue_action.IssueAction.OpenIssue
+    else
+      if input.has_matching_open_issue
+      then
+        ok
+          workflow.requirements_trace_daily.issue_action.IssueAction.UpdateIssue
+      else
+        ok workflow.requirements_trace_daily.issue_action.IssueAction.OpenIssue
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::issue_action::{fraktory_tool_decision::workflow::requirements_trace_daily::issue_action::IssueAction}::mutates_issue]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/issue_action.rs', lines 21:2-23:3
+    Visibility: public -/
+def workflow.requirements_trace_daily.issue_action.IssueAction.mutates_issue
+  (self : workflow.requirements_trace_daily.issue_action.IssueAction) :
+  Result Bool
+  := do
+  match self with
+  | workflow.requirements_trace_daily.issue_action.IssueAction.NoOp => ok false
+  | workflow.requirements_trace_daily.issue_action.IssueAction.OpenIssue =>
+    ok true
+  | workflow.requirements_trace_daily.issue_action.IssueAction.UpdateIssue =>
+    ok true
+  | workflow.requirements_trace_daily.issue_action.IssueAction.CloseIssue =>
+    ok true
+  | workflow.requirements_trace_daily.issue_action.IssueAction.FailApiError =>
+    ok false
+
+/-- [fraktory_tool_decision::workflow::requirements_trace_daily::issue_action::{fraktory_tool_decision::workflow::requirements_trace_daily::issue_action::IssueAction}::exits_cleanly]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/requirements_trace_daily/issue_action.rs', lines 27:2-29:3
+    Visibility: public -/
+def workflow.requirements_trace_daily.issue_action.IssueAction.exits_cleanly
+  (self : workflow.requirements_trace_daily.issue_action.IssueAction) :
+  Result Bool
+  := do
+  match self with
+  | workflow.requirements_trace_daily.issue_action.IssueAction.NoOp => ok true
+  | workflow.requirements_trace_daily.issue_action.IssueAction.OpenIssue =>
+    ok false
+  | workflow.requirements_trace_daily.issue_action.IssueAction.UpdateIssue =>
+    ok false
+  | workflow.requirements_trace_daily.issue_action.IssueAction.CloseIssue =>
+    ok true
+  | workflow.requirements_trace_daily.issue_action.IssueAction.FailApiError =>
+    ok false
+
 /-- [fraktory_tool_decision::workflow::sweep::branch_status::BranchStatus]
     Source: 'crates/fraktory-tool-decision/src/workflow/sweep/branch_status.rs', lines 5:0-12:1
     Visibility: public -/

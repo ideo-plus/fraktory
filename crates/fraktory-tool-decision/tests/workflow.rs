@@ -532,4 +532,51 @@ proptest! {
     prop_assert_eq!(decision, if want_cancel { Decision::Cancel } else { Decision::Keep });
     prop_assert_eq!(decision.cancels(), want_cancel);
   }
+
+  /// workflow.qnt: dailyApiErrorFailsClosed, dailyHealthyWithoutIssueIsNoOp,
+  /// dailyFailureAvoidsDuplicateIssue, dailyRecoveryClosesExisting, dailyUnrelatedIssueNeverManaged.
+  #[test]
+  fn daily_trace_decisions_match_specification(
+    trace_ok in any::<bool>(),
+    spec_sections_ok in any::<bool>(),
+    has_matching_open_issue in any::<bool>(),
+    api_failed in any::<bool>(),
+    prefix in "[^\x00]{0,20}",
+    suffix in "[^\x00]{0,20}",
+    embed_marker in any::<bool>(),
+  ) {
+    use fraktory_tool_decision::workflow::requirements_trace_daily::{
+      self, DailyInput, IssueAction, MANAGED_ISSUE_MARKER,
+    };
+
+    let input = DailyInput::new(trace_ok, spec_sections_ok, has_matching_open_issue, api_failed);
+    let action = requirements_trace_daily::decide(input);
+    let expected = if api_failed {
+      IssueAction::FailApiError
+    } else if trace_ok && spec_sections_ok {
+      if has_matching_open_issue {
+        IssueAction::CloseIssue
+      } else {
+        IssueAction::NoOp
+      }
+    } else if has_matching_open_issue {
+      IssueAction::UpdateIssue
+    } else {
+      IssueAction::OpenIssue
+    };
+    prop_assert_eq!(action, expected);
+    prop_assert_eq!(
+      action.mutates_issue(),
+      matches!(action, IssueAction::OpenIssue | IssueAction::UpdateIssue | IssueAction::CloseIssue)
+    );
+    prop_assert_eq!(action.exits_cleanly(), matches!(action, IssueAction::NoOp | IssueAction::CloseIssue));
+
+    let marker = core::str::from_utf8(MANAGED_ISSUE_MARKER).expect("marker is ASCII");
+    let body = if embed_marker {
+      format!("{prefix}{marker}{suffix}")
+    } else {
+      format!("{prefix}{suffix}")
+    };
+    prop_assert_eq!(requirements_trace_daily::is_managed_issue(body.as_bytes()), body.contains(marker));
+  }
 }

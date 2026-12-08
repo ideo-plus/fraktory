@@ -1,0 +1,40 @@
+name: Requirements trace daily
+
+# 毎日、main の要求トレーサビリティと Attractor 仕様節照合を実行し、破綻時は自動 issue 起票・更新、回復時は自動クローズする（#133）。
+# 必須チェック（Fraktory CI Gate）には入れない。
+on:
+  schedule:
+    # 10:17 JST（01:17 UTC）。他の定期実行（security / ignored-tests / review-thread-resolution / lean-cache-keepalive / verification-weekly）と重ならない時刻。
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: requirements-trace-daily
+  cancel-in-progress: false
+
+jobs:
+  daily:
+    name: Daily requirements traceability check
+    runs-on: ubuntu-latest
+    # 80% 枠 8 分。
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+      - name: Run daily requirements traceability check and manage issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: >-
+          mise exec -- cargo xtask requirements-trace-daily
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
