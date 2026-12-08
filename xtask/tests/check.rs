@@ -53,8 +53,11 @@ impl Sandbox {
     cmd.env("FRAKTORY_HEAVY_QUEUE", &self.hq_stub);
     cmd.env("LOG_FILE", &self.log);
     cmd.env_remove("CI");
+    cmd.env_remove("GITHUB_ACTIONS");
     cmd.env_remove("HQRC_LOCAL");
     cmd.env_remove("FRAKTORY_CHECK_QUEUED");
+    cmd.env_remove("FRAKTORY_APALACHE_SLOT");
+    cmd.env_remove("FRAKTORY_LEAN_SLOT");
     cmd.env_remove("HEAVY_QUEUE_HELD");
     cmd
   }
@@ -69,16 +72,52 @@ fn run(mut cmd: Command) -> Output {
 }
 
 #[test]
-fn delegates_to_remote_check_and_forwards_priority_and_exit_code() {
+fn delegates_phase1_to_remote_check_and_forwards_priority_and_exit_code() {
   let box_ = Sandbox::new("delegate");
-  let out = run(box_.cmd(&["--priority", "bug:#123"]));
-  assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-  assert_eq!(box_.read_log(), "remote-check:--priority bug:#123\n");
+  let repo = box_.dir.join("repo");
+  fs::create_dir_all(repo.join("xtask")).expect("mkdir xtask");
+  fs::write(repo.join("xtask/Cargo.toml"), "[package]\nname = \"xtask\"\n").expect("write xtask/Cargo.toml");
+  assert!(Command::new("git")
+    .args(["init", "-q", "-b", "main"])
+    .current_dir(&repo)
+    .status()
+    .expect("git init")
+    .success());
+  assert!(Command::new("git")
+    .args(["config", "user.email", "test@example.com"])
+    .current_dir(&repo)
+    .status()
+    .expect("git config email")
+    .success());
+  assert!(Command::new("git")
+    .args(["config", "user.name", "test"])
+    .current_dir(&repo)
+    .status()
+    .expect("git config name")
+    .success());
+  assert!(Command::new("git")
+    .args(["add", "xtask/Cargo.toml"])
+    .current_dir(&repo)
+    .status()
+    .expect("git add")
+    .success());
+  assert!(Command::new("git")
+    .args(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"])
+    .current_dir(&repo)
+    .status()
+    .expect("git commit")
+    .success());
+  let hook = repo.join(".git/hooks/pre-push");
+  fs::write(&hook, "#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\n# cargo xtask check --pre-push\nexit 0\n")
+    .expect("write hook");
+  fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("chmod hook");
 
-  let mut fail = box_.cmd(&[]);
-  fail.env("STUB_REMOTE_EXIT", "17");
-  let fail_out = run(fail);
-  assert_eq!(fail_out.status.code(), Some(17));
+  let mut cmd = box_.cmd(&["--priority", "bug:#123", "--base", "HEAD"]);
+  cmd.current_dir(&repo).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+  cmd.env("STUB_REMOTE_EXIT", "17");
+  let fail_out = run(cmd);
+  assert_eq!(fail_out.status.code(), Some(17), "stderr: {}", String::from_utf8_lossy(&fail_out.stderr));
+  assert_eq!(box_.read_log(), "remote-check:--priority bug:#123\n");
 }
 
 #[test]
@@ -90,35 +129,36 @@ fn rejects_unknown_args_even_in_remote_mode() {
 }
 
 #[test]
-fn hqrc_local_wraps_in_heavy_queue_when_outside_slot_and_forwards_priority() {
+fn hqrc_local_wraps_phase1_in_heavy_queue_and_forwards_priority() {
   let box_ = Sandbox::new("hqrc-local-hq");
-  let mut cmd = box_.cmd(&["--priority", "bug:#42"]);
+  let mut cmd = box_.cmd(&["--priority", "bug:#42", "--phase1"]);
   cmd.env("HQRC_LOCAL", "1");
   let out = run(cmd);
   assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
   let log = box_.read_log();
   assert!(log.starts_with("heavy-queue:run --priority bug:#42 -- "), "unexpected log: {log}");
-  assert!(log.ends_with(" check\n"), "unexpected log: {log}");
+  assert!(log.ends_with(" check --phase1\n"), "unexpected log: {log}");
   assert!(!log.contains("remote-check:"), "remote-check must not be called when HQRC_LOCAL=1");
 }
 
 #[test]
-fn missing_remote_check_wraps_in_heavy_queue() {
+fn missing_remote_check_wraps_phase1_in_heavy_queue() {
   let box_ = Sandbox::new("missing-remote-hq");
-  let mut cmd = box_.cmd(&[]);
+  let mut cmd = box_.cmd(&["--phase1"]);
   cmd.env("FRAKTORY_REMOTE_CHECK", "");
   let out = run(cmd);
   assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
   let log = box_.read_log();
   assert!(log.starts_with("heavy-queue:run -- "), "unexpected log: {log}");
-  assert!(log.ends_with(" check\n"), "unexpected log: {log}");
+  assert!(log.ends_with(" check --phase1\n"), "unexpected log: {log}");
 }
 
 #[test]
-fn ci_rejects_unknown_args_and_never_invokes_remote_or_heavy_queue() {
+fn genuine_github_actions_rejects_unknown_args_and_never_invokes_remote_or_heavy_queue() {
   let box_ = Sandbox::new("ci");
   let mut cmd = box_.cmd(&["--unknown"]);
   cmd.env("CI", "true");
+  cmd.env("GITHUB_ACTIONS", "true");
   let out = run(cmd);
   assert_eq!(out.status.code(), Some(2));
   assert!(box_.read_log().is_empty(), "remote-check and heavy-queue must not be called in CI");

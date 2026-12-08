@@ -150,6 +150,7 @@ impl Dir {
     executable(&dir.join("bin/mise"), MISE);
     executable(&dir.join("bin/quint"), QUINT);
     executable(&dir.join("home/.elan/bin/lake"), LAKE);
+    executable(&dir.join("home/.elan/bin/elan"), "#!/bin/sh\nexit 0\n");
     Self(dir)
   }
 
@@ -204,6 +205,7 @@ fn prepare(command: &mut Command, dir: &Dir, env: &[(&str, &str)]) {
     .env("HOME", dir.path("home"))
     .env("RUNNER_TEMP", dir.path("runner"))
     .env("GITHUB_REPOSITORY", "ideo-plus/fraktory")
+    .env("GITHUB_ACTIONS", "true")
     .env("PATH", format!("{}:{}", dir.path("bin").display(), std::env::var("PATH").unwrap_or_default()));
   for (key, value) in env {
     command.env(key, value);

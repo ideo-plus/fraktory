@@ -10,6 +10,7 @@ use std::{
   env,
   io::{self, Read, Write},
   os::unix::process::ExitStatusExt,
+  path::PathBuf,
   process::{Command, ExitCode, Stdio},
   time::{SystemTime, UNIX_EPOCH},
 };
@@ -19,15 +20,19 @@ use fraktory_tool_decision::workflow::weekly::{
 };
 use quint_lean::Json;
 
-use crate::ci::{exit, output, step_summary};
+use crate::{
+  ci::{exit, output, step_summary},
+  quint_verify::{enter_lean_slot, find_on_path, is_executable},
+};
 
 const CHANGES_USAGE: &str = "使い方: cargo xtask weekly-changes <イベント名> <workflow の ref> <コミット>";
 const VEIL_USAGE: &str = "使い方: cargo xtask veil-check <Quint の仕様> <不変条件>";
 const ISSUE_USAGE: &str = "使い方: cargo xtask weekly-issue（NEEDS_JSON、RUN_URL、GITHUB_REPOSITORY を読む）";
 
-/// The command that `veil-check` runs under `mise exec`, as the former step ran it.
+/// The command that `veil-check` runs under `mise exec`.
+/// Prepends the resolved `ELAN_BIN_DIR` so elan's `lake` (Lean v4.35.0 for Veil) is selected instead of mise's v4.36.0.
 const VEIL_SCRIPT: &str = r#"
-export PATH="$HOME/.elan/bin:$PATH"
+export PATH="$ELAN_BIN_DIR:$PATH"
 printf "Selected lake: %s (%s)\n" "$(which lake)" "$(lake --version)"
 exec quint verify "$1" --backend veil --invariants "$2" --verbosity 4
 "#;
@@ -95,13 +100,38 @@ pub(crate) fn run_veil(args: &[String]) -> ExitCode {
     eprintln!("{VEIL_USAGE}");
     return ExitCode::from(2);
   };
-  match veil(spec, invariant) {
+  if let Some(code) = enter_lean_slot("veil-check", args) {
+    return code;
+  }
+  let Some(elan_bin_dir) = resolve_elan_bin_dir() else {
+    eprintln!(
+      "Fail Closed: elan が見つかりません（PATH または $HOME/.elan/bin）。Veil 用の Lean v4.35.0 を選択できないため中止します。"
+    );
+    return ExitCode::from(2);
+  };
+  match veil(spec, invariant, &elan_bin_dir) {
     | Ok(status) => ExitCode::from(status),
     | Err(message) => {
       eprintln!("{message}");
       ExitCode::FAILURE
     },
   }
+}
+
+/// Resolves the directory containing the `elan` executable (`$HOME/.elan/bin` first, then `PATH`).
+pub(crate) fn resolve_elan_bin_dir() -> Option<PathBuf> {
+  if let Some(home) = env::var_os("HOME") {
+    let dir = PathBuf::from(home).join(".elan/bin");
+    if is_executable(&dir.join("elan")) {
+      return Some(dir);
+    }
+  }
+  if let Some(elan) = find_on_path("elan") {
+    if let Some(parent) = elan.parent() {
+      return Some(parent.to_path_buf());
+    }
+  }
+  None
 }
 
 fn now() -> Result<i64, String> {
@@ -116,9 +146,9 @@ struct Run {
   status: u8,
 }
 
-fn veil(spec: &str, invariant: &str) -> Result<u8, String> {
+fn veil(spec: &str, invariant: &str, elan_bin_dir: &std::path::Path) -> Result<u8, String> {
   let start = now()?;
-  let run = run_check(spec, invariant)?;
+  let run = run_check(spec, invariant, elan_bin_dir)?;
   let end = now()?;
   let durations = Durations::of(start, run.checker_start, end);
   let text = |range: Option<(usize, usize)>| {
@@ -160,23 +190,24 @@ fn veil(spec: &str, invariant: &str) -> Result<u8, String> {
 /// Runs the check with its standard error joined to its standard output, echoes each line, and keeps it in the log.
 /// As the former `while IFS= read -r line` did, a last line without a newline is neither echoed nor kept, and NUL
 /// bytes are dropped.
-fn run_check(spec: &str, invariant: &str) -> Result<Run, String> {
-  let home = env::var("HOME").unwrap_or_default();
-  let path = format!("{home}/.elan/bin:{}", env::var("PATH").unwrap_or_default());
+fn run_check(spec: &str, invariant: &str, elan_bin_dir: &std::path::Path) -> Result<Run, String> {
+  let elan_dir_str = elan_bin_dir.to_string_lossy();
+  let path = format!("{elan_dir_str}:{}", env::var("PATH").unwrap_or_default());
   let (mut reader, writer) = io::pipe().map_err(|error| format!("pipe: {error}"))?;
   let error_writer = writer.try_clone().map_err(|error| format!("pipe: {error}"))?;
   let child = Command::new("mise")
     .args(["exec", "--", "bash", "-c", VEIL_SCRIPT, "_", spec, invariant])
     .env("PATH", path)
+    .env("ELAN_BIN_DIR", elan_bin_dir)
+    .env_remove("CI")
     .stdout(writer)
     .stderr(error_writer)
     .spawn();
   let mut child = match child {
     | Ok(child) => child,
     | Err(error) => {
-      // bash は起動できないコマンドを 127 で終える。前の段もそのまま要約を書いた。
-      eprintln!("mise: {error}");
-      return Ok(Run { log: Vec::new(), checker_start: None, status: 127 });
+      eprintln!("Fail Closed: mise を起動できない: {error}");
+      return Ok(Run { log: Vec::new(), checker_start: None, status: 2 });
     },
   };
   let mut log = Vec::new();

@@ -68,9 +68,27 @@ tool_decision_start_from=(
   "fraktory_tool_decision::workflow::weekly::log::explored_states"
   "fraktory_tool_decision::workflow::weekly::log::explore_ms"
   "fraktory_tool_decision::workflow::weekly::log::starts_checker"
+  "fraktory_tool_decision::local_gate::plan::decide::decide"
+  "fraktory_tool_decision::local_gate::plan::decide::is_prod_rust"
+  "fraktory_tool_decision::local_gate::plan::decide::is_quint_relevant"
+  "fraktory_tool_decision::local_gate::plan::decide::is_lean_relevant"
+  "fraktory_tool_decision::local_gate::plan::decide::is_veil_relevant"
+  "fraktory_tool_decision::local_gate::plan::flags::Plan::needs_formal_tools"
+  "fraktory_tool_decision::local_gate::mode::decide::decide"
+  "fraktory_tool_decision::local_gate::evidence::decide::decide"
+  "fraktory_tool_decision::local_gate::evidence::parse::parse_exemption_line"
+  "fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant"
 )
 
+require_tool() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    printf 'verify-lean.sh: 必須ツール %s が見つかりません（Fail Closed）。\n' "$1" >&2
+    exit 2
+  fi
+}
+
 check_lean_version() {
+  require_tool lean
   local expected actual
   expected=$(<"$lean_dir/lean-toolchain")
   actual="leanprover/lean4:v$(lean --version | sed -n 's/^Lean (version \([^,]*\),.*/\1/p')"
@@ -81,6 +99,8 @@ check_lean_version() {
 }
 
 check_aeneas_pins() {
+  require_tool aeneas
+  require_tool charon
   local expected aeneas_root aeneas_lean aeneas_commit lake_rev
   expected=$(<"$lean_dir/lean-toolchain")
   aeneas_root=$(dirname "$(readlink -f "$(command -v aeneas)")")
@@ -141,6 +161,7 @@ build() {
     cache_mode=--no-cache
   fi
   check_lean_version
+  require_tool lake
   cd "$lean_dir"
   # Aeneas の lakefile は CI があると AeneasMeta を共有ライブラリにしない。リリースのビルド済みファイルは
   # CI なしで作られているので、CI があると trace が食い違い、Aeneas の Lean ライブラリを作り直してしまう。
@@ -161,17 +182,31 @@ find_heavy_queue() {
 }
 
 enter_lean_slot() {
-  if [[ -n "${CI:-}" && "${CI:-}" != "false" && "${CI:-}" != "0" ]]; then
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     return 0
   fi
+  if [[ -n "${CI:-}" && "${CI:-}" != "false" && "${CI:-}" != "0" ]]; then
+    printf 'verify-lean.sh: GITHUB_ACTIONS=true が未設定のまま CI=%s が指定されています。ローカルで CI 迂回はできません。\n' "$CI" >&2
+    exit 2
+  fi
+  if [[ -n "${FRAKTORY_HEAVY_QUEUE+x}" && -z "${FRAKTORY_HEAVY_QUEUE}" ]]; then
+    printf 'verify-lean.sh: FRAKTORY_HEAVY_QUEUE が空に設定されています。heavy-queue を迂回できません。\n' >&2
+    exit 2
+  fi
   if [[ -n "${FRAKTORY_LEAN_SLOT:-}" ]]; then
+    if [[ -z "${HEAVY_QUEUE_HELD:-}" ]]; then
+      printf 'verify-lean.sh: HEAVY_QUEUE_HELD が無い状態で FRAKTORY_LEAN_SLOT が設定されています。札の外で迂回はできません。\n' >&2
+      exit 2
+    fi
     return 0
   fi
   local hq
   hq=$(find_heavy_queue)
-  if [[ -n "$hq" ]]; then
-    FRAKTORY_LEAN_SLOT=1 exec "$hq" run --kind lean -- "$0" "$@"
+  if [[ -z "$hq" ]]; then
+    printf 'verify-lean.sh: heavy-queue が見つかりません。ローカル実行では heavy-queue --kind lean が必須です。\n' >&2
+    exit 2
   fi
+  FRAKTORY_LEAN_SLOT=1 exec "$hq" run --kind lean -- "$0" "$@"
 }
 
 case "${1:-all}" in
