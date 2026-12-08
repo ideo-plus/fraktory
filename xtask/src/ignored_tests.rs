@@ -33,6 +33,12 @@ struct AllowlistKey {
 }
 
 #[derive(Debug, Clone)]
+struct AllowlistEntry {
+  key: AllowlistKey,
+  line: usize,
+}
+
+#[derive(Debug, Clone)]
 struct ScannedIgnore {
   path: String,
   line: usize,
@@ -96,7 +102,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
   }
 
-  let allowlist_set: BTreeSet<AllowlistKey> = allowlist.iter().cloned().collect();
+  let allowlist_set: BTreeSet<AllowlistKey> = allowlist.iter().map(|entry| entry.key.clone()).collect();
   let mut matched_allowlist = BTreeSet::new();
   let mut violations = Vec::new();
   let mut open_issue_count = 0usize;
@@ -154,14 +160,15 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
   }
 
+  let allowlist_display = display_allowlist_path(&options.root, &options.allowlist);
   let mut stale_diagnostics = Vec::new();
   for entry in &allowlist {
-    if !matched_allowlist.contains(entry) {
+    if !matched_allowlist.contains(&entry.key) {
       let message = format!(
         "陳腐化した allowlist エントリ: {} :: {}（理由 {:?} に一致する #[ignore] が存在しない。allowlist から削除する）",
-        entry.path, entry.test_name, entry.reason
+        entry.key.path, entry.key.test_name, entry.key.reason
       );
-      stale_diagnostics.push(format_violation(DEFAULT_ALLOWLIST_REL, 1, &message, options.annotate));
+      stale_diagnostics.push(format_violation(&allowlist_display, entry.line, &message, options.annotate));
     }
   }
 
@@ -248,9 +255,15 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
     | Some(path) => path,
     | None => repository_root()?,
   };
-  let repo = repo
-    .or_else(|| env::var("GITHUB_REPOSITORY").ok().filter(|value| !value.is_empty()))
-    .unwrap_or_else(|| DEFAULT_REPOSITORY.to_owned());
+  let repo = match repo.or_else(|| env::var("GITHUB_REPOSITORY").ok().filter(|value| !value.is_empty())) {
+    | Some(value) => value,
+    | None if env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true") => {
+      return Err(
+        "GITHUB_ACTIONS=true 環境では --repo または GITHUB_REPOSITORY の指定が必須（Fail Closed）".to_owned(),
+      );
+    },
+    | None => DEFAULT_REPOSITORY.to_owned(),
+  };
   let allowlist = allowlist.unwrap_or_else(|| root.join(DEFAULT_ALLOWLIST_REL));
   Ok(Options { root, repo, allowlist, annotate })
 }
@@ -267,7 +280,13 @@ fn format_issue_list(issues: &[u64]) -> String {
   issues.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", ")
 }
 
-fn load_allowlist(path: &Path) -> Result<Vec<AllowlistKey>, String> {
+fn display_allowlist_path(root: &Path, allowlist: &Path) -> String {
+  allowlist
+    .strip_prefix(root)
+    .map_or_else(|_| allowlist.to_string_lossy().replace('\\', "/"), |rel| rel.to_string_lossy().replace('\\', "/"))
+}
+
+fn load_allowlist(path: &Path) -> Result<Vec<AllowlistEntry>, String> {
   let content = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
   let mut entries = Vec::new();
   let mut seen = BTreeSet::new();
@@ -294,7 +313,7 @@ fn load_allowlist(path: &Path) -> Result<Vec<AllowlistKey>, String> {
         key.test_name
       ));
     }
-    entries.push(key);
+    entries.push(AllowlistEntry { key, line: line_no });
   }
   Ok(entries)
 }

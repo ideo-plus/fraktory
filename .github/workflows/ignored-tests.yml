@@ -56,4 +56,4 @@ jobs:
           version: "2026.10.17"
       - uses: ./.github/actions/quint-evaluator
       - name: Run ignored workspace tests
-        run: cargo test --workspace --locked -- --ignored --nocapture
+        run: mise exec -- cargo test --workspace --locked -- --ignored --nocapture

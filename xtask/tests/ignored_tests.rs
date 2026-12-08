@@ -210,23 +210,48 @@ echo "not-json{{"
   assert!(stdout_json.contains("Fail Closed"), "missing Fail Closed diagnostic on bad JSON: {stdout_json:?}");
 }
 
-/// Negative control 5: stale allowlist entry (deleted test or removed `#[ignore]`) must fail.
+/// Negative control 5: stale allowlist entry (deleted test or removed `#[ignore]`) must fail with actual path & line.
 #[test]
 fn negative_control_5_stale_allowlist_entry_fails() {
   let fx = Fixture::new("stale", OPEN_AND_CLOSED_GH_STUB);
   fx.write_file(
-    "docs/ignored-tests-allowlist.tsv",
-    "crates/demo/tests/stale.rs\tremoved_ignore_test\trequires mise\n\
+    "docs/custom-allowlist.tsv",
+    "# header comment\n\
+     crates/demo/tests/stale.rs\tremoved_ignore_test\trequires mise\n\
+     # second comment\n\
      crates/demo/tests/deleted.rs\tdeleted_test\trequires syn-check\n",
   );
   // Test still exists, but `#[ignore]` was removed!
   fx.write_file("crates/demo/tests/stale.rs", "#[test]\nfn removed_ignore_test() {}\n");
 
-  let output = fx.run(&[]);
+  let allowlist_path = fx.root.join("docs/custom-allowlist.tsv");
+  let output = fx.run(&["--allowlist", allowlist_path.to_str().unwrap()]);
   let stdout = String::from_utf8_lossy(&output.stdout);
   assert!(!output.status.success(), "expected non-zero exit for stale allowlist, stdout={stdout:?}");
+  assert!(stdout.contains("docs/custom-allowlist.tsv:2:"), "missing actual path and line 2 in stdout: {stdout:?}");
+  assert!(stdout.contains("docs/custom-allowlist.tsv:4:"), "missing actual path and line 4 in stdout: {stdout:?}");
   assert!(stdout.contains("陳腐化した allowlist エントリ"), "missing stale diagnostic: {stdout:?}");
   assert!(stdout.contains("removed_ignore_test"), "missing removed_ignore_test in stdout: {stdout:?}");
   assert!(stdout.contains("deleted_test"), "missing deleted_test in stdout: {stdout:?}");
   assert!(stdout.contains("陳腐化 allowlist 2 件"), "missing stale count in stdout: {stdout:?}");
+}
+
+/// Fail Closed on GitHub Actions when neither `--repo` nor `GITHUB_REPOSITORY` is provided.
+#[test]
+fn github_actions_without_repo_fails_closed() {
+  let fx = Fixture::new("gha-no-repo", OPEN_AND_CLOSED_GH_STUB);
+  fx.write_file("docs/ignored-tests-allowlist.tsv", "# empty\n");
+
+  let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .arg("check-ignored-tests")
+    .arg("--root")
+    .arg(&fx.root)
+    .env("GITHUB_ACTIONS", "true")
+    .env_remove("GITHUB_REPOSITORY")
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .output()
+    .expect("run xtask check-ignored-tests");
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(2), "expected exit 2 on missing repo in GHA, stderr={stderr:?}");
+  assert!(stderr.contains("Fail Closed"), "missing Fail Closed diagnostic in stderr: {stderr:?}");
 }
