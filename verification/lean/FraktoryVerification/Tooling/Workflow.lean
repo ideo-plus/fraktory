@@ -366,6 +366,55 @@ theorem of_no_panic (event : Slice Std.U8) : BaseSource.of event ⦃ _ => True �
   step*
 
 @[step]
+theorem lean_starts_with_loop_spec (path : Slice Std.U8) (start : Std.Usize) (prefix_ : Slice Std.U8) (i : Std.Usize)
+    (_hb : start.val + prefix_.length ≤ path.length) (hi : i.val ≤ prefix_.length) :
+    workflow.lean_changes.relevant.starts_with_loop path start prefix_ i ⦃ _ => True ⦄ := by
+  unfold workflow.lean_changes.relevant.starts_with_loop
+  apply loop.spec_decr_nat (fun (idx : Std.Usize) => prefix_.length - idx.val)
+    (fun (idx : Std.Usize) => idx.val ≤ prefix_.length)
+  · intro idx hidx
+    unfold workflow.lean_changes.relevant.starts_with_loop.body
+    step*
+  · exact hi
+
+@[step]
+theorem lean_starts_with_spec (path : Slice Std.U8) (start «end» : Std.Usize) (prefix_ : Slice Std.U8) :
+    workflow.lean_changes.relevant.starts_with path start «end» prefix_ ⦃ b =>
+      b = true → start.val + prefix_.length ≤ «end».val ∧ «end».val ≤ path.length ⦄ := by
+  unfold workflow.lean_changes.relevant.starts_with
+  step*
+
+@[step]
+theorem lean_crate_or_tool_loop0_spec (path : Slice Std.U8) («end» slash : Std.Usize)
+    (_he : «end».val ≤ path.length) (hs : slash.val ≤ «end».val) :
+    workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop0 path «end» slash ⦃ r => r.val ≤ «end».val ⦄ := by
+  unfold workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop0
+  apply loop.spec_decr_nat (fun (s : Std.Usize) => «end».val - s.val)
+    (fun (s : Std.Usize) => s.val ≤ «end».val)
+  · intro s hs'
+    unfold workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop0.body
+    step*
+  · exact hs
+
+@[step]
+theorem lean_crate_or_tool_loop1_spec (path : Slice Std.U8) («end» slash : Std.Usize)
+    (_he : «end».val ≤ path.length) (hs : slash.val ≤ «end».val) :
+    workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop1 path «end» slash ⦃ r => r.val ≤ «end».val ⦄ := by
+  unfold workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop1
+  apply loop.spec_decr_nat (fun (s : Std.Usize) => «end».val - s.val)
+    (fun (s : Std.Usize) => s.val ≤ «end».val)
+  · intro s hs'
+    unfold workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop1.body
+    step*
+  · exact hs
+
+@[step]
+theorem lean_crate_or_tool_spec (path : Slice Std.U8) (start «end» : Std.Usize) :
+    workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest path start «end» ⦃ _ => True ⦄ := by
+  unfold workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest
+  step*
+
+@[step]
 theorem lean_relevant_spec (path : Slice Std.U8) (start «end» : Std.Usize) :
     workflow.lean_changes.relevant.relevant path start «end» ⦃ _ => True ⦄ := by
   unfold workflow.lean_changes.relevant.relevant

@@ -240,12 +240,13 @@ fn queue_refs_name_their_pull_request() {
   assert_eq!(number("refs/heads/gh-readonly-queue/dev/pr-85-abc"), None);
 }
 
-/// The pathspecs of the former step `Detect changes to the verified code and tools`.
+/// The pathspecs of `lean_changes::relevant` (excluding the dynamic `crates/<pkg>/{src,Cargo.toml}` and
+/// `tools/<pkg>/{src,Cargo.toml}` rules).
 const LEAN_PATHSPECS: [&str; 13] = [
-  "crates/fraktory-domain/src",
-  "crates/fraktory-domain/Cargo.toml",
-  "crates/fraktory-tool-decision/src",
-  "crates/fraktory-tool-decision/Cargo.toml",
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+  "docs/lean-allowlist.tsv",
   "verification/lean",
   "mise.toml",
   "scripts/verify-lean.sh",
@@ -256,6 +257,14 @@ const LEAN_PATHSPECS: [&str; 13] = [
   ".github/workflows/ci.yml",
   ".github/workflows/main-pr-ci.yml",
 ];
+
+fn is_crate_or_tool_relevant(path: &str) -> bool {
+  let segs: Vec<&str> = path.split('/').collect();
+  segs.len() >= 3
+    && (segs[0] == "crates" || segs[0] == "tools")
+    && !segs[1].is_empty()
+    && (segs[2] == "src" || segs[2] == "Cargo.toml")
+}
 
 fn path() -> impl Strategy<Value = String> {
   let part = proptest::sample::select(vec![
@@ -391,10 +400,11 @@ proptest! {
     prop_assert_eq!(merge_group_head(checkout.as_bytes(), head.as_bytes()), !head.is_empty() && checkout == head);
   }
 
-  /// `relevant` matches the pathspecs of the former step.
+  /// `relevant` matches the expanded Lean relevance rules (crates/tools src & Cargo.toml plus static pathspecs).
   #[test]
   fn relevant_paths_are_the_pathspecs(path in path()) {
-    let want = LEAN_PATHSPECS.iter().any(|spec| path == *spec || path.starts_with(&format!("{spec}/")));
+    let want = is_crate_or_tool_relevant(&path)
+      || LEAN_PATHSPECS.iter().any(|spec| path == *spec || path.starts_with(&format!("{spec}/")));
     prop_assert_eq!(relevant(path.as_bytes(), 0, path.len()), want);
   }
 

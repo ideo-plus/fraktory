@@ -3,6 +3,7 @@
 
 use fraktory_tool_decision::local_gate::{
   evidence::{self, EvidenceInput, EvidenceOutcome, ExemptionParse},
+  lean_audit::{self, AxiomKind, LeanAuditInput, LeanAuditOutcome},
   mode::{self, ExecutionMode, ModeInput, RejectReason},
   plan::{self, is_lean_relevant, is_prod_rust, is_quint_relevant, is_veil_relevant},
 };
@@ -26,6 +27,9 @@ struct LocalGateState {
   mode_result: String,
   exemption_parse: String,
   evidence_outcome: String,
+  audit_axiom_kind: String,
+  audit_axiom_allowed: bool,
+  audit_outcome: String,
 }
 
 #[derive(Default)]
@@ -45,6 +49,9 @@ struct LocalGateDriver {
   mode_result: String,
   exemption_parse: String,
   evidence_outcome: String,
+  audit_axiom_kind: String,
+  audit_axiom_allowed: bool,
+  audit_outcome: String,
 }
 
 impl State<LocalGateDriver> for LocalGateState {
@@ -65,6 +72,9 @@ impl State<LocalGateDriver> for LocalGateState {
       mode_result: driver.mode_result.clone(),
       exemption_parse: driver.exemption_parse.clone(),
       evidence_outcome: driver.evidence_outcome.clone(),
+      audit_axiom_kind: driver.audit_axiom_kind.clone(),
+      audit_axiom_allowed: driver.audit_axiom_allowed,
+      audit_outcome: driver.audit_outcome.clone(),
     })
   }
 }
@@ -102,6 +112,26 @@ const fn outcome_name(outcome: EvidenceOutcome) -> &'static str {
     | EvidenceOutcome::Passed => "Passed",
     | EvidenceOutcome::RejectedInvalidExemption => "RejectedInvalidExemption",
     | EvidenceOutcome::RejectedUncovered => "RejectedUncovered",
+  }
+}
+
+const fn axiom_kind_name(kind: AxiomKind) -> &'static str {
+  match kind {
+    | AxiomKind::Standard => "Standard",
+    | AxiomKind::Sorry => "Sorry",
+    | AxiomKind::CompilerTrust => "CompilerTrust",
+    | AxiomKind::Custom => "Custom",
+  }
+}
+
+const fn audit_outcome_name(outcome: LeanAuditOutcome) -> &'static str {
+  match outcome {
+    | LeanAuditOutcome::Passed => "Passed",
+    | LeanAuditOutcome::RejectedParseError => "RejectedParseError",
+    | LeanAuditOutcome::RejectedNoTheorems => "RejectedNoTheorems",
+    | LeanAuditOutcome::RejectedSorry => "RejectedSorry",
+    | LeanAuditOutcome::RejectedCompilerTrust => "RejectedCompilerTrust",
+    | LeanAuditOutcome::RejectedCustomAxiom => "RejectedCustomAxiom",
   }
 }
 
@@ -181,6 +211,27 @@ impl Driver for LocalGateDriver {
           has_invalid_exemption,
         };
         self.evidence_outcome = outcome_name(evidence::decide(&input)).to_owned();
+      },
+      checkLeanAudit(
+        axiom_name: String,
+        allowlisted: bool,
+        checked_theorems: i64,
+        sorry_count: i64,
+        compiler_trust_count: i64,
+        custom_count: i64,
+        parse_error: bool
+      ) => {
+        let kind = lean_audit::classify_axiom(axiom_name.as_bytes());
+        self.audit_axiom_kind = axiom_kind_name(kind).to_owned();
+        self.audit_axiom_allowed = lean_audit::is_axiom_allowed(kind, allowlisted);
+        let input = LeanAuditInput {
+          checked_theorems: u32::try_from(checked_theorems)?,
+          sorry_count: u32::try_from(sorry_count)?,
+          compiler_trust_count: u32::try_from(compiler_trust_count)?,
+          disallowed_custom_count: u32::try_from(custom_count)?,
+          parse_error,
+        };
+        self.audit_outcome = audit_outcome_name(lean_audit::decide(&input)).to_owned();
       },
     })
   }

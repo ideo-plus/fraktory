@@ -3302,6 +3302,415 @@ def local_gate.evidence.reserved.has_reserved_val_invariant
   (source : Slice Std.U8) : Result Bool := do
   local_gate.evidence.reserved.has_reserved_val_invariant_loop source 0#usize
 
+/-- [fraktory_tool_decision::local_gate::evidence::since::TIMESTAMP_LEN]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 5:0-5:32 -/
+@[global_simps, irreducible]
+def local_gate.evidence.since.TIMESTAMP_LEN : Std.Usize := 20#usize
+
+/-- [fraktory_tool_decision::local_gate::evidence::since::is_digit]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 7:0-9:1 -/
+def local_gate.evidence.since.is_digit (b : Std.U8) : Result Bool := do
+  if b >= 48#u8
+  then ok (b <= 57#u8)
+  else ok false
+
+/-- [fraktory_tool_decision::local_gate::evidence::since::two_digits]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 11:0-13:1 -/
+def local_gate.evidence.since.two_digits
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.U8 := do
+  let i1 ← Slice.index_usize bytes i
+  let i2 ← i1 - 48#u8
+  let i3 ← i2 * 10#u8
+  let i4 ← i + 1#usize
+  let i5 ← Slice.index_usize bytes i4
+  let i6 ← i5 - 48#u8
+  i3 + i6
+
+/-- [fraktory_tool_decision::local_gate::evidence::since::is_rfc3339_utc]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 17:0-53:1
+    Visibility: public -/
+def local_gate.evidence.since.is_rfc3339_utc
+  (bytes : Slice Std.U8) : Result Bool := do
+  let i := Slice.len bytes
+  if i != local_gate.evidence.since.TIMESTAMP_LEN
+  then ok false
+  else
+    let i1 ← Slice.index_usize bytes 4#usize
+    if i1 != 45#u8
+    then ok false
+    else
+      let i2 ← Slice.index_usize bytes 7#usize
+      if i2 != 45#u8
+      then ok false
+      else
+        let i3 ← Slice.index_usize bytes 10#usize
+        if i3 != 84#u8
+        then ok false
+        else
+          let i4 ← Slice.index_usize bytes 13#usize
+          if i4 != 58#u8
+          then ok false
+          else
+            let i5 ← Slice.index_usize bytes 16#usize
+            if i5 != 58#u8
+            then ok false
+            else
+              let i6 ← Slice.index_usize bytes 19#usize
+              if i6 != 90#u8
+              then ok false
+              else
+                let i7 ← Slice.index_usize bytes 0#usize
+                let b ← local_gate.evidence.since.is_digit i7
+                if b
+                then
+                  let i8 ← Slice.index_usize bytes 1#usize
+                  let b1 ← local_gate.evidence.since.is_digit i8
+                  if b1
+                  then
+                    let i9 ← Slice.index_usize bytes 2#usize
+                    let b2 ← local_gate.evidence.since.is_digit i9
+                    if b2
+                    then
+                      let i10 ← Slice.index_usize bytes 3#usize
+                      let b3 ← local_gate.evidence.since.is_digit i10
+                      if b3
+                      then
+                        let i11 ← Slice.index_usize bytes 5#usize
+                        let b4 ← local_gate.evidence.since.is_digit i11
+                        if b4
+                        then
+                          let i12 ← Slice.index_usize bytes 6#usize
+                          let b5 ← local_gate.evidence.since.is_digit i12
+                          if b5
+                          then
+                            let i13 ← Slice.index_usize bytes 8#usize
+                            let b6 ← local_gate.evidence.since.is_digit i13
+                            if b6
+                            then
+                              let i14 ← Slice.index_usize bytes 9#usize
+                              let b7 ← local_gate.evidence.since.is_digit i14
+                              if b7
+                              then
+                                let i15 ← Slice.index_usize bytes 11#usize
+                                let b8 ←
+                                  local_gate.evidence.since.is_digit i15
+                                if b8
+                                then
+                                  let i16 ← Slice.index_usize bytes 12#usize
+                                  let b9 ←
+                                    local_gate.evidence.since.is_digit i16
+                                  if b9
+                                  then
+                                    let i17 ←
+                                      Slice.index_usize bytes 14#usize
+                                    let b10 ←
+                                      local_gate.evidence.since.is_digit i17
+                                    if b10
+                                    then
+                                      let i18 ←
+                                        Slice.index_usize bytes 15#usize
+                                      let b11 ←
+                                        local_gate.evidence.since.is_digit i18
+                                      if b11
+                                      then
+                                        let i19 ←
+                                          Slice.index_usize bytes 17#usize
+                                        let b12 ←
+                                          local_gate.evidence.since.is_digit
+                                            i19
+                                        if b12
+                                        then
+                                          let i20 ←
+                                            Slice.index_usize bytes 18#usize
+                                          let b13 ←
+                                            local_gate.evidence.since.is_digit
+                                              i20
+                                          if b13
+                                          then
+                                            let month ←
+                                              local_gate.evidence.since.two_digits
+                                                bytes 5#usize
+                                            let day ←
+                                              local_gate.evidence.since.two_digits
+                                                bytes 8#usize
+                                            let hour ←
+                                              local_gate.evidence.since.two_digits
+                                                bytes 11#usize
+                                            let minute ←
+                                              local_gate.evidence.since.two_digits
+                                                bytes 14#usize
+                                            let second ←
+                                              local_gate.evidence.since.two_digits
+                                                bytes 17#usize
+                                            if month >= 1#u8
+                                            then
+                                              if month <= 12#u8
+                                              then
+                                                if day >= 1#u8
+                                                then
+                                                  if day <= 31#u8
+                                                  then
+                                                    if hour <= 23#u8
+                                                    then
+                                                      if minute <= 59#u8
+                                                      then ok (second <= 59#u8)
+                                                      else ok false
+                                                    else ok false
+                                                  else ok false
+                                                else ok false
+                                              else ok false
+                                            else ok false
+                                          else ok false
+                                        else ok false
+                                      else ok false
+                                    else ok false
+                                  else ok false
+                                else ok false
+                              else ok false
+                            else ok false
+                          else ok false
+                        else ok false
+                      else ok false
+                    else ok false
+                  else ok false
+                else ok false
+
+/-- [fraktory_tool_decision::local_gate::evidence::since_verdict::SinceVerdict]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since_verdict.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.evidence.since_verdict.SinceVerdict where
+| Grandfathered : local_gate.evidence.since_verdict.SinceVerdict
+| Enforce : local_gate.evidence.since_verdict.SinceVerdict
+| InvalidTimestamp : local_gate.evidence.since_verdict.SinceVerdict
+
+/-- [fraktory_tool_decision::local_gate::evidence::since::check_since]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 62:2-72:1
+    Visibility: public -/
+@[rust_loop_body]
+def local_gate.evidence.since.check_since_loop.body
+  (created_at : Slice Std.U8) (since : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize local_gate.evidence.since_verdict.SinceVerdict)
+  := do
+  if i < local_gate.evidence.since.TIMESTAMP_LEN
+  then
+    let i1 ← Slice.index_usize created_at i
+    let i2 ← Slice.index_usize since i
+    if i1 < i2
+    then ok (done local_gate.evidence.since_verdict.SinceVerdict.Grandfathered)
+    else
+      if i1 > i2
+      then ok (done local_gate.evidence.since_verdict.SinceVerdict.Enforce)
+      else let i3 ← i + 1#usize
+           ok (cont i3)
+  else ok (done local_gate.evidence.since_verdict.SinceVerdict.Enforce)
+
+/-- [fraktory_tool_decision::local_gate::evidence::since::check_since]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 62:2-72:1
+    Visibility: public -/
+@[rust_loop]
+def local_gate.evidence.since.check_since_loop
+  (created_at : Slice Std.U8) (since : Slice Std.U8) (i : Std.Usize) :
+  Result local_gate.evidence.since_verdict.SinceVerdict
+  := do
+  loop
+    (fun i1 => local_gate.evidence.since.check_since_loop.body created_at since
+      i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::since::check_since]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 57:0-72:1
+    Visibility: public -/
+def local_gate.evidence.since.check_since
+  (created_at : Slice Std.U8) (since : Slice Std.U8) :
+  Result local_gate.evidence.since_verdict.SinceVerdict
+  := do
+  let b ← local_gate.evidence.since.is_rfc3339_utc created_at
+  if b
+  then
+    let b1 ← local_gate.evidence.since.is_rfc3339_utc since
+    if b1
+    then local_gate.evidence.since.check_since_loop created_at since 0#usize
+    else ok local_gate.evidence.since_verdict.SinceVerdict.InvalidTimestamp
+  else ok local_gate.evidence.since_verdict.SinceVerdict.InvalidTimestamp
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::axiom_kind::AxiomKind]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/axiom_kind.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.lean_audit.axiom_kind.AxiomKind where
+| Standard : local_gate.lean_audit.axiom_kind.AxiomKind
+| Sorry : local_gate.lean_audit.axiom_kind.AxiomKind
+| CompilerTrust : local_gate.lean_audit.axiom_kind.AxiomKind
+| Custom : local_gate.lean_audit.axiom_kind.AxiomKind
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::classify::bytes_eq]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/classify.rs', lines 10:2-17:1 -/
+@[rust_loop_body]
+def local_gate.lean_audit.classify.bytes_eq_loop.body
+  (a : Slice Std.U8) (b : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len a
+  if i < i1
+  then
+    let i2 ← Slice.index_usize a i
+    let i3 ← Slice.index_usize b i
+    if i2 != i3
+    then ok (done false)
+    else let i4 ← i + 1#usize
+         ok (cont i4)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::classify::bytes_eq]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/classify.rs', lines 10:2-17:1 -/
+@[rust_loop]
+def local_gate.lean_audit.classify.bytes_eq_loop
+  (a : Slice Std.U8) (b : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => local_gate.lean_audit.classify.bytes_eq_loop.body a b i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::classify::bytes_eq]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/classify.rs', lines 5:0-17:1 -/
+def local_gate.lean_audit.classify.bytes_eq
+  (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i != i1
+  then ok false
+  else local_gate.lean_audit.classify.bytes_eq_loop a b 0#usize
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::classify::classify_axiom]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/classify.rs', lines 21:0-31:1
+    Visibility: public -/
+def local_gate.lean_audit.classify.classify_axiom
+  («name» : Slice Std.U8) :
+  Result local_gate.lean_audit.axiom_kind.AxiomKind
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 7#usize [
+        112#u8, 114#u8, 111#u8, 112#u8, 101#u8, 120#u8, 116#u8
+        ]))
+  let b ← local_gate.lean_audit.classify.bytes_eq «name» s
+  if b
+  then ok local_gate.lean_audit.axiom_kind.AxiomKind.Standard
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 16#usize [
+          67#u8, 108#u8, 97#u8, 115#u8, 115#u8, 105#u8, 99#u8, 97#u8, 108#u8,
+          46#u8, 99#u8, 104#u8, 111#u8, 105#u8, 99#u8, 101#u8
+          ]))
+    let b1 ← local_gate.lean_audit.classify.bytes_eq «name» s1
+    if b1
+    then ok local_gate.lean_audit.axiom_kind.AxiomKind.Standard
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 10#usize [
+            81#u8, 117#u8, 111#u8, 116#u8, 46#u8, 115#u8, 111#u8, 117#u8,
+            110#u8, 100#u8
+            ]))
+      let b2 ← local_gate.lean_audit.classify.bytes_eq «name» s2
+      if b2
+      then ok local_gate.lean_audit.axiom_kind.AxiomKind.Standard
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 7#usize [
+              115#u8, 111#u8, 114#u8, 114#u8, 121#u8, 65#u8, 120#u8
+              ]))
+        let b3 ← local_gate.lean_audit.classify.bytes_eq «name» s3
+        if b3
+        then ok local_gate.lean_audit.axiom_kind.AxiomKind.Sorry
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 17#usize [
+                76#u8, 101#u8, 97#u8, 110#u8, 46#u8, 111#u8, 102#u8, 82#u8,
+                101#u8, 100#u8, 117#u8, 99#u8, 101#u8, 66#u8, 111#u8, 111#u8,
+                108#u8
+                ]))
+          let b4 ← local_gate.lean_audit.classify.bytes_eq «name» s4
+          if b4
+          then ok local_gate.lean_audit.axiom_kind.AxiomKind.CompilerTrust
+          else
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 18#usize [
+                  76#u8, 101#u8, 97#u8, 110#u8, 46#u8, 116#u8, 114#u8, 117#u8,
+                  115#u8, 116#u8, 67#u8, 111#u8, 109#u8, 112#u8, 105#u8,
+                  108#u8, 101#u8, 114#u8
+                  ]))
+            let b5 ← local_gate.lean_audit.classify.bytes_eq «name» s5
+            if b5
+            then ok local_gate.lean_audit.axiom_kind.AxiomKind.CompilerTrust
+            else ok local_gate.lean_audit.axiom_kind.AxiomKind.Custom
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::classify::is_axiom_allowed]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/classify.rs', lines 35:0-41:1
+    Visibility: public -/
+def local_gate.lean_audit.classify.is_axiom_allowed
+  (kind : local_gate.lean_audit.axiom_kind.AxiomKind) (allowlisted : Bool) :
+  Result Bool
+  := do
+  match kind with
+  | local_gate.lean_audit.axiom_kind.AxiomKind.Standard => ok true
+  | local_gate.lean_audit.axiom_kind.AxiomKind.Sorry => ok false
+  | local_gate.lean_audit.axiom_kind.AxiomKind.CompilerTrust => ok false
+  | local_gate.lean_audit.axiom_kind.AxiomKind.Custom => ok allowlisted
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::outcome::LeanAuditOutcome]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/outcome.rs', lines 5:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.lean_audit.outcome.LeanAuditOutcome where
+| Passed : local_gate.lean_audit.outcome.LeanAuditOutcome
+| RejectedParseError : local_gate.lean_audit.outcome.LeanAuditOutcome
+| RejectedNoTheorems : local_gate.lean_audit.outcome.LeanAuditOutcome
+| RejectedSorry : local_gate.lean_audit.outcome.LeanAuditOutcome
+| RejectedCompilerTrust : local_gate.lean_audit.outcome.LeanAuditOutcome
+| RejectedCustomAxiom : local_gate.lean_audit.outcome.LeanAuditOutcome
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::input::LeanAuditInput]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/input.rs', lines 5:0-16:1
+    Visibility: public -/
+structure local_gate.lean_audit.input.LeanAuditInput where
+  checked_theorems : Std.U32
+  sorry_count : Std.U32
+  compiler_trust_count : Std.U32
+  disallowed_custom_count : Std.U32
+  parse_error : Bool
+
+/-- [fraktory_tool_decision::local_gate::lean_audit::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/lean_audit/decide.rs', lines 7:0-24:1
+    Visibility: public -/
+def local_gate.lean_audit.decide.decide
+  (input : local_gate.lean_audit.input.LeanAuditInput) :
+  Result local_gate.lean_audit.outcome.LeanAuditOutcome
+  := do
+  if input.parse_error
+  then ok local_gate.lean_audit.outcome.LeanAuditOutcome.RejectedParseError
+  else
+    if input.checked_theorems = 0#u32
+    then ok local_gate.lean_audit.outcome.LeanAuditOutcome.RejectedNoTheorems
+    else
+      if input.sorry_count > 0#u32
+      then ok local_gate.lean_audit.outcome.LeanAuditOutcome.RejectedSorry
+      else
+        if input.compiler_trust_count > 0#u32
+        then
+          ok
+            local_gate.lean_audit.outcome.LeanAuditOutcome.RejectedCompilerTrust
+        else
+          if input.disallowed_custom_count > 0#u32
+          then
+            ok
+              local_gate.lean_audit.outcome.LeanAuditOutcome.RejectedCustomAxiom
+          else ok local_gate.lean_audit.outcome.LeanAuditOutcome.Passed
+
 /-- [fraktory_tool_decision::local_gate::mode::reject_reason::RejectReason]
     Source: 'crates/fraktory-tool-decision/src/local_gate/mode/reject_reason.rs', lines 5:0-16:1
     Visibility: public -/
@@ -7287,8 +7696,197 @@ def workflow.lean_changes.reason.Reason.runs
     | workflow.lean_changes.reason.Reason.Unchanged => ok true
   ok (¬ b)
 
+/-- [fraktory_tool_decision::workflow::lean_changes::relevant::starts_with]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 10:2-17:1 -/
+@[rust_loop_body]
+def workflow.lean_changes.relevant.starts_with_loop.body
+  (path : Slice Std.U8) (start : Std.Usize) («prefix» : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len «prefix»
+  if i < i1
+  then
+    let i2 ← start + i
+    let i3 ← Slice.index_usize path i2
+    let i4 ← Slice.index_usize «prefix» i
+    if i3 != i4
+    then ok (done false)
+    else let i5 ← i + 1#usize
+         ok (cont i5)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::workflow::lean_changes::relevant::starts_with]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 10:2-17:1 -/
+@[rust_loop]
+def workflow.lean_changes.relevant.starts_with_loop
+  (path : Slice Std.U8) (start : Std.Usize) («prefix» : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => workflow.lean_changes.relevant.starts_with_loop.body path start
+      «prefix» i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::lean_changes::relevant::starts_with]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 5:0-17:1 -/
+def workflow.lean_changes.relevant.starts_with
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  («prefix» : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len path
+    if «end» > i
+    then ok false
+    else
+      let i1 ← «end» - start
+      let i2 := Slice.len «prefix»
+      if i1 < i2
+      then ok false
+      else
+        workflow.lean_changes.relevant.starts_with_loop path start «prefix»
+          0#usize
+
+/-- [fraktory_tool_decision::workflow::lean_changes::relevant::is_crate_or_tool_source_or_manifest]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 28:2-30:3 -/
+@[rust_loop_body]
+def
+  workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop0.body
+  (path : Slice Std.U8) («end» : Std.Usize) (slash : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if slash < «end»
+  then
+    let i ← Slice.index_usize path slash
+    if i != 47#u8
+    then let slash1 ← slash + 1#usize
+         ok (cont slash1)
+    else ok (done slash)
+  else ok (done slash)
+
+/-- [fraktory_tool_decision::workflow::lean_changes::relevant::is_crate_or_tool_source_or_manifest]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 28:2-30:3 -/
+@[rust_loop]
+def workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop0
+  (path : Slice Std.U8) («end» : Std.Usize) (slash : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun slash1 =>
+      workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop0.body
+      path «end» slash1)
+    slash
+
+/-- [fraktory_tool_decision::workflow::lean_changes::relevant::is_crate_or_tool_source_or_manifest]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 28:2-30:3 -/
+@[rust_loop_body]
+def
+  workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop1.body
+  (path : Slice Std.U8) («end» : Std.Usize) (slash : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if slash < «end»
+  then
+    let i ← Slice.index_usize path slash
+    if i != 47#u8
+    then let slash1 ← slash + 1#usize
+         ok (cont slash1)
+    else ok (done slash)
+  else ok (done slash)
+
+/-- [fraktory_tool_decision::workflow::lean_changes::relevant::is_crate_or_tool_source_or_manifest]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 28:2-30:3 -/
+@[rust_loop]
+def workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop1
+  (path : Slice Std.U8) («end» : Std.Usize) (slash : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun slash1 =>
+      workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop1.body
+      path «end» slash1)
+    slash
+
+/-- [fraktory_tool_decision::workflow::lean_changes::relevant::is_crate_or_tool_source_or_manifest]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 19:0-36:1 -/
+def workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 7#usize [
+        99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8
+        ]))
+  let b ← workflow.lean_changes.relevant.starts_with path start «end» s
+  if b
+  then
+    let after_root ← start + 7#usize
+    let slash ←
+      workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop0
+        path «end» after_root
+    if slash = after_root
+    then ok false
+    else
+      if slash >= «end»
+      then ok false
+      else
+        let after_pkg ← slash + 1#usize
+        let s1 ←
+          lift (Array.to_slice (Array.make 3#usize [ 115#u8, 114#u8, 99#u8 ]))
+        let b1 ←
+          mutate_model.changes.relevant.under path after_pkg «end» s1
+        if b1
+        then ok true
+        else
+          let s2 ←
+            lift (Array.to_slice
+              (Array.make 10#usize [
+                67#u8, 97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8,
+                109#u8, 108#u8
+                ]))
+          mutate_model.changes.relevant.under path after_pkg «end» s2
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 6#usize [ 116#u8, 111#u8, 111#u8, 108#u8, 115#u8, 47#u8 ]))
+    let b1 ← workflow.lean_changes.relevant.starts_with path start «end» s1
+    if b1
+    then
+      let after_root ← start + 6#usize
+      let slash ←
+        workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest_loop1
+          path «end» after_root
+      if slash = after_root
+      then ok false
+      else
+        if slash >= «end»
+        then ok false
+        else
+          let after_pkg ← slash + 1#usize
+          let s2 ←
+            lift (Array.to_slice
+              (Array.make 3#usize [ 115#u8, 114#u8, 99#u8 ]))
+          let b2 ←
+            mutate_model.changes.relevant.under path after_pkg «end» s2
+          if b2
+          then ok true
+          else
+            let s3 ←
+              lift (Array.to_slice
+                (Array.make 10#usize [
+                  67#u8, 97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8,
+                  109#u8, 108#u8
+                  ]))
+            mutate_model.changes.relevant.under path after_pkg «end» s3
+    else ok false
+
 /-- [fraktory_tool_decision::workflow::lean_changes::relevant::relevant]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 9:0-27:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 42:0-61:1
     Visibility: public -/
 def workflow.lean_changes.relevant.relevant
   (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -7301,175 +7899,175 @@ def workflow.lean_changes.relevant.relevant
     if «end» > i
     then ok false
     else
-      let s ←
-        lift (Array.to_slice
-          (Array.make 26#usize [
-            99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
-            114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
-            100#u8, 111#u8, 109#u8, 97#u8, 105#u8, 110#u8, 47#u8, 115#u8,
-            114#u8, 99#u8
-            ]))
-      let b ← mutate_model.changes.relevant.under path start «end» s
+      let b ←
+        workflow.lean_changes.relevant.is_crate_or_tool_source_or_manifest path
+          start «end»
       if b
       then ok true
       else
-        let s1 ←
+        let s ←
           lift (Array.to_slice
-            (Array.make 33#usize [
-              99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
-              114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
-              100#u8, 111#u8, 109#u8, 97#u8, 105#u8, 110#u8, 47#u8, 67#u8,
-              97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8, 109#u8,
-              108#u8
+            (Array.make 10#usize [
+              67#u8, 97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8,
+              109#u8, 108#u8
               ]))
-        let b1 ← mutate_model.changes.relevant.under path start «end» s1
+        let b1 ← mutate_model.changes.relevant.under path start «end» s
         if b1
         then ok true
         else
-          let s2 ←
+          let s1 ←
             lift (Array.to_slice
-              (Array.make 33#usize [
-                99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
-                114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
-                116#u8, 111#u8, 111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
-                105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8, 115#u8, 114#u8,
-                99#u8
+              (Array.make 10#usize [
+                67#u8, 97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 108#u8, 111#u8,
+                99#u8, 107#u8
                 ]))
-          let b2 ← mutate_model.changes.relevant.under path start «end» s2
+          let b2 ← mutate_model.changes.relevant.under path start «end» s1
           if b2
           then ok true
           else
-            let s3 ←
+            let s2 ←
               lift (Array.to_slice
-                (Array.make 40#usize [
-                  99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
-                  114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
-                  116#u8, 111#u8, 111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
-                  105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8, 67#u8, 97#u8,
-                  114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8, 109#u8, 108#u8
+                (Array.make 19#usize [
+                  114#u8, 117#u8, 115#u8, 116#u8, 45#u8, 116#u8, 111#u8,
+                  111#u8, 108#u8, 99#u8, 104#u8, 97#u8, 105#u8, 110#u8, 46#u8,
+                  116#u8, 111#u8, 109#u8, 108#u8
                   ]))
             let b3 ←
-              mutate_model.changes.relevant.under path start «end» s3
+              mutate_model.changes.relevant.under path start «end» s2
             if b3
             then ok true
             else
-              let s4 ←
+              let s3 ←
                 lift (Array.to_slice
-                  (Array.make 17#usize [
-                    118#u8, 101#u8, 114#u8, 105#u8, 102#u8, 105#u8, 99#u8,
-                    97#u8, 116#u8, 105#u8, 111#u8, 110#u8, 47#u8, 108#u8,
-                    101#u8, 97#u8, 110#u8
+                  (Array.make 23#usize [
+                    100#u8, 111#u8, 99#u8, 115#u8, 47#u8, 108#u8, 101#u8,
+                    97#u8, 110#u8, 45#u8, 97#u8, 108#u8, 108#u8, 111#u8,
+                    119#u8, 108#u8, 105#u8, 115#u8, 116#u8, 46#u8, 116#u8,
+                    115#u8, 118#u8
                     ]))
               let b4 ←
-                mutate_model.changes.relevant.under path start «end» s4
+                mutate_model.changes.relevant.under path start «end» s3
               if b4
               then ok true
               else
-                let s5 ←
+                let s4 ←
                   lift (Array.to_slice
-                    (Array.make 9#usize [
-                      109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8, 111#u8,
-                      109#u8, 108#u8
+                    (Array.make 17#usize [
+                      118#u8, 101#u8, 114#u8, 105#u8, 102#u8, 105#u8, 99#u8,
+                      97#u8, 116#u8, 105#u8, 111#u8, 110#u8, 47#u8, 108#u8,
+                      101#u8, 97#u8, 110#u8
                       ]))
                 let b5 ←
-                  mutate_model.changes.relevant.under path start «end» s5
+                  mutate_model.changes.relevant.under path start «end» s4
                 if b5
                 then ok true
                 else
-                  let s6 ←
+                  let s5 ←
                     lift (Array.to_slice
-                      (Array.make 22#usize [
-                        115#u8, 99#u8, 114#u8, 105#u8, 112#u8, 116#u8, 115#u8,
-                        47#u8, 118#u8, 101#u8, 114#u8, 105#u8, 102#u8, 121#u8,
-                        45#u8, 108#u8, 101#u8, 97#u8, 110#u8, 46#u8, 115#u8,
-                        104#u8
+                      (Array.make 9#usize [
+                        109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8, 111#u8,
+                        109#u8, 108#u8
                         ]))
                   let b6 ←
-                    mutate_model.changes.relevant.under path start «end» s6
+                    mutate_model.changes.relevant.under path start «end» s5
                   if b6
                   then ok true
                   else
-                    let s7 ←
+                    let s6 ←
                       lift (Array.to_slice
-                        (Array.make 6#usize [
-                          109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
+                        (Array.make 22#usize [
+                          115#u8, 99#u8, 114#u8, 105#u8, 112#u8, 116#u8,
+                          115#u8, 47#u8, 118#u8, 101#u8, 114#u8, 105#u8,
+                          102#u8, 121#u8, 45#u8, 108#u8, 101#u8, 97#u8, 110#u8,
+                          46#u8, 115#u8, 104#u8
                           ]))
                     let b7 ←
-                      mutate_model.changes.relevant.under path start «end» s7
+                      mutate_model.changes.relevant.under path start «end» s6
                     if b7
                     then ok true
                     else
-                      let s8 ←
+                      let s7 ←
                         lift (Array.to_slice
-                          (Array.make 17#usize [
-                            99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8,
-                            47#u8, 113#u8, 117#u8, 105#u8, 110#u8, 116#u8,
-                            45#u8, 108#u8, 101#u8, 97#u8, 110#u8
+                          (Array.make 6#usize [
+                            109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
                             ]))
                       let b8 ←
                         mutate_model.changes.relevant.under path start «end»
-                          s8
+                          s7
                       if b8
                       then ok true
                       else
-                        let s9 ←
+                        let s8 ←
                           lift (Array.to_slice
-                            (Array.make 5#usize [
-                              120#u8, 116#u8, 97#u8, 115#u8, 107#u8
+                            (Array.make 17#usize [
+                              99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8,
+                              47#u8, 113#u8, 117#u8, 105#u8, 110#u8, 116#u8,
+                              45#u8, 108#u8, 101#u8, 97#u8, 110#u8
                               ]))
                         let b9 ←
                           mutate_model.changes.relevant.under path start
-                            «end» s9
+                            «end» s8
                         if b9
                         then ok true
                         else
-                          let s10 ←
+                          let s9 ←
                             lift (Array.to_slice
-                              (Array.make 31#usize [
-                                46#u8, 103#u8, 105#u8, 116#u8, 104#u8, 117#u8,
-                                98#u8, 47#u8, 97#u8, 99#u8, 116#u8, 105#u8,
-                                111#u8, 110#u8, 115#u8, 47#u8, 113#u8, 117#u8,
-                                105#u8, 110#u8, 116#u8, 45#u8, 101#u8, 118#u8,
-                                97#u8, 108#u8, 117#u8, 97#u8, 116#u8, 111#u8,
-                                114#u8
+                              (Array.make 5#usize [
+                                120#u8, 116#u8, 97#u8, 115#u8, 107#u8
                                 ]))
                           let b10 ←
                             mutate_model.changes.relevant.under path start
-                              «end» s10
+                              «end» s9
                           if b10
                           then ok true
                           else
-                            let s11 ←
+                            let s10 ←
                               lift (Array.to_slice
-                                (Array.make 24#usize [
+                                (Array.make 31#usize [
                                   46#u8, 103#u8, 105#u8, 116#u8, 104#u8,
-                                  117#u8, 98#u8, 47#u8, 119#u8, 111#u8, 114#u8,
-                                  107#u8, 102#u8, 108#u8, 111#u8, 119#u8,
-                                  115#u8, 47#u8, 99#u8, 105#u8, 46#u8, 121#u8,
-                                  109#u8, 108#u8
+                                  117#u8, 98#u8, 47#u8, 97#u8, 99#u8, 116#u8,
+                                  105#u8, 111#u8, 110#u8, 115#u8, 47#u8,
+                                  113#u8, 117#u8, 105#u8, 110#u8, 116#u8,
+                                  45#u8, 101#u8, 118#u8, 97#u8, 108#u8, 117#u8,
+                                  97#u8, 116#u8, 111#u8, 114#u8
                                   ]))
                             let b11 ←
                               mutate_model.changes.relevant.under path start
-                                «end» s11
+                                «end» s10
                             if b11
                             then ok true
                             else
-                              let s12 ←
+                              let s11 ←
                                 lift (Array.to_slice
-                                  (Array.make 32#usize [
+                                  (Array.make 24#usize [
                                     46#u8, 103#u8, 105#u8, 116#u8, 104#u8,
                                     117#u8, 98#u8, 47#u8, 119#u8, 111#u8,
                                     114#u8, 107#u8, 102#u8, 108#u8, 111#u8,
-                                    119#u8, 115#u8, 47#u8, 109#u8, 97#u8,
-                                    105#u8, 110#u8, 45#u8, 112#u8, 114#u8,
-                                    45#u8, 99#u8, 105#u8, 46#u8, 121#u8,
-                                    109#u8, 108#u8
+                                    119#u8, 115#u8, 47#u8, 99#u8, 105#u8,
+                                    46#u8, 121#u8, 109#u8, 108#u8
                                     ]))
-                              mutate_model.changes.relevant.under path start
-                                «end» s12
+                              let b12 ←
+                                mutate_model.changes.relevant.under path start
+                                  «end» s11
+                              if b12
+                              then ok true
+                              else
+                                let s12 ←
+                                  lift (Array.to_slice
+                                    (Array.make 32#usize [
+                                      46#u8, 103#u8, 105#u8, 116#u8, 104#u8,
+                                      117#u8, 98#u8, 47#u8, 119#u8, 111#u8,
+                                      114#u8, 107#u8, 102#u8, 108#u8, 111#u8,
+                                      119#u8, 115#u8, 47#u8, 109#u8, 97#u8,
+                                      105#u8, 110#u8, 45#u8, 112#u8, 114#u8,
+                                      45#u8, 99#u8, 105#u8, 46#u8, 121#u8,
+                                      109#u8, 108#u8
+                                      ]))
+                                mutate_model.changes.relevant.under path start
+                                  «end» s12
 
 /-- [fraktory_tool_decision::workflow::lean_changes::relevant::any_relevant]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 34:2-45:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 68:2-79:1
     Visibility: public -/
 @[rust_loop_body]
 def workflow.lean_changes.relevant.any_relevant_loop.body
@@ -7492,7 +8090,7 @@ def workflow.lean_changes.relevant.any_relevant_loop.body
   else ok (done false)
 
 /-- [fraktory_tool_decision::workflow::lean_changes::relevant::any_relevant]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 34:2-45:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 68:2-79:1
     Visibility: public -/
 @[rust_loop]
 def workflow.lean_changes.relevant.any_relevant_loop
@@ -7503,7 +8101,7 @@ def workflow.lean_changes.relevant.any_relevant_loop
     start
 
 /-- [fraktory_tool_decision::workflow::lean_changes::relevant::any_relevant]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 32:0-45:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/relevant.rs', lines 66:0-79:1
     Visibility: public -/
 @[reducible]
 def workflow.lean_changes.relevant.any_relevant

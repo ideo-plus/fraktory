@@ -6,5 +6,6 @@
 //! `verification/lean/FraktoryVerification/Tooling/LocalGate.lean`.
 
 pub mod evidence;
+pub mod lean_audit;
 pub mod mode;
 pub mod plan;

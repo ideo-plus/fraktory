@@ -41,6 +41,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   check:
@@ -54,6 +55,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Pre-push hook
         run: scripts/test-pre-push.sh
       - name: Install Rust checks
@@ -112,6 +114,27 @@ jobs:
         run: java -version
       - name: Quint model type check and invariants
         run: mise run verify-model
+      - name: Check Quint reserved keywords
+        run: cargo xtask check-qnt-reserved
+      - name: Check formal verification evidence (pull_request)
+        if: ${{ github.event_name == 'pull_request' }}
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          cargo xtask formal-evidence --base "$PR_BASE" --since 2026-12-08T07:00:00Z --created-at "$PR_CREATED_AT" --pr-body-file "$RUNNER_TEMP/pr-body.md"
+      - name: Check formal verification evidence (merge_group)
+        if: ${{ github.event_name == 'merge_group' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: cargo xtask formal-evidence --merge-group-base "$MERGE_GROUP_BASE"
+      - name: Check Quint mutant definitions
+        run: mise run check-mutant-definitions
       - name: Workspace tests
         id: workspace_tests
         run: mise exec -- cargo test --workspace --locked
@@ -131,6 +154,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
           fetch-depth: 0
       - name: Detect changes to the model, the driver and the value objects
         id: changes
@@ -176,6 +200,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -194,11 +219,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      check-result: ${{ steps.lean.outcome }}
+      check-result: ${{ steps.lean_gate.outcome }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
           fetch-depth: 0
       # トリガーの paths で絞ると、スキップされたジョブが必須の検査を満たしてしまう。ジョブの中で判定する。
       - name: Detect changes to the verified code and tools
@@ -281,11 +307,36 @@ jobs:
           fi
           mise run lean-build
           df -h /
+      - name: Audit Lean axioms
+        id: lean_audit
+        if: steps.changes.outputs.changed == 'true'
+        run: mise run lean-audit
       # 実行記録の照合（訳の正しさの検査）。lean-build がビルドした生成物の定義を使う。
       - name: Check the translation against Quint traces
         id: quint_itf
         if: steps.changes.outputs.changed == 'true'
         run: mise run quint-lean itf
+      - name: Verify Lean gate steps
+        id: lean_gate
+        if: ${{ always() && !cancelled() }}
+        env:
+          CHANGED: ${{ steps.changes.outputs.changed }}
+          LEAN_OUTCOME: ${{ steps.lean.outcome }}
+          AUDIT_OUTCOME: ${{ steps.lean_audit.outcome }}
+          ITF_OUTCOME: ${{ steps.quint_itf.outcome }}
+        run: |
+          if [[ "$CHANGED" != true ]]; then
+            if [[ "$LEAN_OUTCOME" == success ]]; then
+              exit 0
+            fi
+            echo "::error::Lean gate failed while unchanged (lean=$LEAN_OUTCOME)."
+            exit 1
+          fi
+          if [[ "$LEAN_OUTCOME" == success && "$AUDIT_OUTCOME" == success && "$ITF_OUTCOME" == success ]]; then
+            exit 0
+          fi
+          echo "::error::Lean gate failed: lean=$LEAN_OUTCOME, lean_audit=$AUDIT_OUTCOME, quint_itf=$ITF_OUTCOME"
+          exit 1
       - name: Drop the expanded mathlib files from the dependency cache
         if: steps.changes.outputs.changed == 'true' && steps.deps_cache.outputs.cache-hit != 'true'
         run: |

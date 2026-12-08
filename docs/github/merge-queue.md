@@ -19,7 +19,7 @@ CI は「PR 段を重く、`merge_group` 段を軽くする」方針で役割を
 | `push`（`main`） | `CI`（`.github/workflows/ci.yml`） | `Rust and Quint`、`Quint model mutations`、`Aislop`、`Lean proofs` |
 | 週次定期実行 | `Verification Weekly`（`.github/workflows/verification-weekly.yml`） | `Quint model mutations` を含む深い検査一式 |
 
-`Quint model mutations` は `pull_request`、`push: main`、週次 `Verification Weekly` で必須として維持する。`merge_group` では `Quint model mutations` を起動せず、統合核と `Fraktory CI Gate` だけを通してキューの滞留を抑える。
+`Quint model mutations` は `pull_request`、`push: main`、週次 `Verification Weekly` で必須として維持する。`merge_group` では `Quint model mutations` を起動せず、代わりに `Rust and Quint` 内で軽量な変異定義整合検査（`mise run check-mutant-definitions`）、`check-qnt-reserved`、`formal-evidence --merge-group-base`（`pull-requests: read` 権限で該当 PR 本文を取得・Fail Closed）を必須実行し、`Lean proofs` では `lean-build`・`lean-audit`・`quint-lean itf` を最終番兵ステップ `lean_gate` で統合して `Fraktory CI Gate` へ集約する。
 
 ## PR の投入と待機しない運用
 

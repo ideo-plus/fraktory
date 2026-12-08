@@ -447,3 +447,11 @@ cargo xtask check [--priority <kind>:#<issue>]
 - **`.githooks/pre-push`（案 A）**: 既存の `refs/heads/main` 直接 push 禁止を維持しつつ、feature branch への push 時に `cargo xtask check --pre-push`（`check-model`＋MBT＋`quint-lean check`＋`verify-lean check-generated`＋`formal-evidence` の軽量差分ゲート）を自動実行します。`cargo xtask check` の冒頭でも `.githooks/pre-push` の導入有無を検査し、未導入時は導入ガイド付きで終了コード 2 を返します（GitHub Actions CI と Spark コンテナ内は対象外）。
 - **`veil-check` の保護**: `xtask/src/weekly.rs` の `veil-check` は `PATH` または `$HOME/.elan/bin` から `elan` の実体ディレクトリを解決し、ローカルでは `heavy-queue run --kind lean` で包んで実行します（`elan` や `heavy-queue` 不在時は終了コード 2）。
 - **`Lean 対象外` の厳格 4 類と明示 allowlist**: 本番 Rust（`crates/*/src/**`・`tools/*/src/**`）の変更に対する `formal-evidence` 検査で自己申告できる分類は `concurrency-async`・`ffi-unsafe-io`・`ci-docs-non-decider`・`thin-delegation-only` の 4 類のみです。`aeneas-unsupported` の自己申告は機械拒否され、真のツールチェーン制約は追跡 issue と代替検証付きで [lean-allowlist.tsv](lean-allowlist.tsv) に登録して管理します。
+
+## CI 必須化と公理監査（#113 第 2 段）
+
+Ruleset `28901583` は変更せず、既存の必須チェック `Fraktory CI Gate` へ以下の検査を Fail Closed で集約します。
+
+- **`lean_changes::relevant` の網羅化**: `crates/<any>/src/**`・`crates/<any>/Cargo.toml`・`tools/<any>/src/**`・`tools/<any>/Cargo.toml`・ルート `Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`・`docs/lean-allowlist.tsv` を Lean 再検証対象に含め、新規クレートやツール・依存変更の素通りを封じます。
+- **`check` ジョブでの必須実行**: `check-qnt-reserved`（全イベント）、`formal-evidence`（`pull_request` では `--since` 基準日時以降の PR 本文、`merge_group` では `pull-requests: read` 権限で `merge_group.base_sha..HEAD` の PR 本文を結合し取得失敗や 0 件＋本番 Rust 変更は exit 2 で Fail Closed）、`mise run check-mutant-definitions`（`cargo xtask mutate-model --check-definitions`、Apalache なしで全 `.mutants.json` の整合と変異後 `quint typecheck` を検証）を `workspace_tests` より前で必須実行します。
+- **`lean` ジョブの公理監査と最終番兵ステップ**: `mise run lean-audit`（`cargo xtask lean-audit`、ローカルは `--kind lean` 保護）で全証明モジュールの依存公理を検査し、`sorryAx`・`Lean.ofReduceBool`・`Lean.trustCompiler`・手書き `axiom`・未登録公理を拒否します。`lean` ジョブの出力 `check-result` は `lean-build`・`lean-audit`・`quint-lean itf` の全完了後に置く最終番兵ステップ `lean_gate` の結果へ統合し、いずれの失敗も `Fraktory CI Gate` で捕捉します。

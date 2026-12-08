@@ -547,3 +547,23 @@ fn the_reader_reads_as_the_mjs() {
   }
   let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn main_pr_ci_and_ci_declare_pull_requests_read_and_lean_gate_sentinel() {
+  let main_pr_ci = fs::read_to_string(root().join(".github/workflows/main-pr-ci.yml")).expect("main-pr-ci.yml");
+  let ci = fs::read_to_string(root().join(".github/workflows/ci.yml")).expect("ci.yml");
+
+  assert!(
+    main_pr_ci.contains("contents: read\n      pull-requests: read"),
+    "main-pr-ci.yml jobs.ci.permissions must include pull-requests: read"
+  );
+  assert!(
+    ci.contains("permissions:\n  contents: read\n  pull-requests: read"),
+    "ci.yml permissions must include pull-requests: read"
+  );
+  assert!(
+    ci.contains("check-result: ${{ steps.lean_gate.outcome }}"),
+    "ci.yml lean job must export steps.lean_gate.outcome"
+  );
+  assert!(ci.contains("id: lean_gate"), "ci.yml lean job must contain the final lean_gate sentinel step");
+}
