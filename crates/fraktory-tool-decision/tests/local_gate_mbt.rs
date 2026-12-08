@@ -4,7 +4,7 @@
 use fraktory_tool_decision::local_gate::{
   evidence::{self, EvidenceInput, EvidenceOutcome, ExemptionParse},
   lean_audit::{self, AxiomKind, LeanAuditInput, LeanAuditOutcome},
-  mode::{self, ExecutionMode, ModeInput, RejectReason},
+  mode::{self, ExecutionMode, ModeInput, ParallelismDecision, RejectReason},
   plan::{self, is_lean_relevant, is_prod_rust, is_quint_relevant, is_veil_relevant},
 };
 use quint_connect::{quint_run, switch, Driver, Result, State, Step};
@@ -30,6 +30,8 @@ struct LocalGateState {
   audit_axiom_kind: String,
   audit_axiom_allowed: bool,
   audit_outcome: String,
+  parallel_result: String,
+  parallel_jobs: i64,
 }
 
 #[derive(Default)]
@@ -52,6 +54,8 @@ struct LocalGateDriver {
   audit_axiom_kind: String,
   audit_axiom_allowed: bool,
   audit_outcome: String,
+  parallel_result: String,
+  parallel_jobs: i64,
 }
 
 impl State<LocalGateDriver> for LocalGateState {
@@ -75,6 +79,8 @@ impl State<LocalGateDriver> for LocalGateState {
       audit_axiom_kind: driver.audit_axiom_kind.clone(),
       audit_axiom_allowed: driver.audit_axiom_allowed,
       audit_outcome: driver.audit_outcome.clone(),
+      parallel_result: driver.parallel_result.clone(),
+      parallel_jobs: driver.parallel_jobs,
     })
   }
 }
@@ -132,6 +138,17 @@ const fn audit_outcome_name(outcome: LeanAuditOutcome) -> &'static str {
     | LeanAuditOutcome::RejectedSorry => "RejectedSorry",
     | LeanAuditOutcome::RejectedCompilerTrust => "RejectedCompilerTrust",
     | LeanAuditOutcome::RejectedCustomAxiom => "RejectedCustomAxiom",
+  }
+}
+
+const fn parallelism_result_name(decision: ParallelismDecision) -> (&'static str, i64) {
+  match decision {
+    | ParallelismDecision::Jobs(jobs) => ("Jobs", jobs as i64),
+    | ParallelismDecision::Reject(RejectReason::SpoofedCi) => ("Reject:SpoofedCi", 0),
+    | ParallelismDecision::Reject(RejectReason::SpoofedGuardEnv) => ("Reject:SpoofedGuardEnv", 0),
+    | ParallelismDecision::Reject(RejectReason::NestedHeavyQueue) => ("Reject:NestedHeavyQueue", 0),
+    | ParallelismDecision::Reject(RejectReason::MissingHeavyQueue) => ("Reject:MissingHeavyQueue", 0),
+    | ParallelismDecision::Reject(RejectReason::MissingFormalTools) => ("Reject:MissingFormalTools", 0),
   }
 }
 
@@ -234,6 +251,22 @@ impl Driver for LocalGateDriver {
           parse_error,
         };
         self.audit_outcome = audit_outcome_name(lean_audit::decide(&input)).to_owned();
+      },
+      checkApalacheParallelism(
+        github_actions: bool,
+        ci_env_set: bool,
+        guard_env_spoofed: bool,
+        requested_jobs: i64
+      ) => {
+        let req = u8::try_from(requested_jobs).map_err(|error| {
+          anyhow::anyhow!(
+            "driver parse failed: action=checkApalacheParallelism requested_jobs={requested_jobs}: {error}"
+          )
+        })?;
+        let decision = mode::decide_apalache_jobs(github_actions, ci_env_set, guard_env_spoofed, req);
+        let (result, jobs) = parallelism_result_name(decision);
+        self.parallel_result = result.to_owned();
+        self.parallel_jobs = jobs;
       },
     })
   }

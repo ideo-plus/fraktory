@@ -84,6 +84,7 @@ tool_decision_start_from=(
   "fraktory_tool_decision::local_gate::plan::decide::is_veil_relevant"
   "fraktory_tool_decision::local_gate::plan::flags::Plan::needs_formal_tools"
   "fraktory_tool_decision::local_gate::mode::decide::decide"
+  "fraktory_tool_decision::local_gate::mode::parallelism::decide_apalache_jobs"
   "fraktory_tool_decision::local_gate::evidence::decide::decide"
   "fraktory_tool_decision::local_gate::evidence::parse::parse_exemption_line"
   "fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant"

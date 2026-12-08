@@ -3920,6 +3920,63 @@ def local_gate.mode.decide.decide
               ok (local_gate.mode.execution_mode.ExecutionMode.Reject
                 local_gate.mode.reject_reason.RejectReason.MissingHeavyQueue)
 
+/-- [fraktory_tool_decision::local_gate::mode::parallelism::DEFAULT_CI_APALACHE_JOBS]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 6:0-6:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def local_gate.mode.parallelism.DEFAULT_CI_APALACHE_JOBS : Std.U8 := 3#u8
+
+/-- [fraktory_tool_decision::local_gate::mode::parallelism::MAX_CI_APALACHE_JOBS]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 9:0-9:39
+    Visibility: public -/
+@[global_simps, irreducible]
+def local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS : Std.U8 := 3#u8
+
+/-- [fraktory_tool_decision::local_gate::mode::parallelism_decision::ParallelismDecision]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism_decision.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.mode.parallelism_decision.ParallelismDecision where
+| Jobs : Std.U8 → local_gate.mode.parallelism_decision.ParallelismDecision
+| Reject :
+  local_gate.mode.reject_reason.RejectReason →
+  local_gate.mode.parallelism_decision.ParallelismDecision
+
+/-- [fraktory_tool_decision::local_gate::mode::parallelism::decide_apalache_jobs]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 18:0-40:1
+    Visibility: public -/
+def local_gate.mode.parallelism.decide_apalache_jobs
+  (github_actions : Bool) (ci_env_set : Bool) (guard_env_spoofed : Bool)
+  (requested_jobs : Std.U8) :
+  Result local_gate.mode.parallelism_decision.ParallelismDecision
+  := do
+  if github_actions
+  then
+    if requested_jobs = 0#u8
+    then
+      ok (local_gate.mode.parallelism_decision.ParallelismDecision.Jobs
+        local_gate.mode.parallelism.DEFAULT_CI_APALACHE_JOBS)
+    else
+      if requested_jobs > local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS
+      then
+        ok (local_gate.mode.parallelism_decision.ParallelismDecision.Jobs
+          local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS)
+      else
+        ok (local_gate.mode.parallelism_decision.ParallelismDecision.Jobs
+          requested_jobs)
+  else
+    if ci_env_set
+    then
+      ok (local_gate.mode.parallelism_decision.ParallelismDecision.Reject
+        local_gate.mode.reject_reason.RejectReason.SpoofedCi)
+    else
+      if guard_env_spoofed
+      then
+        ok (local_gate.mode.parallelism_decision.ParallelismDecision.Reject
+          local_gate.mode.reject_reason.RejectReason.SpoofedGuardEnv)
+      else
+        ok (local_gate.mode.parallelism_decision.ParallelismDecision.Jobs 1#u8)
+
 /-- [fraktory_tool_decision::local_gate::plan::decide::starts_with]: loop body 0:
     Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 12:2-19:1 -/
 @[rust_loop_body]
