@@ -382,7 +382,7 @@ impl WorkflowDriver {
     stale_allowlist: i64,
     api_failed: bool,
   ) -> Result {
-    let input = EntryInput { has_reason, has_issue_ref, issue_state: issue_state_of(issue_state)?, allowlisted };
+    let input = EntryInput::new(has_reason, has_issue_ref, issue_state_of(issue_state)?, allowlisted);
     let entry_verdict = ignored_tests::decide_entry(input);
     let audit_verdict =
       ignored_tests::decide_audit(u64::try_from(rejected_entries)?, u64::try_from(stale_allowlist)?, api_failed);

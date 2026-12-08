@@ -255,3 +255,40 @@ fn github_actions_without_repo_fails_closed() {
   assert_eq!(output.status.code(), Some(2), "expected exit 2 on missing repo in GHA, stderr={stderr:?}");
   assert!(stderr.contains("Fail Closed"), "missing Fail Closed diagnostic in stderr: {stderr:?}");
 }
+
+/// Nested `target/` module/test directories (e.g. `crates/demo/tests/target/main.rs`) must be scanned, while root
+/// `target/` build artifacts are skipped.
+#[test]
+fn scans_nested_target_test_dir_and_skips_root_target_dir() {
+  let fx = Fixture::new("nested-target", OPEN_AND_CLOSED_GH_STUB);
+  fx.write_file("docs/ignored-tests-allowlist.tsv", "# empty\n");
+  fx.write_file("target/generated.rs", "#[test]\n#[ignore]\nfn root_target_ignored() {}\n");
+  fx.write_file("crates/demo/tests/target/main.rs", "#[test]\n#[ignore]\nfn nested_target_ignored() {}\n");
+
+  let output = fx.run(&[]);
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  assert!(!output.status.success(), "expected non-zero exit for nested target ignore, stdout={stdout:?}");
+  assert!(stdout.contains("crates/demo/tests/target/main.rs"), "missing nested target path in stdout: {stdout:?}");
+  assert!(stdout.contains("nested_target_ignored"), "missing nested test name in stdout: {stdout:?}");
+  assert!(!stdout.contains("root_target_ignored"), "root target artifact should have been skipped: {stdout:?}");
+}
+
+/// Attributes with comments or whitespace between `#` and `[` (e.g. `# /* comment */ [ignore]`) must still be caught
+/// and attributed to the following `fn`.
+#[test]
+fn detects_ignore_with_comment_between_hash_and_bracket() {
+  let fx = Fixture::new("comment-hash-bracket", OPEN_AND_CLOSED_GH_STUB);
+  fx.write_file("docs/ignored-tests-allowlist.tsv", "# empty\n");
+  fx.write_file(
+    "crates/demo/tests/spaced_attr.rs",
+    "#[test]\n# /* comment */ [ignore]\nfn skipped_first() {}\n\n\
+     # /* comment */ [ignore]\n# /* another */ [test]\nfn skipped_second() {}\n",
+  );
+
+  let output = fx.run(&[]);
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  assert!(!output.status.success(), "expected non-zero exit for spaced # [ignore], stdout={stdout:?}");
+  assert!(stdout.contains("skipped_first"), "missing skipped_first in stdout: {stdout:?}");
+  assert!(stdout.contains("skipped_second"), "missing skipped_second in stdout: {stdout:?}");
+  assert!(stdout.contains("違反 2 件"), "expected 2 violations in stdout: {stdout:?}");
+}

@@ -23,7 +23,9 @@ const USAGE: &str =
   "使い方: cargo xtask check-ignored-tests [--root <ディレクトリ>] [--repo <owner/name>] [--allowlist <TSV>] [--annotate]";
 const DEFAULT_REPOSITORY: &str = "ideo-plus/fraktory";
 const DEFAULT_ALLOWLIST_REL: &str = "docs/ignored-tests-allowlist.tsv";
-const SKIP_DIRS: &[&str] = &[".git", ".lake", ".takt", "node_modules", "target", "third_party", "verification"];
+const ROOT_SKIP_DIRS: &[&str] =
+  &[".git", ".lake", ".takt", "_apalache-out", "node_modules", "target", "third_party", "verification"];
+const NESTED_SKIP_DIRS: &[&str] = &[".git", ".lake"];
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct AllowlistKey {
@@ -370,7 +372,9 @@ fn collect_rs_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()
     }
     if file_type.is_dir() {
       let name = entry.file_name();
-      if name.to_str().is_some_and(|s| SKIP_DIRS.contains(&s)) {
+      let skip_at_root = dir == root && name.to_str().is_some_and(|s| ROOT_SKIP_DIRS.contains(&s));
+      let skip_nested = name.to_str().is_some_and(|s| NESTED_SKIP_DIRS.contains(&s));
+      if skip_at_root || skip_nested {
         continue;
       }
       collect_rs_files(root, &path, out)?;
@@ -390,50 +394,62 @@ fn scan_text(path: &str, text: &str, repo: &str) -> Vec<ScannedIgnore> {
   let mut found = Vec::new();
   let mut index = 0usize;
 
-  while index + 1 < bytes.len() {
-    if bytes[index] == b'#' && bytes[index + 1] == b'[' {
-      let attr_start = index;
-      let Some(attr_end) = find_matching_bracket(bytes, index + 1) else {
-        index += 2;
-        continue;
-      };
-      let line = count_lines_before(text, attr_start);
-      let mut cursor = skip_ws(bytes, index + 2);
-      if let Some((ident, ident_end)) = read_ident(bytes, cursor) {
-        if ident == "ignore" {
-          let reason = parse_reason(text, bare.as_bytes(), ident_end, attr_end);
-          let test_name = find_following_fn_name(bytes, attr_end + 1).unwrap_or_else(|| "<unknown>".to_owned());
-          let issues = reason.as_deref().map_or_else(Vec::new, |r| extract_issues(r, repo));
-          found.push(ScannedIgnore { path: path.to_owned(), line, test_name, reason, issues });
-        } else if ident == "cfg_attr" {
-          cursor = skip_ws(bytes, ident_end);
-          if bytes.get(cursor) == Some(&b'(') {
-            if let Some(close_paren) = find_matching_paren(bytes, cursor) {
-              let reasons = extract_cfg_attr_ignore_reasons(text, bytes, bare.as_bytes(), cursor, close_paren);
-              if !reasons.is_empty() {
-                let test_name = find_following_fn_name(bytes, attr_end + 1).unwrap_or_else(|| "<unknown>".to_owned());
-                for reason in reasons {
-                  let issues = reason.as_deref().map_or_else(Vec::new, |r| extract_issues(r, repo));
-                  found.push(ScannedIgnore {
-                    path: path.to_owned(),
-                    line,
-                    test_name: test_name.clone(),
-                    reason,
-                    issues,
-                  });
-                }
-              }
-            }
-          }
-        }
-      }
-      index = attr_end + 1;
+  while index < bytes.len() {
+    let Some(open_bracket) = match_outer_attr_open(bytes, index) else {
+      index += 1;
       continue;
+    };
+    let attr_start = index;
+    let Some(attr_end) = find_matching_bracket(bytes, open_bracket) else {
+      index = open_bracket + 1;
+      continue;
+    };
+    let line = count_lines_before(text, attr_start);
+    let cursor = skip_ws(bytes, open_bracket + 1);
+    if let Some((ident, ident_end)) = read_ident(bytes, cursor) {
+      if ident == "ignore" {
+        let reason = parse_reason(text, bare.as_bytes(), ident_end, attr_end);
+        let test_name = find_following_fn_name(bytes, attr_end + 1).unwrap_or_else(|| "<unknown>".to_owned());
+        let issues = reason.as_deref().map_or_else(Vec::new, |r| extract_issues(r, repo));
+        found.push(ScannedIgnore { path: path.to_owned(), line, test_name, reason, issues });
+      } else if ident == "cfg_attr" {
+        scan_cfg_attr_ignores(path, text, bytes, bare.as_bytes(), ident_end, attr_end, line, repo, &mut found);
+      }
     }
-    index += 1;
+    index = attr_end + 1;
   }
 
   found
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_cfg_attr_ignores(
+  path: &str,
+  text: &str,
+  masked: &[u8],
+  bare: &[u8],
+  ident_end: usize,
+  attr_end: usize,
+  line: usize,
+  repo: &str,
+  found: &mut Vec<ScannedIgnore>,
+) {
+  let open_paren = skip_ws(masked, ident_end);
+  if masked.get(open_paren) != Some(&b'(') {
+    return;
+  }
+  let Some(close_paren) = find_matching_paren(masked, open_paren) else {
+    return;
+  };
+  let reasons = extract_cfg_attr_ignore_reasons(text, masked, bare, open_paren, close_paren);
+  if reasons.is_empty() {
+    return;
+  }
+  let test_name = find_following_fn_name(masked, attr_end + 1).unwrap_or_else(|| "<unknown>".to_owned());
+  for reason in reasons {
+    let issues = reason.as_deref().map_or_else(Vec::new, |r| extract_issues(r, repo));
+    found.push(ScannedIgnore { path: path.to_owned(), line, test_name: test_name.clone(), reason, issues });
+  }
 }
 
 /// Blanks out comments, and (when `mask_strings` is true) string and char literals, preserving byte offsets and `\n`.
@@ -629,6 +645,18 @@ fn read_ident(bytes: &[u8], start: usize) -> Option<(&str, usize)> {
   Some((ident, cursor))
 }
 
+fn match_outer_attr_open(bytes: &[u8], hash_pos: usize) -> Option<usize> {
+  if bytes.get(hash_pos) != Some(&b'#') {
+    return None;
+  }
+  let bracket_pos = skip_ws(bytes, hash_pos + 1);
+  if bytes.get(bracket_pos) == Some(&b'[') {
+    Some(bracket_pos)
+  } else {
+    None
+  }
+}
+
 fn find_matching_bracket(bytes: &[u8], open: usize) -> Option<usize> {
   let mut depth = 0usize;
   for (idx, &b) in bytes.iter().enumerate().skip(open) {
@@ -791,8 +819,8 @@ fn find_following_fn_name(masked: &[u8], mut cursor: usize) -> Option<String> {
     if cursor >= masked.len() {
       return None;
     }
-    if masked[cursor] == b'#' && masked.get(cursor + 1) == Some(&b'[') {
-      let end = find_matching_bracket(masked, cursor + 1)?;
+    if let Some(open_bracket) = match_outer_attr_open(masked, cursor) {
+      let end = find_matching_bracket(masked, open_bracket)?;
       cursor = end + 1;
       continue;
     }
