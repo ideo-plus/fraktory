@@ -351,10 +351,18 @@ module workflow {
   // ---------- Fraktory CI Gate ----------
 
   pure val RESULTS: Set[str] = Set("success", "failure", "cancelled", "skipped", "")
+  pure val GATE_EVENTS: Set[str] = Set("pull_request", "merge_group")
 
   // main-pr-ci.yml の Require CI success。
-  pure def allSucceeded(results: List[str]): bool = results.indices().forall(i => results[i] == "success")
+  // pull_request では 5 件すべて success が必須。merge_group では qnt-mutants ジョブを起動しないため、
+  // 5 番目（qnt_mutants）に限り success または空文字を許容し、skipped・failure・cancelled は両イベントで拒否する。
+  pure def gatePasses(event: str, results: List[str]): bool =
+    results.length() == 5 and results.indices().forall(i =>
+      if (i == 4 and event == "merge_group") results[i] == "success" or results[i] == ""
+      else results[i] == "success"
+    )
 
+  var gate_event: str
   var gate_results: List[str]
   var gate_passes: bool
 
@@ -414,6 +422,7 @@ module workflow {
     lean_relevant' = false,
     lean_run' = true,
     lean_reason' = "",
+    gate_event' = "",
     gate_results' = [],
     gate_passes' = false,
     queue_ref' = "",
@@ -458,7 +467,7 @@ module workflow {
     lean_run' = lean_run,
     lean_reason' = lean_reason,
   }
-  action keepGate = all { gate_results' = gate_results, gate_passes' = gate_passes }
+  action keepGate = all { gate_event' = gate_event, gate_results' = gate_results, gate_passes' = gate_passes }
   action keepQueue = all {
     queue_ref' = queue_ref,
     queue_number' = queue_number,
@@ -575,6 +584,7 @@ module workflow {
     else picks
 
   action decideGate = {
+    nondet event = GATE_EVENTS.oneOf()
     nondet gate_shape = GATE_SHAPES.oneOf()
     nondet gate_at = 0.to(4).oneOf()
     nondet gate_bad = NOT_SUCCESS.oneOf()
@@ -585,8 +595,9 @@ module workflow {
     nondet qnt_mutants = RESULTS.oneOf()
     val results = gateResults(gate_shape, gate_at, gate_bad, [ci, check, aislop, lean, qnt_mutants])
     all {
+      gate_event' = event,
       gate_results' = results,
-      gate_passes' = allSucceeded(results),
+      gate_passes' = gatePasses(event, results),
       keepTrigger,
       keepRtr,
       keepCheckout,
@@ -726,9 +737,15 @@ module workflow {
   val leanUnchangedSkips =
     (lean_reason != "" and lean_base_named and lean_base_is_commit and not(lean_relevant)) implies not(lean_run)
 
-  // Fraktory CI Gate を通すのは、5つの結果がどれも success のときだけ。success のほか（空も）は通さない。
+  // Fraktory CI Gate を通すのは、先頭 4 件がすべて success で、かつ qnt_mutants が success か
+  // （merge_group に限り）空文字のときだけ。pull_request での空文字と、両イベントでの skipped・failure・cancelled は通さない。
   val gatePassesOnlyWhenAllSucceed =
-    gate_passes iff (gate_results.length() == 5 and gate_results.indices().forall(i => gate_results[i] == "success"))
+    gate_passes iff (
+      gate_results.length() == 5 and gate_results.indices().forall(i =>
+        if (i == 4 and gate_event == "merge_group") gate_results[i] == "success" or gate_results[i] == ""
+        else gate_results[i] == "success"
+      )
+    )
 
   // マージキューの ref から番号を読めるのは、決まった形の ref だけ。
   val queueNumberNeedsQueueRef = queue_number != "" implies {

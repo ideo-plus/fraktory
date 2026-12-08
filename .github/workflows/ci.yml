@@ -119,9 +119,10 @@ jobs:
   # .qnt の変異検査は CI で約25分（Attractor の値の規則）と、手元で約4分（検査ゲートの判断）かかるので、check と並べて
   # 別のジョブで動かし、関係するファイルが変わったときだけ走らせる。トリガーの paths で絞ると、スキップされたジョブが
   # 必須の検査を満たしてしまう。ジョブの中で判定する（scripts/mutate-model-changes.sh）。
+  # merge_group では PR 段と push: main・週次で担保するためジョブを起動せず、Fraktory CI Gate は merge_group に限り空文字を許容する。
   qnt-mutants:
     name: Quint model mutations
-    if: ${{ !inputs.lean-only }}
+    if: ${{ !inputs.lean-only && github.event_name != 'merge_group' }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     outputs:

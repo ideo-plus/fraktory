@@ -7,7 +7,7 @@
 //!   the commit that the event names (`ci.yml`, job `Rust and Quint`).
 //! - `lean-changes <event> <PR base> <merge group base> <commit before the push>`: whether the job `Lean proofs`
 //!   runs the Lean checks; writes `changed=true` or `changed=false` (`ci.yml`).
-//! - `ci-gate <workflow> <tests> <aislop> <lean> <qnt-mutants>`: whether `Fraktory CI Gate` passes (`main-pr-ci.yml`).
+//! - `ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants>`: whether `Fraktory CI Gate` passes (`main-pr-ci.yml`).
 //! - `merge-group-pr <head ref>`: the pull request of a merge group; writes `number=<n>`
 //!   (`review-thread-resolution.yml`).
 //! - `merge-group-status <review result> <PR number> <head SHA> <run URL>`: publishes `Check unresolved comments` on
@@ -31,7 +31,7 @@ use crate::command;
 const CHECKOUT_USAGE: &str = "使い方: cargo xtask ci-checkout <pull-request|merge-group> <base> <head>";
 const LEAN_USAGE: &str =
   "使い方: cargo xtask lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット>";
-const GATE_USAGE: &str = "使い方: cargo xtask ci-gate <workflow> <tests> <aislop> <lean> <qnt-mutants>";
+const GATE_USAGE: &str = "使い方: cargo xtask ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants>";
 const QUEUE_USAGE: &str = "使い方: cargo xtask merge-group-pr <head ref>";
 const STATUS_USAGE: &str = "使い方: cargo xtask merge-group-status <再評価の結果> <PR 番号> <head の SHA> <run の URL>";
 const REQUIRED_CONTEXT: &str = "Check unresolved comments";
@@ -211,15 +211,23 @@ fn changed_paths(base: &str) -> Result<Vec<u8>, String> {
 
 /// `ci-gate`.
 pub(crate) fn run_gate(args: &[String]) -> ExitCode {
-  let [ci, check, aislop, lean, qnt_mutants] = args else {
+  let [event, ci, check, aislop, lean, qnt_mutants] = args else {
     eprintln!("{GATE_USAGE}");
     return ExitCode::from(2);
   };
-  if all_succeeded(ci.as_bytes(), check.as_bytes(), aislop.as_bytes(), lean.as_bytes(), qnt_mutants.as_bytes()) {
+  if all_succeeded(
+    event.as_bytes(),
+    ci.as_bytes(),
+    check.as_bytes(),
+    aislop.as_bytes(),
+    lean.as_bytes(),
+    qnt_mutants.as_bytes(),
+  ) {
     return ExitCode::SUCCESS;
   }
   eprintln!(
-    "Required CI returned workflow={}, tests={}, aislop={}, lean={}, qnt-mutants={}",
+    "Required CI returned event={}, workflow={}, tests={}, aislop={}, lean={}, qnt-mutants={}",
+    or_missing(event),
     or_missing(ci),
     or_missing(check),
     or_missing(aislop),

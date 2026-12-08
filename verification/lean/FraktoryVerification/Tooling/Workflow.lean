@@ -121,14 +121,36 @@ theorem statusSuccessOnlyOnSuccess (result : Slice Std.U8) :
   rw [← success_bytes]
   exact equal_spec result SUCCESS
 
-/-- Fraktory CI Gate を通すのは、5つの結果がどれもちょうど `success` のときだけ。空（結果が無い）も通さない。
+/-- `merge_group` の 11 バイト（ASCII）。Rust の定数を参照せずに書く。 -/
+def MergeGroupBytes : List Std.U8 :=
+  [109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8, 111#u8, 117#u8, 112#u8]
+
+theorem merge_group_bytes : MERGE_GROUP.val = MergeGroupBytes := by
+  unfold MERGE_GROUP MergeGroupBytes
+  rfl
+
+/-- イベントがちょうど `merge_group`。 -/
+def MergeGroup (event : Slice Std.U8) : Prop := event.val = MergeGroupBytes
+
+@[step]
+theorem is_merge_group_spec (event : Slice Std.U8) :
+    is_merge_group event ⦃ b => b = true ↔ MergeGroup event ⦄ := by
+  unfold is_merge_group MergeGroup
+  rw [← merge_group_bytes]
+  exact equal_spec event MERGE_GROUP
+
+/-- Fraktory CI Gate を通すのは、先頭 4 件がどれもちょうど `success` で、かつ `qnt_mutants` がちょうど `success` か
+（`merge_group` に限り）空文字のときだけ。`pull_request` での空文字と、両イベントでの `skipped`・`failure`・`cancelled` は通さない。
 
 Quint: `models/tooling/workflow.qnt` の `gatePassesOnlyWhenAllSucceed` -/
-theorem gatePassesOnlyWhenAllSucceed (ci check aislop lean qnt_mutants : Slice Std.U8) :
-    all_succeeded ci check aislop lean qnt_mutants ⦃ b => b = true ↔
-      Success ci ∧ Success check ∧ Success aislop ∧ Success lean ∧ Success qnt_mutants ⦄ := by
+theorem gatePassesOnlyWhenAllSucceed (event ci check aislop lean qnt_mutants : Slice Std.U8) :
+    all_succeeded event ci check aislop lean qnt_mutants ⦃ b => b = true ↔
+      Success ci ∧ Success check ∧ Success aislop ∧ Success lean ∧
+        (Success qnt_mutants ∨ (MergeGroup event ∧ qnt_mutants.val = [])) ⦄ := by
   unfold all_succeeded
   step*
+  simp only [Slice.length, List.length_eq_zero_iff, b_post]
+  tauto
 
 /-! ### CI の checkout
 
