@@ -778,3 +778,109 @@ Example: `<!--` inside inline code should not swallow the section below.
     String::from_utf8_lossy(&out.stderr)
   );
 }
+
+#[test]
+fn escaped_backtick_does_not_open_code_span_or_bypass_html_comment() {
+  let tmp = TempDir::new("escaped-backtick");
+  let bin = tmp.path.join("bin");
+  let repo = tmp.path.join("repo");
+  let (base_sha, head_sha) = init_git_repo_with_diff(&repo, "tests/regression.rs");
+
+  // Case 1: `\`<!-- ` ignored `tests/regression.rs` -->` must strip the real HTML comment so `tests/regression.rs` is not accepted.
+  let body_comment = "\
+Closes #123
+
+## 未然に防げなかった理由（シフトレフト）
+
+- 段 #123: 試験の強さ
+- 足す検査 #123: \\`<!-- ` ignored `tests/regression.rs` -->
+";
+  let pr_json_comment = pr_graphql_json(
+    153,
+    "fix: escaped backtick before html comment",
+    body_comment,
+    "2026-12-09T03:00:00Z",
+    &head_sha,
+    &["bug"],
+    &[(123, "ideo-plus/fraktory", &["bug"])],
+  );
+  write_gh_stub(&bin, &format!("#!/usr/bin/env bash\nprintf '%s' '{pr_json_comment}'\n"));
+
+  let out_comment = run_bug_pr_mbt(
+    &bin,
+    &[
+      "judge",
+      "--event",
+      "pull_request",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "153",
+      "--base",
+      &base_sha,
+      "--head",
+      &head_sha,
+      "--expect-head",
+      &head_sha,
+      "--since",
+      "2026-12-09T00:00:00Z",
+      "--root",
+      repo.to_str().expect("utf8"),
+    ],
+  );
+  assert_eq!(
+    out_comment.status.code(),
+    Some(1),
+    "expected FAIL (exit 1) because path is inside HTML comment, stdout: {}",
+    String::from_utf8_lossy(&out_comment.stdout)
+  );
+
+  // Case 2: `\`tests/regression.rs\`` has escaped backticks, not a code span -> must fail (exit 1).
+  let body_escaped = "\
+Closes #123
+
+## 未然に防げなかった理由（シフトレフト）
+
+- 段 #123: 試験の強さ
+- 足す検査 #123: \\`tests/regression.rs\\`
+";
+  let pr_json_escaped = pr_graphql_json(
+    154,
+    "fix: escaped backtick around path",
+    body_escaped,
+    "2026-12-09T03:00:00Z",
+    &head_sha,
+    &["bug"],
+    &[(123, "ideo-plus/fraktory", &["bug"])],
+  );
+  write_gh_stub(&bin, &format!("#!/usr/bin/env bash\nprintf '%s' '{pr_json_escaped}'\n"));
+
+  let out_escaped = run_bug_pr_mbt(
+    &bin,
+    &[
+      "judge",
+      "--event",
+      "pull_request",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "154",
+      "--base",
+      &base_sha,
+      "--head",
+      &head_sha,
+      "--expect-head",
+      &head_sha,
+      "--since",
+      "2026-12-09T00:00:00Z",
+      "--root",
+      repo.to_str().expect("utf8"),
+    ],
+  );
+  assert_eq!(
+    out_escaped.status.code(),
+    Some(1),
+    "expected FAIL (exit 1) because backticks are escaped, stdout: {}",
+    String::from_utf8_lossy(&out_escaped.stdout)
+  );
+}

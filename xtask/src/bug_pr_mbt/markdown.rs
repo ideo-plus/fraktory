@@ -116,6 +116,9 @@ fn strip_html_comments_and_fences(body: &str) -> Vec<String> {
         } else {
           break;
         }
+      } else if bytes[pos] == b'\\' && bytes.get(pos + 1).is_some_and(u8::is_ascii_punctuation) {
+        out.push_str(&raw_line[pos..pos + 2]);
+        pos += 2;
       } else if bytes[pos] == b'`' {
         if let Some(span_end) = inline_code_span_end(raw_line, pos) {
           out.push_str(&raw_line[pos..span_end]);
@@ -270,6 +273,10 @@ fn extract_backtick_spans(text: &str) -> Vec<String> {
   let mut spans = Vec::new();
   let mut i = 0usize;
   while i < bytes.len() {
+    if bytes[i] == b'\\' && bytes.get(i + 1).is_some_and(u8::is_ascii_punctuation) {
+      i += 2;
+      continue;
+    }
     if bytes[i] != b'`' {
       i += 1;
       continue;
