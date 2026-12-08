@@ -43,6 +43,17 @@ case "$word" in
   ""|MBT-PASS) echo "test result: ok"; exit 0 ;;
   MBT-UNREADABLE) echo "thread panicked"; exit 101 ;;
   MBT-PARSE-*) echo "Error: driver parse failed: action=${word#MBT-PARSE-} Thing::parse(x)" >&2; exit 101 ;;
+  MBT-VERBOSE-PARSE-*)
+    printf '   [Step 2]\n   Action taken: b\n   Nondet picks:\n   + output: List("Specification and implementation states diverge", "-    f2: 1,")\n   Next state:\n   + f1: 0\n'
+    printf '   [Step 3]\n   Action taken: %s\n   Nondet picks:\n   + kind: "timed_out"\n   Next state:\n' "${word#MBT-VERBOSE-PARSE-}"
+    printf 'driver parse failed: action=%s unknown kind "timed_out"\n' "${word#MBT-VERBOSE-PARSE-}" >&2
+    exit 101 ;;
+  MBT-VERBOSE-DIVERGE-*)
+    rest=${word#MBT-VERBOSE-DIVERGE-}
+    printf '   [Step 2]\n   Action taken: b\n   Nondet picks:\n   + output: List("Specification and implementation states diverge", "-    f2: 1,")\n   Next state:\n   + f1: 0\n'
+    printf '   [Step 3]\n   Action taken: %s\n   Nondet picks:\n   + x: 1\n   Next state:\n' "${rest%%-*}"
+    printf 'Specification and implementation states diverge\n State {\n-    %s: 1,\n+    %s: 2,\n }\n' "${rest#*-}" "${rest#*-}" >&2
+    exit 101 ;;
   MBT-DIVERGE-*)
     rest=${word#MBT-DIVERGE-}
     printf 'Action taken: init\nAction taken: %s\n' "${rest%%-*}"
@@ -370,4 +381,38 @@ fn check_definitions_auto_discovers_all_mutants_json_and_fails_on_broken_or_empt
     "expected auto-discovered broken file to fail, got: {}",
     text(&out_broken.stderr)
   );
+}
+
+#[test]
+fn verify_max_steps_rejects_non_positive_and_accepts_positive_integer() {
+  let valid = definition(&rejected_mutants()).replacen('{', "{\"verify_max_steps\": 1,", 1);
+  let repo_ok = Repo::new("verify-max-steps-ok", SPEC, &valid);
+  let out_ok = repo_ok.run(&["mutate-model", "--check-definitions", "def.json"]);
+  assert_eq!(out_ok.status.code(), Some(0), "stderr: {}", text(&out_ok.stderr));
+
+  for bad_value in ["0", "-1", "\"1\""] {
+    let invalid = definition(&rejected_mutants()).replacen('{', &format!("{{\"verify_max_steps\": {bad_value},"), 1);
+    let repo_bad = Repo::new("verify-max-steps-bad", SPEC, &invalid);
+    let out_bad = repo_bad.run(&["mutate-model", "--check-definitions", "def.json"]);
+    assert_ne!(out_bad.status.code(), Some(0));
+    assert!(
+      text(&out_bad.stderr).contains("verify_max_steps が正の整数でない"),
+      "expected verify_max_steps error for {bad_value}, got: {}",
+      text(&out_bad.stderr)
+    );
+  }
+}
+
+#[test]
+fn nondet_picks_containing_markers_do_not_shadow_real_mbt_failure() {
+  let mutants = vec![
+    mutant(1, "VIOLATE-i1 VIOLATE-i2 MBT-VERBOSE-DIVERGE-a-f1", &["i1", "i2"], "a", "f1"),
+    mutant(2, "VIOLATE-i1 MBT-VERBOSE-PARSE-a", &["i1"], "a", "parse"),
+  ];
+  let repo = Repo::new("nondet-picks-shadow", SPEC, &definition(&mutants));
+  let output = repo.run(&["mutate-model", "def.json"]);
+  assert_eq!(output.status.code(), Some(0), "stdout: {}\nstderr: {}", text(&output.stdout), text(&output.stderr));
+  let stdout = text(&output.stdout);
+  assert!(stdout.contains("拒否できた: m1（違反 [i1, i2]、MBT の食い違い a/f1）"), "stdout:\n{stdout}");
+  assert!(stdout.contains("拒否できた: m2（違反 [i1]、MBT の食い違い a/parse）"), "stdout:\n{stdout}");
 }

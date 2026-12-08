@@ -1,0 +1,73 @@
+{
+  "spec": "models/tooling/mutate_model.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "mutate_model_mbt",
+  "verify_max_steps": 1,
+  "actions": ["init", "judgeMutant", "checkReplacement", "readOutput", "decideChanges"],
+  "state_fields": [
+    "invariants_match",
+    "mbt_verdict",
+    "rejected",
+    "control_item_rejected",
+    "control_parse_rejected",
+    "control_drop_rejected",
+    "replace_count",
+    "replace_ok",
+    "replace_empty",
+    "mismatch_found",
+    "mismatch_action",
+    "mismatch_item",
+    "changes_run",
+    "changes_reason"
+  ],
+  "invariants": [
+    "rejectedNeedsSameInvariants",
+    "rejectedNeedsMbtMismatch"
+  ],
+  "mutants": [
+    {
+      "id": "judge-always-rejects",
+      "replace": {
+        "from": "invariantsMatch(declaredList, violatedSet) and\n      mbtVerdict(kind, observedAction, observedItem, expectAction, expectItem) == \"Matched\"",
+        "to": "true"
+      },
+      "expect": {
+        "violated_invariants": ["rejectedNeedsSameInvariants", "rejectedNeedsMbtMismatch"],
+        "mbt": { "action": "judgeMutant", "item": "rejected" }
+      }
+    },
+    {
+      "id": "judge-ignores-invariants",
+      "replace": {
+        "from": "setOf(INVARIANTS).forall(name => countIn(declaredList, name) == (if (violatedSet.contains(name)) 1 else 0))",
+        "to": "true"
+      },
+      "expect": {
+        "violated_invariants": ["rejectedNeedsSameInvariants"],
+        "mbt": { "action": "judgeMutant", "item": "invariants_match" }
+      }
+    },
+    {
+      "id": "judge-accepts-passed-mbt",
+      "replace": {
+        "from": "if (kind == \"passed\") \"Passed\"",
+        "to": "if (kind == \"passed\") \"Matched\""
+      },
+      "expect": {
+        "violated_invariants": ["rejectedNeedsMbtMismatch"],
+        "mbt": { "action": "judgeMutant", "item": "mbt_verdict" }
+      }
+    },
+    {
+      "id": "unknown-mbt-kind-parse",
+      "replace": {
+        "from": "pure val MBT_KINDS: Set[str] = Set(\"passed\", \"unreadable\", \"diverged\")",
+        "to": "pure val MBT_KINDS: Set[str] = Set(\"passed\", \"unreadable\", \"diverged\", \"timed_out\")"
+      },
+      "expect": {
+        "violated_invariants": ["rejectedNeedsMbtMismatch"],
+        "mbt": { "action": "judgeMutant", "item": "parse" }
+      }
+    }
+  ]
+}

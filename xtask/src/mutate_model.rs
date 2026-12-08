@@ -244,6 +244,7 @@ struct Definition {
   spec: String,
   test: String,
   package: String,
+  verify_max_steps: String,
   actions: Vec<String>,
   invariants: Vec<String>,
   /// The state fields followed by `parse`, with repeats dropped. The index of an item is its place here.
@@ -501,6 +502,14 @@ fn load_definition(root: &Path, path: &str) -> Result<Definition, Stop> {
       | _ => return Err(Stop::Definition("package が空でない文字列でない".to_owned())),
     },
   };
+  let verify_max_steps = match json.get("verify_max_steps") {
+    | None => VERIFY_MAX_STEPS.to_owned(),
+    | Some(Json::Number(text)) => match text.parse::<u32>() {
+      | Ok(steps) if steps > 0 => steps.to_string(),
+      | _ => return Err(Stop::Definition("verify_max_steps が正の整数でない".to_owned())),
+    },
+    | Some(_) => return Err(Stop::Definition("verify_max_steps が正の整数でない".to_owned())),
+  };
   let test = required.pop().unwrap_or_default();
   let spec = required.pop().unwrap_or_default();
   contained_path(root, &spec)?;
@@ -548,7 +557,7 @@ fn load_definition(root: &Path, path: &str) -> Result<Definition, Stop> {
     }
     mutants.push(mutant);
   }
-  Ok(Definition { spec, test, package, actions, invariants, items, mutants })
+  Ok(Definition { spec, test, package, verify_max_steps, actions, invariants, items, mutants })
 }
 
 fn read_mutant(value: &Json) -> Result<Mutant, Stop> {
@@ -739,7 +748,7 @@ fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String
   let mut violated = Vec::new();
   for invariant in &definition.invariants {
     let ran = run_tool(
-      quint_verify::command(["--max-steps", VERIFY_MAX_STEPS, "--invariant", invariant, &definition.spec])
+      quint_verify::command(["--max-steps", &definition.verify_max_steps, "--invariant", invariant, &definition.spec])
         .current_dir(copy),
     )?;
     if ran.success {
@@ -764,6 +773,32 @@ fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String
   Ok(violated)
 }
 
+/// Strips `Nondet picks:` value lines (`+ <name>: <value>`) printed by `quint-connect` under `QUINT_VERBOSE=1`.
+///
+/// Models such as `mutate_model.qnt` sample strings containing `Specification and implementation states diverge`,
+/// `Action taken: ...`, or `driver parse failed: action=...` as nondet inputs. Leaving those lines in the buffer
+/// would let [`MismatchAt::read`] match a sampled input instead of the real failure.
+fn strip_nondet_picks(output: &str) -> String {
+  let mut filtered = String::with_capacity(output.len());
+  let mut in_nondet_picks = false;
+  for line in output.split_inclusive('\n') {
+    let trimmed = line.trim();
+    if trimmed == "Nondet picks:" {
+      in_nondet_picks = true;
+      filtered.push_str(line);
+      continue;
+    }
+    if in_nondet_picks {
+      if line.trim_start().starts_with("+ ") {
+        continue;
+      }
+      in_nondet_picks = false;
+    }
+    filtered.push_str(line);
+  }
+  filtered
+}
+
 fn observe_mbt(root: &Path, copy: &Path, definition: &Definition) -> Result<MbtRun, Stop> {
   let ran = run_tool(
     Command::new("cargo")
@@ -776,8 +811,9 @@ fn observe_mbt(root: &Path, copy: &Path, definition: &Definition) -> Result<MbtR
   let mismatch = if ran.success {
     None
   } else {
-    MismatchAt::read(ran.output.as_bytes()).map(|mismatch| {
-      let text = |range: std::ops::Range<usize>| ran.output.get(range).unwrap_or_default().to_owned();
+    let sanitized = strip_nondet_picks(&ran.output);
+    MismatchAt::read(sanitized.as_bytes()).map(|mismatch| {
+      let text = |range: std::ops::Range<usize>| sanitized.get(range).unwrap_or_default().to_owned();
       let item = match mismatch.item {
         | ItemAt::Parse => PARSE_ITEM.to_owned(),
         | ItemAt::Field(span) => text(span.range()),

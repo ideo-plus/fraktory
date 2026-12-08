@@ -83,7 +83,9 @@ fn index_of(names: &[&str], name: &str) -> Option<usize> {
 }
 
 fn declared_index(names: &[&str], name: &str) -> Result<usize> {
-  index_of(names, name).ok_or_else(|| anyhow::anyhow!("the model declared {name:?}, which is not in {names:?}"))
+  index_of(names, name).ok_or_else(|| {
+    anyhow::anyhow!("driver parse failed: action=judgeMutant the model declared {name:?}, which is not in {names:?}")
+  })
 }
 
 /// How many times each invariant occurs in `names`, in the order of [`INVARIANTS`].
@@ -138,7 +140,7 @@ impl MutateModelDriver {
       | "diverged" => {
         Mbt::Diverged(Mismatch { action: index_of(&ACTIONS, &judged.action), item: index_of(&ITEMS, &judged.item) })
       },
-      | other => return Err(anyhow::anyhow!("unknown kind {other:?}")),
+      | other => return Err(anyhow::anyhow!("driver parse failed: action=judgeMutant unknown kind {other:?}")),
     };
     let verdict = judge(&violated, &declared, mbt, expectation);
     self.invariants_match = verdict.invariants_match;
