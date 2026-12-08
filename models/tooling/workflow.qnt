@@ -417,6 +417,59 @@ module workflow {
   var review_result: str
   var status_success: bool
 
+  // ---------- 消滅した merge_group 実行のスイープ ----------
+
+  pure val SWEEP_EVENTS: Set[str] = Set("merge_group", "pull_request", "push", "workflow_dispatch", "")
+  pure val SWEEP_UNFINISHED: Set[str] = Set("queued", "in_progress", "waiting", "pending", "requested")
+  pure val SWEEP_STATUSES: Set[str] = Set("queued", "in_progress", "waiting", "pending", "requested", "completed", "cancelled", "")
+  pure val SWEEP_BRANCH_STATUSES: Set[str] = Set("Live", "Gone", "Unknown")
+  pure val SWEEP_BRANCHES: str -> bool = Map(
+    "gh-readonly-queue/main/pr-100-abc" -> true,
+    "gh-readonly-queue/main/pr-101-def" -> true,
+    "gh-readonly-queue/" -> false,
+    "main" -> false,
+    "feat/117-merge-group-sweep" -> false,
+    "" -> false,
+  )
+  pure val SWEEP_RUN_IDS: Set[int] = Set(1, 2)
+  pure val SWEEP_TIMES: Set[int] = Set(10, 20, 30)
+
+  pure def sweepDecision(
+    ownBranchLive: bool,
+    branchStatus: str,
+    runId: int,
+    ownRunId: int,
+    createdAt: int,
+    ownCreatedAt: int,
+    event: str,
+    status: str,
+    headBranch: str,
+    ownHeadBranch: str,
+  ): str =
+    if (
+      ownBranchLive and
+      branchStatus == "Gone" and
+      runId != ownRunId and
+      createdAt < ownCreatedAt and
+      event == "merge_group" and
+      SWEEP_UNFINISHED.contains(status) and
+      SWEEP_BRANCHES.get(headBranch) and
+      headBranch != ownHeadBranch
+    ) "Cancel"
+    else "Keep"
+
+  var sweep_own_branch_live: bool
+  var sweep_branch_status: str
+  var sweep_run_id: int
+  var sweep_own_run_id: int
+  var sweep_created_at: int
+  var sweep_own_created_at: int
+  var sweep_event: str
+  var sweep_status: str
+  var sweep_head_branch: str
+  var sweep_own_head_branch: str
+  var sweep_decision: str
+
   // ---------- 手 ----------
 
   action init = all {
@@ -455,6 +508,17 @@ module workflow {
     queue_number' = "",
     review_result' = "",
     status_success' = false,
+    sweep_own_branch_live' = false,
+    sweep_branch_status' = "Unknown",
+    sweep_run_id' = 0,
+    sweep_own_run_id' = 0,
+    sweep_created_at' = 0,
+    sweep_own_created_at' = 0,
+    sweep_event' = "",
+    sweep_status' = "",
+    sweep_head_branch' = "",
+    sweep_own_head_branch' = "",
+    sweep_decision' = "",
   }
 
   action keepTrigger = all {
@@ -500,6 +564,19 @@ module workflow {
     review_result' = review_result,
     status_success' = status_success,
   }
+  action keepSweep = all {
+    sweep_own_branch_live' = sweep_own_branch_live,
+    sweep_branch_status' = sweep_branch_status,
+    sweep_run_id' = sweep_run_id,
+    sweep_own_run_id' = sweep_own_run_id,
+    sweep_created_at' = sweep_created_at,
+    sweep_own_created_at' = sweep_own_created_at,
+    sweep_event' = sweep_event,
+    sweep_status' = sweep_status,
+    sweep_head_branch' = sweep_head_branch,
+    sweep_own_head_branch' = sweep_own_head_branch,
+    sweep_decision' = sweep_decision,
+  }
 
   // イベントを1つ流す。式の形と葉の値、入口、購読を選ぶ。
   action fireTrigger = {
@@ -532,6 +609,7 @@ module workflow {
       keepLean,
       keepGate,
       keepQueue,
+      keepSweep,
     }
   }
 
@@ -552,6 +630,7 @@ module workflow {
       keepLean,
       keepGate,
       keepQueue,
+      keepSweep,
     }
   }
 
@@ -572,6 +651,7 @@ module workflow {
       keepLean,
       keepGate,
       keepQueue,
+      keepSweep,
     }
   }
 
@@ -596,6 +676,7 @@ module workflow {
       keepCheckout,
       keepGate,
       keepQueue,
+      keepSweep,
     }
   }
 
@@ -629,6 +710,7 @@ module workflow {
       keepCheckout,
       keepLean,
       keepQueue,
+      keepSweep,
     }
   }
 
@@ -645,10 +727,48 @@ module workflow {
       keepCheckout,
       keepLean,
       keepGate,
+      keepSweep,
     }
   }
 
-  action step = any { fireTrigger, fireReviewThreadResolution, checkCheckout, decideLean, decideGate, readQueue }
+  action decideSweep = {
+    nondet own_branch_live = Set(true, false).oneOf()
+    nondet branch_status = SWEEP_BRANCH_STATUSES.oneOf()
+    nondet run_id = SWEEP_RUN_IDS.oneOf()
+    nondet own_run_id = SWEEP_RUN_IDS.oneOf()
+    nondet created_at = SWEEP_TIMES.oneOf()
+    nondet own_created_at = SWEEP_TIMES.oneOf()
+    nondet event = SWEEP_EVENTS.oneOf()
+    nondet status = SWEEP_STATUSES.oneOf()
+    nondet head_branch = SWEEP_BRANCHES.keys().oneOf()
+    nondet own_head_branch = SWEEP_BRANCHES.keys().oneOf()
+    all {
+      sweep_own_branch_live' = own_branch_live,
+      sweep_branch_status' = branch_status,
+      sweep_run_id' = run_id,
+      sweep_own_run_id' = own_run_id,
+      sweep_created_at' = created_at,
+      sweep_own_created_at' = own_created_at,
+      sweep_event' = event,
+      sweep_status' = status,
+      sweep_head_branch' = head_branch,
+      sweep_own_head_branch' = own_head_branch,
+      sweep_decision' = sweepDecision(
+        own_branch_live, branch_status, run_id, own_run_id, created_at, own_created_at, event, status, head_branch,
+        own_head_branch,
+      ),
+      keepTrigger,
+      keepRtr,
+      keepCheckout,
+      keepLean,
+      keepGate,
+      keepQueue,
+    }
+  }
+
+  action step = any {
+    fireTrigger, fireReviewThreadResolution, checkCheckout, decideLean, decideGate, readQueue, decideSweep
+  }
 
   // ---------- 不変条件 ----------
 
@@ -782,6 +902,30 @@ module workflow {
   // Check unresolved comments に success を載せるのは、再評価が success のときだけ。
   val statusSuccessOnlyOnSuccess = status_success iff review_result == "success"
 
+  // 有効なブランチ・状態不明・自身のブランチが一覧に無いときは絶対にキャンセルしない。
+  val sweepNeverCancelsLiveOrUnknownBranch =
+    sweep_decision == "Cancel" implies (sweep_own_branch_live and sweep_branch_status == "Gone")
+
+  // 現在の run 自身・現在のブランチ・現在以降の実行は絶対にキャンセルしない。
+  val sweepNeverCancelsOwnRunOrBranch =
+    sweep_decision == "Cancel" implies
+      (sweep_run_id != sweep_own_run_id and sweep_head_branch != sweep_own_head_branch and
+        sweep_created_at < sweep_own_created_at)
+
+  // キャンセルするのは未完了の merge_group 実行かつ gh-readonly-queue/ ブランチに限る。
+  val sweepCancelsOnlyStaleMergeGroup =
+    sweep_decision == "Cancel" implies
+      (sweep_event == "merge_group" and SWEEP_UNFINISHED.contains(sweep_status) and
+        SWEEP_BRANCHES.get(sweep_head_branch))
+
+  // 条件をすべて満たす消滅済み merge_group 実行は必ずキャンセルする（Keep への退化を防ぐ）。
+  val sweepStaleMergeGroupCancels =
+    (sweep_decision != "" and sweep_own_branch_live and sweep_branch_status == "Gone" and
+      sweep_run_id != sweep_own_run_id and sweep_created_at < sweep_own_created_at and
+      sweep_event == "merge_group" and SWEEP_UNFINISHED.contains(sweep_status) and
+      SWEEP_BRANCHES.get(sweep_head_branch) and sweep_head_branch != sweep_own_head_branch)
+      implies sweep_decision == "Cancel"
+
   val workflowInvariant = and {
     unsubscribedNeverRuns,
     subscribedNeedsFilters,
@@ -807,5 +951,9 @@ module workflow {
     gatePassesOnlyWhenAllSucceed,
     queueNumberNeedsQueueRef,
     statusSuccessOnlyOnSuccess,
+    sweepNeverCancelsLiveOrUnknownBranch,
+    sweepNeverCancelsOwnRunOrBranch,
+    sweepCancelsOnlyStaleMergeGroup,
+    sweepStaleMergeGroupCancels,
   }
 }

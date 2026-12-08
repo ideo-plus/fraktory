@@ -7,6 +7,8 @@
 //! - [`all_succeeded`]: whether the required check `Fraktory CI Gate` passes (`cargo xtask ci-gate`).
 //! - [`queue_pr_number`] and [`succeeded`]: the pull request of a merge group, and the state of `Check unresolved
 //!   comments` on it (`cargo xtask merge-group-pr` and `cargo xtask merge-group-status`).
+//! - [`sweep`]: whether an unfinished merge group run belongs to a deleted branch and may be cancelled
+//!   (`cargo xtask merge-group-sweep`).
 //! - [`trivy`]: the summary of the Trivy scans of `security.yml` (`cargo xtask trivy-summary`).
 //! - [`weekly`]: whether `verification-weekly.yml` goes on, the summary of its Veil check, and the issue of a failed
 //!   scheduled run (`cargo xtask weekly-changes`, `cargo xtask veil-check`, `cargo xtask weekly-issue`).
@@ -15,6 +17,7 @@
 //! [`weekly`].
 
 pub mod lean_changes;
+pub mod sweep;
 pub mod trigger;
 pub mod trivy;
 pub mod weekly;

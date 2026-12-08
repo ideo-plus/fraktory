@@ -468,4 +468,68 @@ proptest! {
     );
     prop_assert_eq!(succeeded(results[0].as_bytes()), results[0] == "success");
   }
+
+  /// workflow.qnt: sweepNeverCancelsLiveOrUnknownBranch, sweepNeverCancelsOwnRunOrBranch,
+  /// sweepCancelsOnlyStaleMergeGroup, sweepStaleMergeGroupCancels.
+  #[test]
+  fn sweep_cancels_only_stale_deleted_merge_group_runs(
+    own_branch_live in any::<bool>(),
+    branch_status_idx in 0u8..3u8,
+    run_id in 1u64..4u64,
+    own_run_id in 1u64..4u64,
+    created_at in 10u64..15u64,
+    own_created_at in 10u64..15u64,
+    event in proptest::sample::select(vec!["merge_group", "pull_request", "push", "workflow_dispatch", ""]),
+    status in proptest::sample::select(vec![
+      "queued", "in_progress", "waiting", "pending", "requested", "completed", "cancelled", "",
+    ]),
+    head_branch in proptest::sample::select(vec![
+      "gh-readonly-queue/main/pr-100-abc",
+      "gh-readonly-queue/main/pr-101-def",
+      "gh-readonly-queue/",
+      "main",
+      "feat/117-merge-group-sweep",
+      "",
+    ]),
+    own_head_branch in proptest::sample::select(vec![
+      "gh-readonly-queue/main/pr-100-abc",
+      "gh-readonly-queue/main/pr-101-def",
+      "main",
+    ]),
+  ) {
+    use fraktory_tool_decision::workflow::sweep::{self, BranchStatus, Decision, RunMeta};
+
+    let branch_status = match branch_status_idx {
+      | 0 => BranchStatus::Live,
+      | 1 => BranchStatus::Gone,
+      | _ => BranchStatus::Unknown,
+    };
+    let meta = RunMeta {
+      run_id,
+      own_run_id,
+      created_at,
+      own_created_at,
+      own_branch_live,
+      branch_status,
+    };
+    let decision = sweep::decide(
+      meta,
+      event.as_bytes(),
+      status.as_bytes(),
+      head_branch.as_bytes(),
+      own_head_branch.as_bytes(),
+    );
+    let unfinished = matches!(status, "queued" | "in_progress" | "waiting" | "pending" | "requested");
+    let queue_branch = head_branch.starts_with("gh-readonly-queue/") && head_branch.len() > "gh-readonly-queue/".len();
+    let want_cancel = own_branch_live
+      && branch_status == BranchStatus::Gone
+      && run_id != own_run_id
+      && created_at < own_created_at
+      && event == "merge_group"
+      && unfinished
+      && queue_branch
+      && head_branch != own_head_branch;
+    prop_assert_eq!(decision, if want_cancel { Decision::Cancel } else { Decision::Keep });
+    prop_assert_eq!(decision.cancels(), want_cancel);
+  }
 }

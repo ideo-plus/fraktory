@@ -13,7 +13,9 @@
 use fraktory_tool_decision::workflow::{
   all_succeeded,
   lean_changes::{self, any_relevant, BaseSource, Need, Observations, Reason, Step},
-  merge_group_head, queue_pr_number, succeeded, test_merge,
+  merge_group_head, queue_pr_number, succeeded,
+  sweep::{self, BranchStatus, Decision, RunMeta},
+  test_merge,
   trigger::{decide, evaluate, subscribed, Node, Outcome, Value},
 };
 use quint_connect::{quint_run, switch, Driver, Result, State, Step as QuintStep};
@@ -77,6 +79,7 @@ struct WorkflowState {
   gate_passes: bool,
   queue_number: String,
   status_success: bool,
+  sweep_decision: String,
 }
 
 #[derive(Default)]
@@ -93,6 +96,7 @@ struct WorkflowDriver {
   gate_passes: bool,
   queue_number: String,
   status_success: bool,
+  sweep_decision: String,
 }
 
 impl State<WorkflowDriver> for WorkflowState {
@@ -110,6 +114,7 @@ impl State<WorkflowDriver> for WorkflowState {
       gate_passes: driver.gate_passes,
       queue_number: driver.queue_number.clone(),
       status_success: driver.status_success,
+      sweep_decision: driver.sweep_decision.clone(),
     })
   }
 }
@@ -207,6 +212,22 @@ const fn reason_name(reason: Reason) -> &'static str {
   }
 }
 
+const fn sweep_decision_name(decision: Decision) -> &'static str {
+  match decision {
+    | Decision::Cancel => "Cancel",
+    | Decision::Keep => "Keep",
+  }
+}
+
+fn branch_status_of(name: &str) -> Result<BranchStatus> {
+  Ok(match name {
+    | "Live" => BranchStatus::Live,
+    | "Gone" => BranchStatus::Gone,
+    | "Unknown" => BranchStatus::Unknown,
+    | other => return Err(anyhow::anyhow!("unknown branch status {other:?}")),
+  })
+}
+
 /// The five results of `gateResults` of the model: all `success`, all `success` but the one at `at`, or the picks.
 fn gate_results(shape: &str, at: i64, bad: &str, picks: [String; 5]) -> Result<[String; 5]> {
   Ok(match shape {
@@ -284,6 +305,34 @@ impl WorkflowDriver {
       .to_owned();
     self.status_success = succeeded(result.as_bytes());
   }
+
+  #[allow(clippy::too_many_arguments)]
+  fn decide_sweep(
+    &mut self,
+    own_branch_live: bool,
+    branch_status: &str,
+    run_id: i64,
+    own_run_id: i64,
+    created_at: i64,
+    own_created_at: i64,
+    event: &str,
+    status: &str,
+    head_branch: &str,
+    own_head_branch: &str,
+  ) -> Result {
+    let meta = RunMeta {
+      run_id: u64::try_from(run_id)?,
+      own_run_id: u64::try_from(own_run_id)?,
+      created_at: u64::try_from(created_at)?,
+      own_created_at: u64::try_from(own_created_at)?,
+      own_branch_live,
+      branch_status: branch_status_of(branch_status)?,
+    };
+    let decision =
+      sweep::decide(meta, event.as_bytes(), status.as_bytes(), head_branch.as_bytes(), own_head_branch.as_bytes());
+    self.sweep_decision = sweep_decision_name(decision).to_owned();
+    Ok(())
+  }
 }
 
 impl Driver for WorkflowDriver {
@@ -330,6 +379,31 @@ impl Driver for WorkflowDriver {
         self.gate_passes = all_succeeded(event.as_bytes(), ci, check, aislop, lean, qnt_mutants);
       },
       readQueue(head_ref: String, result: String) => self.read_queue(&head_ref, &result),
+      decideSweep(
+        own_branch_live: bool,
+        branch_status: String,
+        run_id: i64,
+        own_run_id: i64,
+        created_at: i64,
+        own_created_at: i64,
+        event: String,
+        status: String,
+        head_branch: String,
+        own_head_branch: String
+      ) => {
+        self.decide_sweep(
+          own_branch_live,
+          &branch_status,
+          run_id,
+          own_run_id,
+          created_at,
+          own_created_at,
+          &event,
+          &status,
+          &head_branch,
+          &own_head_branch,
+        )?;
+      },
     })
   }
 }
