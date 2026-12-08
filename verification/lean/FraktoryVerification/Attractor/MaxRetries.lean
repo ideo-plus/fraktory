@@ -19,7 +19,11 @@ theorem MaxRetries.total_attempts_spec (m : MaxRetries) :
   step as ⟨ n, hn ⟩
   have hm : m.val ≤ 4294967295 := by scalar_tac
   simp only [core.convert.num.FromU64U32.from_val_eq] at hn
-  omega
+  refine ⟨hn, ?_, ?_⟩
+  · rw [hn]
+    exact Nat.le_add_left 1 m.val
+  · rw [hn]
+    exact Nat.add_le_add_right hm 1
 
 -- [lean->req~attractor-max-retries-total-attempts~1]
 /-- u32::MAX でも panic せず、4294967296 を返す。 -/
@@ -27,6 +31,6 @@ theorem MaxRetries.total_attempts_at_u32_max :
     MaxRetries.total_attempts (4294967295#u32) ⦃ n => n.val = 4294967296 ⦄ := by
   apply WP.spec_mono (MaxRetries.total_attempts_spec (4294967295#u32))
   intro n hn
-  simp_all
+  exact hn.1
 
 end fraktory_domain
