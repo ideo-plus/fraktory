@@ -53,22 +53,26 @@ impl Fixture {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("create temp dir");
 
-    let remote = dir.join("remote.git");
-    let clone = dir.join("clone");
+    let fixture = Self { remote: dir.join("remote.git"), clone: dir.join("clone"), dir };
 
-    run_ok(git_cmd().args(["init", "-q", "--bare", "-b", "main"]).arg(&remote), "git init --bare");
-    run_ok(git_cmd().args(["clone", "-q"]).arg(&remote).arg(&clone), "git clone");
-    run_ok(git_cmd().args(["config", "user.email", "test@example.com"]).current_dir(&clone), "git config user.email");
-    run_ok(git_cmd().args(["config", "user.name", "test"]).current_dir(&clone), "git config user.name");
+    run_ok(git_cmd().args(["init", "-q", "--bare", "-b", "main"]).arg(&fixture.remote), "git init --bare");
+    run_ok(git_cmd().args(["clone", "-q"]).arg(&fixture.remote).arg(&fixture.clone), "git clone");
     run_ok(
-      git_cmd().args(["-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"]).current_dir(&clone),
+      git_cmd().args(["config", "user.email", "test@example.com"]).current_dir(&fixture.clone),
+      "git config user.email",
+    );
+    run_ok(git_cmd().args(["config", "user.name", "test"]).current_dir(&fixture.clone), "git config user.name");
+    run_ok(
+      git_cmd()
+        .args(["-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"])
+        .current_dir(&fixture.clone),
       "initial commit",
     );
-    run_ok(git_cmd().args(["push", "-q", "origin", "main"]).current_dir(&clone), "initial push");
+    run_ok(git_cmd().args(["push", "-q", "origin", "main"]).current_dir(&fixture.clone), "initial push");
 
     let mut install = Command::new(repo_root().join("scripts/install-hooks.sh"));
     install
-      .current_dir(&clone)
+      .current_dir(&fixture.clone)
       .env("GIT_CONFIG_GLOBAL", "/dev/null")
       .env("GIT_CONFIG_NOSYSTEM", "1")
       .env_remove("GIT_DIR")
@@ -77,7 +81,7 @@ impl Fixture {
       .env_remove("GIT_COMMON_DIR");
     run_ok(&mut install, "install-hooks.sh");
 
-    Self { dir, remote, clone }
+    fixture
   }
 
   fn remote_main(&self) -> Option<String> {
