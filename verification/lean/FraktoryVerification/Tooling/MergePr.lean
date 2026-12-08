@@ -114,7 +114,9 @@ theorem CommitId.same_loop_spec (a b : Array Std.U8 20#usize) (index : Std.Usize
         simp only [WP.spec_ok, reduceCtorEq, false_iff]
         intro hab
         subst hab
-        simp_all
+        have heq : x = y := hx.trans hy.symm
+        rw [heq] at hxy
+        simp at hxy
       · rename_i hxy
         have hxy' : x = y := UScalar.eq_of_val_eq (by simpa using hxy)
         step as ⟨ i', hi' ⟩
@@ -123,7 +125,7 @@ theorem CommitId.same_loop_spec (a b : Array Std.U8 20#usize) (index : Std.Usize
             hxy']
         have hi'20 : i'.val ≤ 20 := by scalar_tac
         have hdec : 20 - i'.val < 20 - i.val := by scalar_tac
-        simp_all
+        exact ⟨hi'20, hti, hdec⟩
     · rename_i hge
       have hi20 : i.val = 20 := by scalar_tac
       simp only [WP.spec_ok, true_iff]
@@ -188,11 +190,11 @@ theorem CheckState.of_loop_spec (bs : Slice Bucket) (failed : Bool) (index : Std
         have h2 : Bucket.Pending ∉ bs.val.take i'.val := by
           rw [ht]
           simp [hipre]
-        have h3 : true = true ↔ ∃ b ∈ bs.val.take i'.val, b ≠ Bucket.Pass := by
+        have h3 : True ↔ ∃ b ∈ bs.val.take i'.val, b ≠ Bucket.Pass := by
           rw [ht]
           simp
         have hdec : bs.length - i'.val < bs.length - i.val := by scalar_tac
-        simp_all
+        exact ⟨h1, h2, h3, hdec⟩
     · rename_i hge
       have hall : bs.val.take i.val = bs.val := by
         apply List.take_of_length_le
@@ -218,12 +220,12 @@ theorem CheckState.of_spec (bs : Slice Bucket) : CheckState.of bs ⦃ c => c = S
   step as ⟨ e, he ⟩
   split
   · rename_i hb
-    have hnil : bs.val = [] := by simp_all [Slice.length]
+    have hnil : bs.val = [] := List.eq_nil_of_length_eq_zero (by simpa [Slice.length] using he.mp hb)
     simp [WP.spec_ok, Summary, hnil]
   · rename_i hb
     have hne : bs.val ≠ [] := by
       intro hnil
-      simp_all [Slice.length]
+      exact hb (he.mpr (by simp [Slice.length, hnil]))
     exact CheckState.of_loop_spec bs false 0#usize hne (by simp) (by simp) (by simp)
 
 /-- `decide` はどの入力でも panic しない。 -/
@@ -239,8 +241,9 @@ theorem decide_success_spec (r : Request) (o : Observations) :
     merge_pr.decide.decide r o ⦃ s => ∀ reason, s = .Finish reason →
       (OutcomeOf reason = .Success ∨ OutcomeOf reason = .PartialSuccess → ∃ h, PassesBeforeMerge r o h) ∧
       (OutcomeOf reason = .Success → r.dry_run = true ∨ MergeConfirmed o) ⦄ := by
-  unfold merge_pr.decide.decide
-  step* <;> simp_all [OutcomeOf, PassesBeforeMerge, MergeConfirmed, merge_pr.decide.MAX_REVIEW_THREADS]
+  unfold merge_pr.decide.decide merge_pr.decide.MAX_REVIEW_THREADS
+  step* <;> simp [*, OutcomeOf, PassesBeforeMerge, MergeConfirmed] <;>
+    refine ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
 
 /-- マージ（キューへの投入、`--auto`、通常のマージ）を求めるのは、マージの前の条件がすべて通り、`--dry-run` で
 ないときだけ。固定する HEAD は、読んだ PR の HEAD と等しい。 -/
@@ -248,8 +251,9 @@ theorem decide_merge_spec (r : Request) (o : Observations) :
     merge_pr.decide.decide r o ⦃ s => ∀ h,
       (s = .Observe (.Enqueue h) ∨ s = .Observe (.AutoMerge h) ∨ s = .Observe (.PlainMerge h)) →
       PassesBeforeMerge r o h ∧ r.dry_run = false ⦄ := by
-  unfold merge_pr.decide.decide
-  step* <;> simp_all [PassesBeforeMerge, merge_pr.decide.MAX_REVIEW_THREADS]
+  unfold merge_pr.decide.decide merge_pr.decide.MAX_REVIEW_THREADS
+  step* <;> simp [*, PassesBeforeMerge] <;>
+    refine ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
 
 /-- マージかキューへの投入を求めるとき、固定する HEAD は、読んだ PR の HEAD そのもの。
 
@@ -293,7 +297,7 @@ theorem decide_not_finished_spec (r : Request) (o : Observations) (h : CommitId)
   rcases c with ⟨g, u⟩
   simp only at hnf hg hu
   unfold merge_pr.decide.decide
-  cases g <;> cases u <;> step* <;> simp_all [OutcomeOf]
+  cases g <;> cases u <;> step* <;> simp [*, OutcomeOf]
 
 /-- PR が OPEN で HEAD の確認を通り、Fraktory CI Gate が終わっていなければ、Check unresolved comments に
 関係なく、Gate が終わっていないことを理由に RETRY を返す。 -/
@@ -314,7 +318,7 @@ Quint: `models/tooling/merge_pr.qnt` の `observationLoopStops` -/
 theorem decide_observe_spec (r : Request) (o : Observations) :
     merge_pr.decide.decide r o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
   unfold merge_pr.decide.decide
-  step* <;> simp_all [NotObserved]
+  step* <;> simp [*, NotObserved]
 
 /-- base にマージキューが無いと読めたときだけ、`gh pr merge`（`--auto` か通常のマージ）を求める。キューのある
 base では `gh pr merge` は自動マージを頼み、GitHub が PR をマージできないと見ると、自動マージが付いたまま

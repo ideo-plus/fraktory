@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 ローカル形式検証ゲート（`fraktory_tool_decision::local_gate`）の証明。
 
 翻訳元の Quint のモデルは `models/tooling/local_gate.qnt` で、定理の名前はその不変条件の名前に合わせる。
-`sorry`・独自公理・`omega`・`simp_all` は一切使わない。
+`sorry`・独自公理は一切使わず、明示的な補題と書き換えで証明する。
 
 | Quint の不変条件 | 定理 |
 | --- | --- |
