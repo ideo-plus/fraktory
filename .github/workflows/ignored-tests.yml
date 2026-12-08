@@ -1,0 +1,59 @@
+name: Ignored tests
+
+# 毎晩、#[ignore] の理由監査・allowlist 陳腐化検査（reasons）と、--ignored テスト全件実行（run）を動かす（#129）。
+# 必須チェック（Fraktory CI Gate）には入れない。
+on:
+  schedule:
+    # 04:31 JST（19:31 UTC）。他の定期実行（security / review-thread-resolution / lean-cache-keepalive / verification-weekly）と重ならない時刻。
+    - cron: "31 19 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+# 再実行（run_attempt != '1'）は元の head を保つため独自グループに分離し、最新実行を取り消さない。
+concurrency:
+  group: >-
+    ${{ github.run_attempt != '1' && format('ignored-tests-rerun-{0}', github.run_id)
+      || format('ignored-tests-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  reasons:
+    name: Audit #[ignore] reasons and allowlist
+    runs-on: ubuntu-latest
+    # 80% 枠 4 分。
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - name: Check #[ignore] reasons and stale allowlist entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: cargo xtask check-ignored-tests --annotate
+
+  run:
+    name: cargo test -- --ignored
+    runs-on: ubuntu-latest
+    # 80% 枠 24 分。
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      # mise・node・quint・syn-check を mise.toml 固定版で揃える（gate_base / syn_check / *_mbt の前提）。
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+      - uses: ./.github/actions/quint-evaluator
+      - name: Run ignored workspace tests
+        run: mise exec -- cargo test --workspace --locked -- --ignored --nocapture

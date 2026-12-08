@@ -1,0 +1,33 @@
+# 常設の環境依存・週次理由で #[ignore] が付いているテストの許可一覧（Wave 3a / #129）。
+# 形式: <ファイルパス>\t<テスト名>\t<理由の完全一致>
+# issue 番号（#<N>）を含まない自由記述の #[ignore] は、ここへ登録した組と完全一致するものだけ許可する。
+# ここに登録されたテストが削除、または #[ignore] 解除されたまま残っている場合は陳腐化として検査で落とす。
+crates/fraktory-domain/tests/value_rules_mbt.rs	value_rules_match_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/gate_mbt.rs	gate_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/local_gate_mbt.rs	local_gate_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/merge_pr_mbt.rs	merge_pr_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/mutate_model_mbt.rs	mutate_model_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/security_weekly_mbt.rs	security_weekly_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/workflow_mbt.rs	workflow_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+xtask/tests/gate_base.rs	fetched_base_with_added_qnt_fails	requires mise
+xtask/tests/gate_base.rs	fetched_base_without_changes_is_skipped	requires mise
+xtask/tests/gate_base.rs	goal_branch_with_added_qnt_fails	requires mise
+xtask/tests/gate_base.rs	goal_branch_without_changes_is_skipped	requires mise
+xtask/tests/gate_base.rs	main_base_with_added_qnt_fails	requires mise
+xtask/tests/gate_base.rs	main_base_without_changes_is_skipped	requires mise
+xtask/tests/gate_base.rs	origin_main_prefix_ref_is_not_mistaken_for_origin_main	requires mise
+xtask/tests/gate_base.rs	two_goal_branches_stop_as_ambiguous	requires mise
+xtask/tests/syn_check.rs	cfg_std_forbid_rejects_use_std_in_kernel	requires syn-check
+xtask/tests/syn_check.rs	clean_crates_passes	requires syn-check
+xtask/tests/syn_check.rs	lock_callback_rejects_callback_while_holding_guard	requires syn-check
+xtask/tests/syn_check.rs	missing_path_fails_even_when_other_paths_have_rs_files	requires syn-check
+xtask/tests/syn_check.rs	module_examples_rejects_example_binary	requires syn-check
+xtask/tests/syn_check.rs	module_wiring_inspects_modules_under_target_directory	requires syn-check
+xtask/tests/syn_check.rs	module_wiring_rejects_external_pub_use	requires syn-check
+xtask/tests/syn_check.rs	module_wiring_rejects_grandchild_reexport	requires syn-check
+xtask/tests/syn_check.rs	module_wiring_rejects_prelude_reexport	requires syn-check
+xtask/tests/syn_check.rs	module_wiring_rejects_super_pub_use_from_leaf	requires syn-check
+xtask/tests/syn_check.rs	port_adaptor_boundary_rejects_kernel_api_in_adaptor	requires syn-check
+xtask/tests/syn_check.rs	rustdoc_rejects_japanese_doc_comment	requires syn-check
+xtask/tests/syn_check.rs	tests_location_rejects_inline_test_module	requires syn-check
+xtask/tests/syn_check.rs	type_per_file_rejects_second_public_type	requires syn-check

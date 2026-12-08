@@ -9,6 +9,8 @@
 //!   comments` on it (`cargo xtask merge-group-pr` and `cargo xtask merge-group-status`).
 //! - [`sweep`]: whether an unfinished merge group run belongs to a deleted branch and may be cancelled
 //!   (`cargo xtask merge-group-sweep`).
+//! - [`ignored_tests`]: whether every `#[ignore]` test attribute has a valid reason and no allowlist entry is stale
+//!   (`cargo xtask check-ignored-tests`).
 //! - [`trivy`]: the summary of the Trivy scans of `security.yml` (`cargo xtask trivy-summary`).
 //! - [`weekly`]: whether `verification-weekly.yml` goes on, the summary of its Veil check, and the issue of a failed
 //!   scheduled run (`cargo xtask weekly-changes`, `cargo xtask veil-check`, `cargo xtask weekly-issue`).
@@ -16,6 +18,7 @@
 //! The reference model is `models/tooling/workflow.qnt`, and `models/tooling/security_weekly.qnt` for [`trivy`] and
 //! [`weekly`].
 
+pub mod ignored_tests;
 pub mod lean_changes;
 pub mod sweep;
 pub mod trigger;
