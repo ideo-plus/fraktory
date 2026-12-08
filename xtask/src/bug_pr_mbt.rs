@@ -5,8 +5,10 @@
 //! `fraktory_tool_decision::local_gate::evidence::since`. This module is the thin I/O shell: it queries GitHub via
 //! `gh api graphql`, inspects git diffs, parses Markdown sections, and formats Japanese summaries.
 
+mod markdown;
+
 use std::{
-  collections::{BTreeMap, BTreeSet},
+  collections::BTreeSet,
   env,
   fs::OpenOptions,
   io::Write,
@@ -17,15 +19,16 @@ use std::{
 use fraktory_tool_decision::{
   local_gate::evidence::{check_since, SinceVerdict},
   workflow::{
-    bug_pr_mbt::{
-      decide_bug_pr, decide_shift_left, decide_triage, next_closing_issue_ref, EventKind, ShiftLeftInput,
-      ShiftLeftStage, ShiftLeftVerdict, TriageDecision, TriageInput,
-    },
+    bug_pr_mbt::{decide_bug_pr, decide_triage, EventKind, TriageDecision, TriageInput},
     queue_pr_number,
   },
 };
 use quint_lean::Json;
 
+use self::markdown::{
+  body_has_mbt_or_shift_left_declaration, evaluate_issue_shift_left, extract_closing_issue_refs,
+  parse_shift_left_section,
+};
 use crate::{ci::step_summary, quint_lean::repository_root};
 
 const USAGE: &str = "使い方: cargo xtask bug-pr-mbt <triage | judge> --repo <owner/name> --since <RFC3339-UTC> \
@@ -33,7 +36,6 @@ const USAGE: &str = "使い方: cargo xtask bug-pr-mbt <triage | judge> --repo <
                      [--base <SHA>] [--head <SHA>] [--head-ref <ref>] [--expect-head <SHA>] \
                      [--github-output <path>] [--root <ディレクトリ>]";
 
-const SHIFT_LEFT_HEADING: &str = "未然に防げなかった理由（シフトレフト）";
 const BUG_LABEL: &str = "bug";
 
 const PR_QUERY: &str = r#"
@@ -63,12 +65,29 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 }
 "#;
 
+const PR_FILES_QUERY: &str = r#"
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      files(first: 100, after: $after) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { path }
+      }
+    }
+  }
+}
+"#;
+
 const ISSUE_LABELS_QUERY: &str = r#"
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    issue(number: $number) {
-      number
-      labels(first: 100) { totalCount nodes { name } }
+    issueOrPullRequest(number: $number) {
+      __typename
+      ... on Issue {
+        number
+        labels(first: 100) { totalCount nodes { name } }
+      }
     }
   }
 }
@@ -101,13 +120,6 @@ struct PullRequestFacts {
   targets_default_branch: bool,
   has_bug_label: bool,
   closed_bug_issues: Vec<u64>,
-}
-
-struct ParsedShiftLeft {
-  has_heading: bool,
-  stages: BTreeMap<u64, Vec<String>>,
-  checks: BTreeMap<u64, Vec<String>>,
-  reasons: BTreeMap<u64, Vec<String>>,
 }
 
 /// Runs `cargo xtask bug-pr-mbt`.
@@ -234,7 +246,10 @@ fn run_triage(options: &Options) -> ExitCode {
   let event_kind = EventKind::parse(options.event.as_bytes());
   if matches!(event_kind, EventKind::Other) {
     let decision = decide_triage(TriageInput::new(event_kind, false, false, 0, false, SinceVerdict::Enforce, false));
-    let _ = write_github_output(options.github_output.as_deref(), decision.should_judge());
+    if let Err(err) = write_github_output(options.github_output.as_deref(), decision.should_judge()) {
+      eprintln!("{err}");
+      return ExitCode::from(2);
+    }
     emit_summary(&format!("bug-pr-mbt triage: イベント `{}` は対象外のためスキップします。\n", options.event));
     return ExitCode::SUCCESS;
   }
@@ -266,7 +281,10 @@ fn run_triage(options: &Options) -> ExitCode {
     decide_triage(TriageInput::new(event_kind, false, false, 0, false, SinceVerdict::Enforce, true))
   };
 
-  let _ = write_github_output(options.github_output.as_deref(), decision.should_judge());
+  if let Err(err) = write_github_output(options.github_output.as_deref(), decision.should_judge()) {
+    eprintln!("{err}");
+    return ExitCode::from(2);
+  }
   let summary = format_triage_summary(pr_number, facts_opt.as_ref(), decision, &options.since, api_error.as_deref());
   emit_summary(&summary);
 
@@ -341,7 +359,9 @@ fn run_judge(options: &Options) -> ExitCode {
     return ExitCode::from(outcome.exit_code());
   }
 
-  // バグ issue を 1 件も閉じていない（PR ラベルのみ、または宣言のみ）の場合は shift-left 対象 issue 0 件で通過。
+  // `has_bug_label` や MBT/shift-left 宣言のみがある PR も将来の MBT 経路照合枠として意図的に
+  // `TriageDecision::Judge` へ進める設計としている。現段の shift-left 検査は同一リポジトリの
+  // `bug` close 先 issue ごとに適用するため、0 件の場合は注記を出して通過する。
   if facts.closed_bug_issues.is_empty() {
     let outcome = decide_bug_pr(triage, 0);
     emit_summary(&format!(
@@ -350,10 +370,10 @@ fn run_judge(options: &Options) -> ExitCode {
     return ExitCode::from(outcome.exit_code());
   }
 
-  let changed_files = match collect_changed_files(&options.root, options.base.as_deref(), options.head.as_deref()) {
+  let changed_files = match resolve_changed_files(options, pr_number) {
     | Ok(files) => files,
     | Err(err) => {
-      emit_summary(&format!("bug-pr-mbt judge: git 差分の取得に失敗（Fail Closed）: {err}\n"));
+      emit_summary(&format!("bug-pr-mbt judge: 変更ファイル一覧の取得に失敗（Fail Closed）: {err}\n"));
       return ExitCode::from(2);
     },
   };
@@ -378,6 +398,15 @@ fn run_judge(options: &Options) -> ExitCode {
   report.push_str(&format!("\n- 総合判定: `{outcome:?}`（終了コード {}）\n", outcome.exit_code()));
   emit_summary(&report);
   ExitCode::from(outcome.exit_code())
+}
+
+fn resolve_changed_files(options: &Options, pr_number: u64) -> Result<BTreeSet<String>, String> {
+  if let Some(base_ref) = options.base.as_deref() {
+    collect_changed_files_git(&options.root, base_ref, options.head.as_deref())
+  } else {
+    // `workflow_dispatch` 等で `--base` が省略された場合は GitHub GraphQL の PR files を参照する。
+    fetch_pull_request_files(&options.repo, pr_number)
+  }
 }
 
 fn resolve_merge_group_pr_number(options: &Options) -> Option<u64> {
@@ -421,7 +450,6 @@ fn collect_closing_bug_nodes(
     let Some(issue_num) = json_u64(node.get("number")) else {
       continue;
     };
-    seen_closing_numbers.insert(issue_num);
     let issue_repo = node.get("repository").and_then(|r| r.get("nameWithOwner")).and_then(Json::as_str);
     let issue_labels = node.get("labels").ok_or_else(|| format!("issue #{issue_num} の labels を取得できません。"))?;
     let il_total = json_usize(issue_labels.get("totalCount"))
@@ -434,9 +462,12 @@ fn collect_closing_bug_nodes(
       return Err(format!("issue #{issue_num} のラベルを全件取得できません（{}/{il_total}）。", il_nodes.len()));
     }
     let is_same_repo = issue_repo.is_some_and(|r| r.eq_ignore_ascii_case(repo_full));
-    let has_bug = il_nodes.iter().any(|l| l.get("name").and_then(Json::as_str) == Some(BUG_LABEL));
-    if is_same_repo && has_bug {
-      closed_bug_issues.insert(issue_num);
+    if is_same_repo {
+      seen_closing_numbers.insert(issue_num);
+      let has_bug = il_nodes.iter().any(|l| l.get("name").and_then(Json::as_str) == Some(BUG_LABEL));
+      if has_bug {
+        closed_bug_issues.insert(issue_num);
+      }
     }
   }
   let page_info =
@@ -575,20 +606,111 @@ fn fetch_pull_request(repo: &str, number: u64, expect_head: Option<&str>) -> Res
   })
 }
 
+fn fetch_pull_request_files(repo: &str, number: u64) -> Result<BTreeSet<String>, String> {
+  let Some((owner, name)) = repo.split_once('/') else {
+    return Err(format!("--repo の形式が owner/name ではありません: {repo}"));
+  };
+  let mut after: Option<String> = None;
+  let mut files: BTreeSet<String> = BTreeSet::new();
+  let mut total_nodes = 0usize;
+  let mut expected_total: Option<usize>;
+
+  loop {
+    let mut vars =
+      vec![("owner", owner.to_owned(), false), ("name", name.to_owned(), false), ("number", number.to_string(), true)];
+    if let Some(ref cursor) = after {
+      vars.push(("after", cursor.clone(), false));
+    }
+    let data = gh_graphql(PR_FILES_QUERY, &vars)?;
+    let pr = data
+      .get("repository")
+      .and_then(|r| r.get("pullRequest"))
+      .ok_or_else(|| format!("PR #{number} の files を取得できません。"))?;
+    if matches!(pr, Json::Null) {
+      return Err(format!("PR #{number} が見つかりません。"));
+    }
+    let files_conn = pr.get("files").ok_or_else(|| format!("PR #{number} の files 接続がありません。"))?;
+    let total_count =
+      json_usize(files_conn.get("totalCount")).ok_or_else(|| "files.totalCount が不正です。".to_owned())?;
+    expected_total = Some(total_count);
+    let nodes = files_conn
+      .get("nodes")
+      .and_then(Json::as_array)
+      .ok_or_else(|| "files.nodes が配列ではありません。".to_owned())?;
+    total_nodes += nodes.len();
+    for node in nodes {
+      if let Some(path) = node.get("path").and_then(Json::as_str) {
+        if !path.is_empty() {
+          files.insert(path.to_owned());
+        }
+      }
+    }
+    let page_info = files_conn.get("pageInfo").ok_or_else(|| "files.pageInfo がありません。".to_owned())?;
+    if !matches!(page_info.get("hasNextPage"), Some(Json::Bool(true))) {
+      break;
+    }
+    after = Some(
+      page_info
+        .get("endCursor")
+        .and_then(Json::as_str)
+        .ok_or_else(|| "files の次ページ cursor がありません。".to_owned())?
+        .to_owned(),
+    );
+  }
+
+  if let Some(expected) = expected_total {
+    if total_nodes != expected {
+      return Err(format!("PR #{number} の変更ファイル一覧を全件取得できません（{total_nodes}/{expected}）。"));
+    }
+  }
+  Ok(files)
+}
+
+fn is_only_issue_or_pr_not_found(errors: &Json) -> bool {
+  let Some(items) = errors.as_array() else {
+    return false;
+  };
+  if items.is_empty() {
+    return false;
+  }
+  items.iter().all(|entry| {
+    let is_not_found = entry.get("type").and_then(Json::as_str) == Some("NOT_FOUND");
+    let path_matches = entry.get("path").and_then(Json::as_array).is_some_and(|path| {
+      path.len() == 2 && path[0].as_str() == Some("repository") && path[1].as_str() == Some("issueOrPullRequest")
+    });
+    is_not_found && path_matches
+  })
+}
+
 fn fetch_issue_has_bug_label(owner: &str, name: &str, issue_number: u64) -> Result<bool, String> {
   let vars = vec![
     ("owner", owner.to_owned(), false),
     ("name", name.to_owned(), false),
     ("number", issue_number.to_string(), true),
   ];
-  let data = gh_graphql(ISSUE_LABELS_QUERY, &vars)?;
-  let Some(issue) = data.get("repository").and_then(|r| r.get("issue")) else {
+  let (success, parsed, stderr) = gh_graphql_raw(ISSUE_LABELS_QUERY, &vars)?;
+  if let Some(errors) = parsed.get("errors") {
+    if !matches!(errors, Json::Null) {
+      if is_only_issue_or_pr_not_found(errors) {
+        return Ok(false);
+      }
+      return Err(format!("GraphQL エラー: {}", stderr.trim()));
+    }
+  }
+  if !success {
+    return Err(format!("gh api graphql が失敗しました: {}", stderr.trim()));
+  }
+  let Some(node) = parsed.get("data").and_then(|d| d.get("repository")).and_then(|r| r.get("issueOrPullRequest"))
+  else {
     return Ok(false);
   };
-  if matches!(issue, Json::Null) {
+  if matches!(node, Json::Null) {
     return Ok(false);
   }
-  let labels = issue.get("labels").ok_or_else(|| format!("issue #{issue_number} の labels を取得できません。"))?;
+  if node.get("__typename").and_then(Json::as_str) != Some("Issue") {
+    return Ok(false);
+  }
+  let labels = node.get("labels").ok_or_else(|| format!("issue #{issue_number} の labels を取得できません。"))?;
   let total = json_usize(labels.get("totalCount"))
     .ok_or_else(|| format!("issue #{issue_number} の labels.totalCount が不正です。"))?;
   let nodes = labels
@@ -601,7 +723,7 @@ fn fetch_issue_has_bug_label(owner: &str, name: &str, issue_number: u64) -> Resu
   Ok(nodes.iter().any(|l| l.get("name").and_then(Json::as_str) == Some(BUG_LABEL)))
 }
 
-fn gh_graphql(query: &str, vars: &[(&str, String, bool)]) -> Result<Json, String> {
+fn gh_graphql_raw(query: &str, vars: &[(&str, String, bool)]) -> Result<(bool, Json, String), String> {
   let mut cmd = Command::new("gh");
   cmd.args(["api", "graphql", "-f", &format!("query={query}")]);
   for (key, value, is_typed) in vars {
@@ -610,12 +732,17 @@ fn gh_graphql(query: &str, vars: &[(&str, String, bool)]) -> Result<Json, String
   }
   let output = cmd.output().map_err(|err| format!("gh api graphql を起動できません: {err}"))?;
   let stdout = String::from_utf8_lossy(&output.stdout);
-  let stderr = String::from_utf8_lossy(&output.stderr);
+  let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
   let parsed = Json::read("gh api graphql", &stdout).map_err(|err| {
     let detail = if stderr.trim().is_empty() { err.to_string() } else { stderr.trim().to_owned() };
     format!("GraphQL 応答 JSON の解析に失敗: {detail}")
   })?;
-  if !output.status.success() {
+  Ok((output.status.success(), parsed, stderr))
+}
+
+fn gh_graphql(query: &str, vars: &[(&str, String, bool)]) -> Result<Json, String> {
+  let (success, parsed, stderr) = gh_graphql_raw(query, vars)?;
+  if !success {
     return Err(format!("gh api graphql が失敗しました: {}", stderr.trim()));
   }
   if let Some(errors) = parsed.get("errors") {
@@ -640,308 +767,22 @@ fn json_usize(value: Option<&Json>) -> Option<usize> {
   }
 }
 
-fn extract_closing_issue_refs(text: &str, repo: &str) -> BTreeSet<u64> {
-  let bytes = text.as_bytes();
-  let repo_bytes = repo.as_bytes();
-  let mut refs = BTreeSet::new();
-  let mut start = 0usize;
-  while let Some(found) = next_closing_issue_ref(bytes, repo_bytes, start) {
-    refs.insert(found.issue_number);
-    start = found.next_pos;
-  }
-  refs
-}
-
-fn strip_html_comments_and_fences(body: &str) -> Vec<String> {
-  // Remove HTML comments first.
-  let mut cleaned = String::with_capacity(body.len());
-  let bytes = body.as_bytes();
-  let mut i = 0usize;
-  while i < bytes.len() {
-    if bytes[i..].starts_with(b"<!--") {
-      if let Some(rel_end) = body[i + 4..].find("-->") {
-        i = i + 4 + rel_end + 3;
-        continue;
-      } else {
-        break;
-      }
-    }
-    let ch = body[i..].chars().next().unwrap_or('\0');
-    cleaned.push(ch);
-    i += ch.len_utf8();
-  }
-
-  let mut lines = Vec::new();
-  let mut fence: Option<(char, usize)> = None;
-  for line in cleaned.lines() {
-    let trimmed_start = line.trim_start_matches(' ');
-    let leading_spaces = line.len() - trimmed_start.len();
-    if let Some((fch, flen)) = fence {
-      if leading_spaces <= 3 {
-        let count = trimmed_start.chars().take_while(|&c| c == fch).count();
-        let rest = &trimmed_start[count..];
-        if count >= flen && rest.chars().all(|c| c == ' ' || c == '\t' || c == '\r') {
-          fence = None;
-        }
-      }
-      continue;
-    }
-    if leading_spaces <= 3 {
-      if let Some(first) = trimmed_start.chars().next() {
-        if first == '`' || first == '~' {
-          let count = trimmed_start.chars().take_while(|&c| c == first).count();
-          let rest = &trimmed_start[count..];
-          if count >= 3 && (first != '`' || !rest.contains('`')) {
-            fence = Some((first, count));
-            continue;
-          }
-        }
-      }
-    }
-    lines.push(line.to_owned());
-  }
-  lines
-}
-
-fn body_has_mbt_or_shift_left_declaration(body: &str) -> bool {
-  for line in strip_html_comments_and_fences(body) {
-    let trimmed = strip_list_marker(&line);
-    if heading_text(&line) == Some(SHIFT_LEFT_HEADING) {
-      return true;
-    }
-    if trimmed.starts_with("MBT #") || trimmed.starts_with("MBT 対象外") {
-      return true;
-    }
-  }
-  false
-}
-
-fn heading_level_and_text(line: &str) -> Option<(usize, &str)> {
-  let trimmed_start = line.trim_start_matches(' ');
-  if line.len() - trimmed_start.len() > 3 {
-    return None;
-  }
-  let hashes = trimmed_start.bytes().take_while(|&b| b == b'#').count();
-  if hashes == 0 || hashes > 6 {
-    return None;
-  }
-  let rest = &trimmed_start[hashes..];
-  if !rest.starts_with(' ') && !rest.starts_with('\t') {
-    return None;
-  }
-  let text = rest.trim().trim_end_matches('#').trim();
-  Some((hashes, text))
-}
-
-fn heading_text(line: &str) -> Option<&str> {
-  heading_level_and_text(line).map(|(_, text)| text)
-}
-
-fn strip_list_marker(line: &str) -> &str {
-  let trimmed = line.trim_start_matches(' ');
-  if let Some(rest) =
-    trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")).or_else(|| trimmed.strip_prefix("+ "))
-  {
-    return rest.trim_start();
-  }
-  let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
-  if digits > 0 && trimmed[digits..].starts_with(". ") {
-    return trimmed[digits + 2..].trim_start();
-  }
-  trimmed
-}
-
-fn parse_entry_line(line: &str) -> Option<(&'static str, u64, String)> {
-  let stripped = strip_list_marker(line);
-  let (kind, rest) = if let Some(r) = stripped.strip_prefix("段") {
-    ("段", r)
-  } else if let Some(r) = stripped.strip_prefix("足す検査") {
-    ("足す検査", r)
-  } else {
-    let r = stripped.strip_prefix("足さない理由")?;
-    ("足さない理由", r)
-  };
-  let rest = rest.trim_start();
-  let rest = rest.strip_prefix('#')?;
-  let digit_len = rest.bytes().take_while(u8::is_ascii_digit).count();
-  if digit_len == 0 {
-    return None;
-  }
-  let issue: u64 = rest[..digit_len].parse().ok()?;
-  let after_num = &rest[digit_len..];
-  let after_num = after_num.trim_start();
-  let value =
-    after_num.strip_prefix(':').or_else(|| after_num.strip_prefix('：')).unwrap_or(after_num).trim().to_owned();
-  Some((kind, issue, value))
-}
-
-fn parse_shift_left_section(body: &str) -> ParsedShiftLeft {
-  let mut has_heading = false;
-  let mut section_level: Option<usize> = None;
-  let mut stages: BTreeMap<u64, Vec<String>> = BTreeMap::new();
-  let mut checks: BTreeMap<u64, Vec<String>> = BTreeMap::new();
-  let mut reasons: BTreeMap<u64, Vec<String>> = BTreeMap::new();
-
-  for line in strip_html_comments_and_fences(body) {
-    if let Some((level, text)) = heading_level_and_text(&line) {
-      if let Some(active) = section_level {
-        if level <= active {
-          break;
-        }
-      } else if text == SHIFT_LEFT_HEADING {
-        has_heading = true;
-        section_level = Some(level);
-        continue;
-      }
-    }
-    if section_level.is_some() {
-      if let Some((kind, issue, value)) = parse_entry_line(&line) {
-        match kind {
-          | "段" => stages.entry(issue).or_default().push(value),
-          | "足す検査" => checks.entry(issue).or_default().push(value),
-          | "足さない理由" => reasons.entry(issue).or_default().push(value),
-          | _ => {},
-        }
-      }
-    }
-  }
-
-  ParsedShiftLeft { has_heading, stages, checks, reasons }
-}
-
-fn is_nothing_text(text: &str) -> bool {
-  let trimmed =
-    text.trim().trim_matches(|c| matches!(c, '（' | '）' | '(' | ')' | '「' | '」' | '。' | '.' | ' ' | '\t'));
-  if trimmed.is_empty() {
-    return true;
-  }
-  let stripped = trimmed.strip_prefix("特に").unwrap_or(trimmed);
-  if matches!(stripped, "なし" | "無し" | "ない") {
-    return true;
-  }
-  let lower = stripped.to_ascii_lowercase();
-  matches!(lower.as_str(), "n/a" | "na" | "none") || stripped.chars().all(|c| c == '-')
-}
-
-fn extract_backtick_spans(text: &str) -> Vec<String> {
-  let mut spans = Vec::new();
-  let mut parts = text.split('`');
-  let _ = parts.next();
-  while let Some(code) = parts.next() {
-    if parts.next().is_some() {
-      let trimmed = code.trim();
-      if !trimmed.is_empty() {
-        spans.push(trimmed.to_owned());
-      }
-    }
-  }
-  spans
-}
-
-fn extract_other_issue_refs(text: &str, own_issue: u64) -> Vec<u64> {
-  let bytes = text.as_bytes();
-  let mut found = BTreeSet::new();
-  let mut i = 0usize;
-  while i < bytes.len() {
-    if bytes[i] == b'#' {
-      let prev_ok = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_' || bytes[i - 1] == b'/');
-      if prev_ok {
-        let mut j = i + 1;
-        while j < bytes.len() && bytes[j].is_ascii_digit() {
-          j += 1;
-        }
-        if j > i + 1 && (j == bytes.len() || !(bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_')) {
-          if let Ok(num) = text[i + 1..j].parse::<u64>() {
-            if num > 0 && num != own_issue {
-              found.insert(num);
-            }
-          }
-        }
-        i = j;
-        continue;
-      }
-    }
-    i += 1;
-  }
-  found.into_iter().collect()
-}
-
-fn check_entry_has_evidence(issue: u64, text: &str, changed_files: &BTreeSet<String>) -> bool {
-  if is_nothing_text(text) {
-    return false;
-  }
-  if !extract_other_issue_refs(text, issue).is_empty() {
-    return true;
-  }
-  extract_backtick_spans(text).iter().any(|span| changed_files.contains(span))
-}
-
-fn evaluate_issue_shift_left(
-  issue: u64,
-  parsed: &ParsedShiftLeft,
-  changed_files: &BTreeSet<String>,
-) -> (ShiftLeftVerdict, String) {
-  let stages = parsed.stages.get(&issue).map(Vec::as_slice).unwrap_or(&[]);
-  let checks = parsed.checks.get(&issue).map(Vec::as_slice).unwrap_or(&[]);
-  let reasons = parsed.reasons.get(&issue).map(Vec::as_slice).unwrap_or(&[]);
-
-  let stage_count = u32::try_from(stages.len()).unwrap_or(u32::MAX);
-  let stage_valid = !stages.is_empty() && stages.iter().all(|s| ShiftLeftStage::parse(s.trim().as_bytes()).is_some());
-  let has_check_entry = !checks.is_empty();
-  let check_has_evidence = has_check_entry && checks.iter().all(|c| check_entry_has_evidence(issue, c, changed_files));
-  let has_reason_entry = !reasons.is_empty();
-  let reason_valid = has_reason_entry && reasons.iter().all(|r| !is_nothing_text(r));
-
-  let verdict = decide_shift_left(ShiftLeftInput::new(
-    parsed.has_heading,
-    stage_count,
-    stage_valid,
-    has_check_entry,
-    check_has_evidence,
-    has_reason_entry,
-    reason_valid,
-  ));
-
-  let detail = match verdict {
-    | ShiftLeftVerdict::PassWithCheck => format!("段: {} / 足す検査あり", stages.join("・")),
-    | ShiftLeftVerdict::PassWithReason => format!("段: {} / 足さない理由あり（人手確認対象）", stages.join("・")),
-    | ShiftLeftVerdict::FailMissingHeading => format!("見出し `{SHIFT_LEFT_HEADING}` がありません"),
-    | ShiftLeftVerdict::FailMissingStage => format!("`段 #{issue}:` がありません"),
-    | ShiftLeftVerdict::FailDuplicateStage => format!("`段 #{issue}:` が複数行あります（1 つだけ記載してください）"),
-    | ShiftLeftVerdict::FailInvalidStage => {
-      format!(
-        "段 `{}` は許可された 7 段階（設計・Spec・Quint・静的検査・試験の強さ・レビュー・CI・運用）外です",
-        stages.join("・")
-      )
-    },
-    | ShiftLeftVerdict::FailConflictingCheckAndReason => {
-      "`足す検査` と `足さない理由` の両方が記載されています".to_owned()
-    },
-    | ShiftLeftVerdict::FailMissingCheckAndReason => {
-      format!("`足す検査 #{issue}:` も `足さない理由 #{issue}:` もありません")
-    },
-    | ShiftLeftVerdict::FailInvalidCheckEvidence => {
-      format!("`足す検査 #{issue}:` にこの PR の差分ファイルパス（バッククォート囲み）または別 issue 番号（#{issue} 以外）がありません")
-    },
-    | ShiftLeftVerdict::FailInvalidReason => format!("`足さない理由 #{issue}:` が空または「なし」のみです"),
-  };
-
-  (verdict, detail)
-}
-
-fn collect_changed_files(root: &Path, base: Option<&str>, head: Option<&str>) -> Result<BTreeSet<String>, String> {
-  let Some(base_ref) = base else {
-    return Ok(BTreeSet::new());
-  };
+fn collect_changed_files_git(root: &Path, base_ref: &str, head: Option<&str>) -> Result<BTreeSet<String>, String> {
   let head_ref = head.unwrap_or("HEAD");
   let range = format!("{base_ref}...{head_ref}");
   let mut cmd = Command::new("git");
-  cmd.current_dir(root).args(["diff", "--name-only", &range]);
+  cmd.current_dir(root).args(["-c", "core.quotepath=false", "diff", "--name-only", &range]);
   let output = cmd.output().map_err(|err| format!("git diff --name-only を起動できません: {err}"))?;
   if !output.status.success() {
     // merge_group 等で 3-dot が使えない場合は 2-dot へフォールバック。
     let mut fallback = Command::new("git");
-    fallback.current_dir(root).args(["diff", "--name-only", &format!("{base_ref}..{head_ref}")]);
+    fallback.current_dir(root).args([
+      "-c",
+      "core.quotepath=false",
+      "diff",
+      "--name-only",
+      &format!("{base_ref}..{head_ref}"),
+    ]);
     let fb_out = fallback.output().map_err(|err| format!("git diff --name-only (2-dot) を起動できません: {err}"))?;
     if !fb_out.status.success() {
       return Err(String::from_utf8_lossy(&fb_out.stderr).trim().to_owned());

@@ -185,7 +185,7 @@ fn triage_skips_non_bug_pr_and_ignores_backtick_fenced_and_other_repo_refs() {
   write_gh_stub(
     &bin,
     &format!(
-      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"issue(number:\"* ]]; then echo 'unexpected issue query' >&2; exit 1; fi\nprintf '%s' '{json}'\n"
+      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"issueOrPullRequest(\"* ]]; then echo 'unexpected issue query' >&2; exit 1; fi\nprintf '%s' '{json}'\n"
     ),
   );
 
@@ -229,12 +229,11 @@ fn full_url_same_repo_closing_bug_issue_triggers_shift_left_enforcement() {
     &[],
     &[],
   );
-  let issue_json =
-    r#"{"data":{"repository":{"issue":{"number":123,"labels":{"totalCount":1,"nodes":[{"name":"bug"}]}}}}}"#;
+  let issue_json = r#"{"data":{"repository":{"issueOrPullRequest":{"__typename":"Issue","number":123,"labels":{"totalCount":1,"nodes":[{"name":"bug"}]}}}}}"#;
   write_gh_stub(
     &bin,
     &format!(
-      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"issue(number:\"* ]]; then printf '%s' '{issue_json}'; else printf '%s' '{pr_json}'; fi\n"
+      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"issueOrPullRequest(\"* ]]; then printf '%s' '{issue_json}'; else printf '%s' '{pr_json}'; fi\n"
     ),
   );
 
@@ -398,4 +397,274 @@ fn github_api_failure_fails_closed_with_exit_2() {
     ],
   );
   assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn not_found_issue_or_pr_reference_skips_cleanly_while_other_graphql_error_fails_closed() {
+  let tmp = TempDir::new("not-found-b1");
+  let bin = tmp.path.join("bin");
+  let gh_output = tmp.path.join("github_output.txt");
+
+  // Case 1: GraphQL returns NOT_FOUND + exit 1 for non-existent issue #99999 -> must skip cleanly (exit 0).
+  let pr_json = pr_graphql_json(
+    146,
+    "fix: references nonexistent #99999",
+    "Fixes #99999",
+    "2026-12-09T03:00:00Z",
+    "head146",
+    &[],
+    &[],
+  );
+  let not_found_json = r#"{"data":{"repository":{"issueOrPullRequest":null}},"errors":[{"type":"NOT_FOUND","path":["repository","issueOrPullRequest"],"message":"Could not resolve to an issue or pull request with the number of 99999."}]}"#;
+  write_gh_stub(
+    &bin,
+    &format!(
+      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"issueOrPullRequest(\"* ]]; then printf '%s' '{not_found_json}'; exit 1; else printf '%s' '{pr_json}'; fi\n"
+    ),
+  );
+  let out = run_bug_pr_mbt(
+    &bin,
+    &[
+      "triage",
+      "--event",
+      "pull_request",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "146",
+      "--expect-head",
+      "head146",
+      "--since",
+      "2026-12-09T00:00:00Z",
+      "--github-output",
+      gh_output.to_str().expect("utf8"),
+    ],
+  );
+  assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+  let output_content = fs::read_to_string(&gh_output).expect("read github output");
+  assert!(output_content.contains("judge=false"), "expected judge=false, got: {output_content}");
+
+  // Case 2: Non-NOT_FOUND GraphQL error (FORBIDDEN) + exit 1 -> must still Fail Closed (exit 2).
+  let forbidden_json = r#"{"data":null,"errors":[{"type":"FORBIDDEN","path":["repository","issueOrPullRequest"],"message":"Resource not accessible by integration"}]}"#;
+  write_gh_stub(
+    &bin,
+    &format!(
+      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"issueOrPullRequest(\"* ]]; then printf '%s' '{forbidden_json}'; exit 1; else printf '%s' '{pr_json}'; fi\n"
+    ),
+  );
+  let out_forbidden = run_bug_pr_mbt(
+    &bin,
+    &[
+      "triage",
+      "--event",
+      "pull_request",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "146",
+      "--expect-head",
+      "head146",
+      "--since",
+      "2026-12-09T00:00:00Z",
+    ],
+  );
+  assert_eq!(out_forbidden.status.code(), Some(2), "expected Fail Closed exit 2");
+}
+
+#[test]
+fn workflow_dispatch_without_base_fetches_changed_files_via_graphql() {
+  let tmp = TempDir::new("wf-dispatch");
+  let bin = tmp.path.join("bin");
+  let body = "\
+Closes #123
+
+## 未然に防げなかった理由（シフトレフト）
+
+- 段 #123: 試験の強さ
+- 足す検査 #123: ``tests/regression.rs`` に回帰テストを追加
+";
+  let pr_json = pr_graphql_json(
+    147,
+    "fix: workflow_dispatch check",
+    body,
+    "2026-12-09T03:00:00Z",
+    "head147",
+    &["bug"],
+    &[(123, "ideo-plus/fraktory", &["bug"])],
+  );
+  let files_json = r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"path":"tests/regression.rs"}]}}}}}"#;
+  write_gh_stub(
+    &bin,
+    &format!(
+      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"files(first: 100\"* ]]; then printf '%s' '{files_json}'; else printf '%s' '{pr_json}'; fi\n"
+    ),
+  );
+
+  // Notice: no --base or --head passed (matching workflow_dispatch)!
+  let out = run_bug_pr_mbt(
+    &bin,
+    &[
+      "judge",
+      "--event",
+      "workflow_dispatch",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "147",
+      "--since",
+      "2026-12-09T00:00:00Z",
+    ],
+  );
+  assert_eq!(
+    out.status.code(),
+    Some(0),
+    "stdout: {}\nstderr: {}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+}
+
+#[test]
+fn cross_repo_same_issue_number_does_not_suppress_same_repo_bug_check() {
+  let tmp = TempDir::new("cross-repo-same-num");
+  let bin = tmp.path.join("bin");
+  let repo = tmp.path.join("repo");
+  let (base_sha, head_sha) = init_git_repo_with_diff(&repo, "tests/regression.rs");
+
+  // closingIssuesReferences contains other/repo#42 (non-bug), while PR body has `Closes #42` (same-repo bug).
+  let pr_json = pr_graphql_json(
+    148,
+    "fix: cross-repo collision",
+    "Closes #42\n\nNo shift-left section.",
+    "2026-12-09T03:00:00Z",
+    &head_sha,
+    &[],
+    &[(42, "other/repo", &[])],
+  );
+  let issue_json = r#"{"data":{"repository":{"issueOrPullRequest":{"__typename":"Issue","number":42,"labels":{"totalCount":1,"nodes":[{"name":"bug"}]}}}}}"#;
+  write_gh_stub(
+    &bin,
+    &format!(
+      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"issueOrPullRequest(\"* ]]; then printf '%s' '{issue_json}'; else printf '%s' '{pr_json}'; fi\n"
+    ),
+  );
+
+  let out = run_bug_pr_mbt(
+    &bin,
+    &[
+      "judge",
+      "--event",
+      "pull_request",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "148",
+      "--base",
+      &base_sha,
+      "--head",
+      &head_sha,
+      "--expect-head",
+      &head_sha,
+      "--since",
+      "2026-12-09T00:00:00Z",
+      "--root",
+      repo.to_str().expect("utf8"),
+    ],
+  );
+  assert_eq!(
+    out.status.code(),
+    Some(1),
+    "expected same-repo #42 bug to be enforced (exit 1), stdout: {}",
+    String::from_utf8_lossy(&out.stdout)
+  );
+}
+
+#[test]
+fn unclosed_html_comment_inside_fenced_code_block_does_not_hide_shift_left_section() {
+  let tmp = TempDir::new("fence-html-comment");
+  let bin = tmp.path.join("bin");
+  let repo = tmp.path.join("repo");
+  let (base_sha, head_sha) = init_git_repo_with_diff(&repo, "tests/regression.rs");
+
+  let body = "\
+Closes #123
+
+```html
+<!-- unclosed comment inside code block
+```
+
+## 未然に防げなかった理由（シフトレフト）
+
+- 段 #123: 試験の強さ
+- 足す検査 #123: `tests/regression.rs` に回帰テストを追加
+";
+  let pr_json = pr_graphql_json(
+    149,
+    "fix: fence with unclosed html comment",
+    body,
+    "2026-12-09T03:00:00Z",
+    &head_sha,
+    &["bug"],
+    &[(123, "ideo-plus/fraktory", &["bug"])],
+  );
+  write_gh_stub(&bin, &format!("#!/usr/bin/env bash\nprintf '%s' '{pr_json}'\n"));
+
+  let out = run_bug_pr_mbt(
+    &bin,
+    &[
+      "judge",
+      "--event",
+      "pull_request",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "149",
+      "--base",
+      &base_sha,
+      "--head",
+      &head_sha,
+      "--expect-head",
+      &head_sha,
+      "--since",
+      "2026-12-09T00:00:00Z",
+      "--root",
+      repo.to_str().expect("utf8"),
+    ],
+  );
+  assert_eq!(
+    out.status.code(),
+    Some(0),
+    "stdout: {}\nstderr: {}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+}
+
+#[test]
+fn triage_fails_closed_when_github_output_is_unwritable() {
+  let tmp = TempDir::new("unwritable-output");
+  let bin = tmp.path.join("bin");
+  let pr_json = pr_graphql_json(150, "docs: ok", "No bug.", "2026-12-09T03:00:00Z", "head150", &[], &[]);
+  write_gh_stub(&bin, &format!("#!/usr/bin/env bash\nprintf '%s' '{pr_json}'\n"));
+
+  // Pass a directory path as --github-output so opening it for append fails.
+  let out = run_bug_pr_mbt(
+    &bin,
+    &[
+      "triage",
+      "--event",
+      "pull_request",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "150",
+      "--expect-head",
+      "head150",
+      "--since",
+      "2026-12-09T00:00:00Z",
+      "--github-output",
+      tmp.path.to_str().expect("utf8"),
+    ],
+  );
+  assert_eq!(out.status.code(), Some(2), "expected Fail Closed exit 2 on unwritable GITHUB_OUTPUT");
 }

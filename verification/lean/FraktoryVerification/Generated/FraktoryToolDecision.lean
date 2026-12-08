@@ -8071,8 +8071,93 @@ def workflow.bug_pr_mbt.issue_ref.line_end
   (bytes : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
   workflow.bug_pr_mbt.issue_ref.line_end_loop bytes start
 
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 88:4-91:5 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (scan : Std.Usize)
+  (spaces : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if scan < «end»
+  then
+    let i ← Slice.index_usize bytes scan
+    if i = 32#u8
+    then
+      if spaces < 3#usize
+      then
+        let scan1 ← scan + 1#usize
+        let spaces1 ← spaces + 1#usize
+        ok (cont (scan1, spaces1))
+      else ok (done scan)
+    else ok (done scan)
+  else ok (done scan)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 88:4-91:5 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0_loop0
+  (bytes : Slice Std.U8) («end» : Std.Usize) (scan : Std.Usize)
+  (spaces : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (scan1, spaces1) =>
+      workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0_loop0.body bytes
+      «end» scan1 spaces1)
+    (scan, spaces)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 85:2-101:3 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let scan ←
+    workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0_loop0 bytes «end»
+      i 0#usize
+  if scan < «end»
+  then
+    let i1 ← Slice.index_usize bytes scan
+    if i1 = 62#u8
+    then
+      let scan1 ← scan + 1#usize
+      if scan1 < «end»
+      then
+        let i2 ← Slice.index_usize bytes scan1
+        if i2 = 32#u8
+        then let scan2 ← scan1 + 1#usize
+             ok (cont scan2)
+        else ok (cont scan1)
+      else ok (cont scan1)
+    else ok (done i)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 85:2-101:3 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun i1 => workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0.body
+      bytes «end» i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_quote_prefixes]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 83:0-102:1 -/
+@[reducible]
+def workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes
+  (bytes : Slice Std.U8) (line_start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes_loop0 bytes «end»
+    line_start
+
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 89:2-92:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 111:2-114:3 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop0.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
@@ -8094,7 +8179,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop0.body
   else ok (done i)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 89:2-92:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 111:2-114:3 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop0
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
@@ -8108,7 +8193,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop0
     (i, spaces)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 1:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 101:2-104:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 123:2-126:3 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop1.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (ch : Std.U8) (i : Std.Usize)
@@ -8127,7 +8212,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop1.body
   else ok (done (i, count))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 1:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 101:2-104:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 123:2-126:3 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop1
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) (ch : Std.U8)
@@ -8140,7 +8225,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop1
     (i, count)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 2:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 111:4-119:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 133:4-141:1 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop2.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (ch : Std.U8)
@@ -8157,7 +8242,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop2.body
   else ok (done (some (ch, count)))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 2:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 111:4-119:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 133:4-141:1 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop2
   (bytes : Slice Std.U8) («end» : Std.Usize) (ch : Std.U8)
@@ -8170,7 +8255,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop2
     rest
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 3:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 101:2-104:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 123:2-126:3 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop3.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (ch : Std.U8) (i : Std.Usize)
@@ -8189,7 +8274,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop3.body
   else ok (done (i, count))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 3:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 101:2-104:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 123:2-126:3 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop3
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) (ch : Std.U8)
@@ -8202,7 +8287,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop3
     (i, count)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop body 4:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 111:4-119:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 133:4-141:1 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop4.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (ch : Std.U8)
@@ -8219,7 +8304,7 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop4.body
   else ok (done (some (ch, count)))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]: loop 4:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 111:4-119:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 133:4-141:1 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.opening_fence_loop4
   (bytes : Slice Std.U8) («end» : Std.Usize) (ch : Std.U8)
@@ -8232,26 +8317,27 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence_loop4
     rest
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::opening_fence]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 85:0-119:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 107:0-141:1 -/
 def workflow.bug_pr_mbt.issue_ref.opening_fence
   (bytes : Slice Std.U8) (line_start : Std.Usize) :
   Result (Option (Std.U8 × Std.Usize))
   := do
   let «end» ← workflow.bug_pr_mbt.issue_ref.line_end bytes line_start
   let i ←
-    workflow.bug_pr_mbt.issue_ref.opening_fence_loop0 bytes «end» line_start
-      0#usize
-  if i >= «end»
+    workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes bytes line_start «end»
+  let i1 ←
+    workflow.bug_pr_mbt.issue_ref.opening_fence_loop0 bytes «end» i 0#usize
+  if i1 >= «end»
   then ok none
   else
-    let ch ← Slice.index_usize bytes i
+    let ch ← Slice.index_usize bytes i1
     if ch != 96#u8
     then
       if ch != 126#u8
       then ok none
       else
-        let (i1, count) ←
-          workflow.bug_pr_mbt.issue_ref.opening_fence_loop1 bytes «end» i ch
+        let (i2, count) ←
+          workflow.bug_pr_mbt.issue_ref.opening_fence_loop1 bytes «end» i1 ch
             0#usize
         if count < 3#usize
         then ok none
@@ -8259,11 +8345,11 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence
           if ch = 96#u8
           then
             workflow.bug_pr_mbt.issue_ref.opening_fence_loop2 bytes «end» ch
-              count i1
+              count i2
           else ok (some (ch, count))
     else
-      let (i1, count) ←
-        workflow.bug_pr_mbt.issue_ref.opening_fence_loop3 bytes «end» i ch
+      let (i2, count) ←
+        workflow.bug_pr_mbt.issue_ref.opening_fence_loop3 bytes «end» i1 ch
           0#usize
       if count < 3#usize
       then ok none
@@ -8271,11 +8357,11 @@ def workflow.bug_pr_mbt.issue_ref.opening_fence
         if ch = 96#u8
         then
           workflow.bug_pr_mbt.issue_ref.opening_fence_loop4 bytes «end» ch
-            count i1
+            count i2
         else ok (some (ch, count))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 126:2-129:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 148:2-151:3 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
@@ -8297,7 +8383,7 @@ def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0.body
   else ok (done i)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 126:2-129:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 148:2-151:3 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize)
@@ -8311,7 +8397,7 @@ def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0
     (i, spaces)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop body 1:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 131:2-134:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 153:2-156:3 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1.body
   (bytes : Slice Std.U8) (fence_ch : Std.U8) («end» : Std.Usize)
@@ -8330,7 +8416,7 @@ def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1.body
   else ok (done (i, count))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop 1:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 131:2-134:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 153:2-156:3 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1
   (bytes : Slice Std.U8) (fence_ch : Std.U8) («end» : Std.Usize)
@@ -8344,7 +8430,7 @@ def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1
     (i, count)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop body 2:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 138:2-146:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 160:2-168:1 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
@@ -8368,7 +8454,7 @@ def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2.body
   else ok (done true)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]: loop 2:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 138:2-146:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 160:2-168:1 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
@@ -8380,7 +8466,7 @@ def workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2
     i
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::is_closing_fence]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 122:0-146:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 144:0-168:1 -/
 def workflow.bug_pr_mbt.issue_ref.is_closing_fence
   (bytes : Slice Std.U8) (line_start : Std.Usize) (fence_ch : Std.U8)
   (min_len : Std.Usize) :
@@ -8388,17 +8474,19 @@ def workflow.bug_pr_mbt.issue_ref.is_closing_fence
   := do
   let «end» ← workflow.bug_pr_mbt.issue_ref.line_end bytes line_start
   let i ←
-    workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0 bytes «end»
-      line_start 0#usize
-  let (i1, count) ←
+    workflow.bug_pr_mbt.issue_ref.skip_quote_prefixes bytes line_start «end»
+  let i1 ←
+    workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop0 bytes «end» i
+      0#usize
+  let (i2, count) ←
     workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop1 bytes fence_ch «end»
-      i 0#usize
+      i1 0#usize
   if count < min_len
   then ok false
-  else workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2 bytes «end» i1
+  else workflow.bug_pr_mbt.issue_ref.is_closing_fence_loop2 bytes «end» i2
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_fenced_block]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 154:2-163:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 176:2-185:1 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.skip_fenced_block_loop.body
   (bytes : Slice Std.U8) (fence_ch : Std.U8) (fence_len : Std.Usize)
@@ -8424,7 +8512,7 @@ def workflow.bug_pr_mbt.issue_ref.skip_fenced_block_loop.body
        ok (done after_line)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_fenced_block]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 154:2-163:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 176:2-185:1 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.skip_fenced_block_loop
   (bytes : Slice Std.U8) (fence_ch : Std.U8) (fence_len : Std.Usize)
@@ -8437,7 +8525,7 @@ def workflow.bug_pr_mbt.issue_ref.skip_fenced_block_loop
     pos
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_fenced_block]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 149:0-163:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 171:0-185:1 -/
 def workflow.bug_pr_mbt.issue_ref.skip_fenced_block
   (bytes : Slice Std.U8) (line_start : Std.Usize) (fence_ch : Std.U8)
   (fence_len : Std.Usize) :
@@ -8452,7 +8540,7 @@ def workflow.bug_pr_mbt.issue_ref.skip_fenced_block
     pos1
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 171:2-174:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 194:2-197:3 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop0.body
   (bytes : Slice Std.U8) (tick_count : Std.Usize) (i : Std.Usize) :
@@ -8471,7 +8559,7 @@ def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop0.body
   else ok (done (tick_count, i))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 171:2-174:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 194:2-197:3 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop0
   (bytes : Slice Std.U8) (tick_count : Std.Usize) (i : Std.Usize) :
@@ -8484,9 +8572,45 @@ def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop0
     (tick_count, i)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop body 2:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 179:6-182:7 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 202:6-204:7 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0.body
+  (bytes : Slice Std.U8) (next : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if next < i
+  then
+    let i1 ← Slice.index_usize bytes next
+    if i1 = 32#u8
+    then let next1 ← next + 1#usize
+         ok (cont next1)
+    else
+      if i1 = 9#u8
+      then let next1 ← next + 1#usize
+           ok (cont next1)
+      else
+        if i1 = 13#u8
+        then let next1 ← next + 1#usize
+             ok (cont next1)
+        else ok (done next)
+  else ok (done next)
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 2:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 202:6-204:7 -/
+@[rust_loop]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0
+  (bytes : Slice Std.U8) (next : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun next1 =>
+      workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0.body
+      bytes next1)
+    next
+
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop body 3:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 214:6-217:7 -/
+@[rust_loop_body]
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop1.body
   (bytes : Slice Std.U8) (i : Std.Usize) (close_count : Std.Usize) :
   Result (ControlFlow (Std.Usize × Std.Usize) (Std.Usize × Std.Usize))
   := do
@@ -8502,21 +8626,21 @@ def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0.body
     else ok (done (i, close_count))
   else ok (done (i, close_count))
 
-/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 2:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 179:6-182:7 -/
+/-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 3:
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 214:6-217:7 -/
 @[rust_loop]
-def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0
+def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop1
   (bytes : Slice Std.U8) (i : Std.Usize) (close_count : Std.Usize) :
   Result (Std.Usize × Std.Usize)
   := do
   loop
     (fun (i1, close_count1) =>
-      workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0.body
+      workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop1.body
       bytes i1 close_count1)
     (i, close_count)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop body 1:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 176:2-191:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 199:2-226:1 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1.body
   (bytes : Slice Std.U8) (tick_count : Std.Usize) (after_open : Std.Usize)
@@ -8527,20 +8651,57 @@ def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1.body
   if i < i1
   then
     let i2 ← Slice.index_usize bytes i
-    if i2 = 96#u8
+    if i2 = 10#u8
     then
-      let (i3, close_count) ←
-        workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0 bytes i
-          0#usize
-      if close_count = tick_count
-      then ok (done i3)
-      else ok (cont i3)
-    else let i3 ← i + 1#usize
-         ok (cont i3)
+      let next ← i + 1#usize
+      let next1 ←
+        workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop0 bytes
+          next
+      let i3 := Slice.len bytes
+      if next1 < i3
+      then
+        let i4 ← Slice.index_usize bytes next1
+        if i4 = 10#u8
+        then ok (done after_open)
+        else
+          let i5 := Slice.len bytes
+          if next1 < i5
+          then
+            let i6 ← i + 1#usize
+            let o ← workflow.bug_pr_mbt.issue_ref.opening_fence bytes i6
+            let b := core.option.Option.is_some o
+            if b
+            then ok (done after_open)
+            else ok (cont i6)
+          else let i6 ← i + 1#usize
+               ok (cont i6)
+      else
+        let i4 := Slice.len bytes
+        if next1 < i4
+        then
+          let i5 ← i + 1#usize
+          let o ← workflow.bug_pr_mbt.issue_ref.opening_fence bytes i5
+          let b := core.option.Option.is_some o
+          if b
+          then ok (done after_open)
+          else ok (cont i5)
+        else let i5 ← i + 1#usize
+             ok (cont i5)
+    else
+      if i2 = 96#u8
+      then
+        let (i3, close_count) ←
+          workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1_loop1 bytes
+            i 0#usize
+        if close_count = tick_count
+        then ok (done i3)
+        else ok (cont i3)
+      else let i3 ← i + 1#usize
+           ok (cont i3)
   else ok (done after_open)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]: loop 1:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 176:2-191:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 199:2-226:1 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1
   (bytes : Slice Std.U8) (tick_count : Std.Usize) (i : Std.Usize)
@@ -8553,7 +8714,7 @@ def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span_loop1
     i
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::skip_inline_code_span]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 168:0-191:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 191:0-226:1 -/
 def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span
   (bytes : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
   let (tick_count, i) ←
@@ -8563,7 +8724,7 @@ def workflow.bug_pr_mbt.issue_ref.skip_inline_code_span
     i
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_u64_digits]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 197:2-213:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 232:2-248:1 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop.body
   (bytes : Slice Std.U8) (i : Std.Usize) (value : Std.U64) (digits : Std.Usize)
@@ -8623,7 +8784,7 @@ def workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop.body
         else ok (done (some (value, i)))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_u64_digits]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 197:2-213:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 232:2-248:1 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop
   (bytes : Slice Std.U8) (i : Std.Usize) (value : Std.U64) (digits : Std.Usize)
@@ -8637,7 +8798,7 @@ def workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop
     (i, value, digits)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_u64_digits]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 193:0-213:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 228:0-248:1 -/
 @[reducible]
 def workflow.bug_pr_mbt.issue_ref.parse_u64_digits
   (bytes : Slice Std.U8) (start : Std.Usize) :
@@ -8646,7 +8807,7 @@ def workflow.bug_pr_mbt.issue_ref.parse_u64_digits
   workflow.bug_pr_mbt.issue_ref.parse_u64_digits_loop bytes start 0#u64 0#usize
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::match_one_keyword]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 215:0-224:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 250:0-259:1 -/
 def workflow.bug_pr_mbt.issue_ref.match_one_keyword
   (bytes : Slice Std.U8) (pos : Std.Usize) (kw : Slice Std.U8) :
   Result (Option Std.Usize)
@@ -8669,7 +8830,7 @@ def workflow.bug_pr_mbt.issue_ref.match_one_keyword
   else ok none
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::match_keyword]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 226:0-255:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 261:0-290:1 -/
 def workflow.bug_pr_mbt.issue_ref.match_keyword
   (bytes : Slice Std.U8) (pos : Std.Usize) : Result (Option Std.Usize) := do
   if pos > 0#usize
@@ -8783,7 +8944,7 @@ def workflow.bug_pr_mbt.issue_ref.match_keyword
     | some _ => ok o
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::match_url_prefix]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 257:0-265:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 292:0-300:1 -/
 def workflow.bug_pr_mbt.issue_ref.match_url_prefix
   (bytes : Slice Std.U8) (cur : Std.Usize) : Result Std.Usize := do
   let b ←
@@ -8816,7 +8977,7 @@ def workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch.new
   ok { issue_number, next_pos }
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_closing_ref_at]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 276:2-279:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 311:2-314:3 -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at_loop.body
   (bytes : Slice Std.U8) (cur : Std.Usize) (saw_separator : Bool) :
@@ -8837,7 +8998,7 @@ def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at_loop.body
   else ok (done (cur, saw_separator))
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_closing_ref_at]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 276:2-279:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 311:2-314:3 -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at_loop
   (bytes : Slice Std.U8) (cur : Std.Usize) (saw_separator : Bool) :
@@ -8850,7 +9011,7 @@ def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at_loop
     (cur, saw_separator)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::parse_closing_ref_at]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 267:0-325:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 302:0-360:1 -/
 def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at
   (bytes : Slice Std.U8) (pos : Std.Usize) (repo : Slice Std.U8) :
   Result (Option workflow.bug_pr_mbt.issue_ref_match.IssueRefMatch)
@@ -8964,7 +9125,7 @@ def workflow.bug_pr_mbt.issue_ref.parse_closing_ref_at
     else ok none
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::next_closing_issue_ref]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 335:2-362:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 370:2-397:1
     Visibility: public -/
 @[rust_loop_body]
 def workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref_loop.body
@@ -9056,7 +9217,7 @@ def workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref_loop.body
   else ok (done none)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::next_closing_issue_ref]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 335:2-362:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 370:2-397:1
     Visibility: public -/
 @[rust_loop]
 def workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref_loop
@@ -9071,7 +9232,7 @@ def workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref_loop
     (i, at_line_start)
 
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::issue_ref::next_closing_issue_ref]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 332:0-362:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/issue_ref.rs', lines 367:0-397:1
     Visibility: public -/
 @[reducible]
 def workflow.bug_pr_mbt.issue_ref.next_closing_issue_ref

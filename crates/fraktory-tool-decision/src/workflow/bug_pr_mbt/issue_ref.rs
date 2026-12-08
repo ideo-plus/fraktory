@@ -80,11 +80,33 @@ const fn line_end(bytes: &[u8], start: usize) -> usize {
   i
 }
 
-/// Checks whether a line starting at `line_start` opens a CommonMark fenced code block.
+const fn skip_quote_prefixes(bytes: &[u8], line_start: usize, end: usize) -> usize {
+  let mut i = line_start;
+  loop {
+    let mut scan = i;
+    let mut spaces = 0usize;
+    while scan < end && bytes[scan] == b' ' && spaces < 3 {
+      scan += 1;
+      spaces += 1;
+    }
+    if scan < end && bytes[scan] == b'>' {
+      scan += 1;
+      if scan < end && bytes[scan] == b' ' {
+        scan += 1;
+      }
+      i = scan;
+    } else {
+      return i;
+    }
+  }
+}
+
+/// Checks whether a line starting at `line_start` opens a CommonMark fenced code block
+/// (including inside block quotes such as `> ``` ` or `> ~~~`).
 /// Returns `(fence_char, fence_len)` when it does.
 const fn opening_fence(bytes: &[u8], line_start: usize) -> Option<(u8, usize)> {
   let end = line_end(bytes, line_start);
-  let mut i = line_start;
+  let mut i = skip_quote_prefixes(bytes, line_start, end);
   let mut spaces = 0usize;
   while i < end && bytes[i] == b' ' && spaces < 3 {
     i += 1;
@@ -121,7 +143,7 @@ const fn opening_fence(bytes: &[u8], line_start: usize) -> Option<(u8, usize)> {
 /// Checks whether a line starting at `line_start` closes a fenced code block of `(fence_ch, min_len)`.
 const fn is_closing_fence(bytes: &[u8], line_start: usize, fence_ch: u8, min_len: usize) -> bool {
   let end = line_end(bytes, line_start);
-  let mut i = line_start;
+  let mut i = skip_quote_prefixes(bytes, line_start, end);
   let mut spaces = 0usize;
   while i < end && bytes[i] == b' ' && spaces < 3 {
     i += 1;
@@ -163,6 +185,7 @@ const fn skip_fenced_block(bytes: &[u8], line_start: usize, fence_ch: u8, fence_
 }
 
 /// Skips an inline backtick code span starting at `start` (where `bytes[start] == b'`'`).
+/// Matches only within the same paragraph (stops at a blank line so a stray backtick cannot span across blocks).
 /// If a matching run of the exact same number of backticks exists, returns the offset immediately after it;
 /// otherwise returns the offset immediately after the opening run.
 const fn skip_inline_code_span(bytes: &[u8], start: usize) -> usize {
@@ -174,7 +197,19 @@ const fn skip_inline_code_span(bytes: &[u8], start: usize) -> usize {
   }
   let after_open = i;
   while i < bytes.len() {
-    if bytes[i] == b'`' {
+    if bytes[i] == b'\n' {
+      let mut next = i + 1;
+      while next < bytes.len() && (bytes[next] == b' ' || bytes[next] == b'\t' || bytes[next] == b'\r') {
+        next += 1;
+      }
+      if next < bytes.len() && bytes[next] == b'\n' {
+        return after_open;
+      }
+      if next < bytes.len() && opening_fence(bytes, i + 1).is_some() {
+        return after_open;
+      }
+      i += 1;
+    } else if bytes[i] == b'`' {
       let mut close_count = 0usize;
       while i < bytes.len() && bytes[i] == b'`' {
         close_count += 1;

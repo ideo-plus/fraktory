@@ -8,11 +8,13 @@ run-name: >-
 
 # バグ修正 PR に対するトリアージと shift-left 証跡検証を行う（Wave 4 / #135）。
 # 必須チェック（Fraktory CI Gate）には入れない。
-# 非バグ PR はトリアージ段で高速にスキップし、--since カットオフ以降のバグ PR は初日から不備を fail 化する。
+# 非バグ PR はトリアージ段で 1 分以内にスキップし、--since カットオフ以降のバグ PR は初日から不備を fail 化する。
+# 本ワークフローは Rust（rust-toolchain.toml で固定）と gh のみを使うため、node/quint/syn-check を
+# 導入する mise-action は呼ばず、merge-group-sweep.yml と同じく cargo xtask を直接起動する。
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened, synchronize]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
@@ -51,9 +53,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
-      - uses: jdx/mise-action@v5
-        with:
-          version: "2026.10.17"
       - name: Triage pull request by labels, closing issues, and body
         id: triage
         if: github.event_name == 'pull_request'
@@ -63,7 +62,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: >-
-          mise exec -- cargo xtask bug-pr-mbt triage
+          cargo xtask bug-pr-mbt triage
           --event pull_request
           --repo "$GITHUB_REPOSITORY"
           --number "$PR_NUMBER"
@@ -88,7 +87,7 @@ jobs:
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
         run: >-
-          mise exec -- cargo xtask bug-pr-mbt judge
+          cargo xtask bug-pr-mbt judge
           --event "$EVENT"
           --repo "$GITHUB_REPOSITORY"
           --since "$SHIFT_LEFT_SINCE"

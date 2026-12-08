@@ -172,3 +172,38 @@ fn issue_ref_rejects_word_boundary_and_malformed_numbers() {
   let body = "encloses #11\nCloses#12\nCloses #13abc\nCloses #0\nCloses #\n";
   assert_eq!(extract_all(body, REPO), Vec::<u64>::new());
 }
+
+#[test]
+fn issue_ref_ignores_block_quoted_fences_and_keeps_stray_backtick_inside_paragraph() {
+  let body = "\
+> ~~~text
+> Closes #401
+> ~~~
+
+A stray ` marker in paragraph one
+
+Closes #402
+
+Trailing ` marker in paragraph three
+";
+  assert_eq!(extract_all(body, REPO), vec![402]);
+}
+
+proptest::proptest! {
+  #[test]
+  fn issue_ref_parser_never_panics_and_makes_strict_progress(bytes in proptest::collection::vec(proptest::num::u8::ANY, 0..128)) {
+    let mut start = 0usize;
+    while let Some(found) = next_closing_issue_ref(&bytes, REPO, start) {
+      assert!(found.issue_number > 0);
+      assert!(found.next_pos > start);
+      assert!(found.next_pos <= bytes.len());
+      start = found.next_pos;
+    }
+  }
+
+  #[test]
+  fn backtick_wrapped_closing_ref_is_never_extracted(num in 1u64..100_000) {
+    let body = format!("Note: `Closes #{num}` and ``Fixes https://github.com/ideo-plus/fraktory/issues/{num}``");
+    assert_eq!(extract_all(&body, REPO), Vec::<u64>::new());
+  }
+}

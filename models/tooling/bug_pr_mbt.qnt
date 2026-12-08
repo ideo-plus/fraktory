@@ -314,6 +314,8 @@ module bug_pr_mbt {
     )
 
   // コードブロック・インラインコード・HTML コメント・他リポ URL からは issue 参照を誤抽出しない。
+  // 注: Quint 単体では ISSUE_REF_SAMPLES 参照テーブルの整合を宣言する不変条件であり、
+  // 実 Rust パーサ（issue_ref::next_closing_issue_ref）との一致は MBT 再生（bug_pr_mbt_mbt.rs）で検証する。
   val issueRefNeverMatchesCodeOrOtherRepo =
     ref_sample != "" implies (ref_extracted == ISSUE_REF_SAMPLES.get(ref_sample))
 
