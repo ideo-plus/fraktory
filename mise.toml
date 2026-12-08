@@ -144,7 +144,10 @@ run = "cargo xtask quint-lean controls"
 [tasks.quint-lean-mutants]
 description = ".qnt の変異を Lean に訳し、不変条件を壊す変異を Lean の証明か実行記録の照合で捕まえられるかを確かめる"
 tools = { "github:leanprover/lean4" = "4.36.0" }
-run = "cargo xtask quint-lean mutants models/attractor/value_rules.mutants.json"
+run = [
+  "cargo xtask quint-lean mutants models/attractor/value_rules.mutants.json",
+  "cargo xtask quint-lean mutants models/tooling/gate.mutants.json",
+]
 
 [tasks.mutants-diff]
 description = "差分に当たる変異だけで cargo-mutants を流す（TAKT の検査ゲートが使う。差分のファイルは --in-diff で渡す）"

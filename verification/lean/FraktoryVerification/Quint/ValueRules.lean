@@ -80,21 +80,20 @@ theorem terminalHandlersComeFromTerminalShapes_holds : Gen.terminalHandlersComeF
     unfold terminalHandlersComeFromTerminalShapes at ih ⊢
     rcases h with h | h | h | h
     · -- resolveShape: 綴りと handler を同じ Shape から書く。
-      obtain ⟨name, -, s, hs, hshape, hhandler, -⟩ := h
+      obtain ⟨-, -, -, -, name, -, hshape, s, hs, hhandler⟩ := h
       rw [Finset.mem_filter] at hs
       rw [hshape, hhandler, ← hs.2]
       cases s <;> decide
     · -- resolveMaxRetries は綴りと handler を書かない。
-      obtain ⟨_, _, -, hshape, hhandler, -⟩ := h
+      obtain ⟨hshape, hhandler, -⟩ := h
       rw [hshape, hhandler]
       exact ih
     · -- resolveTimeout は綴りと handler を書かない。
-      obtain ⟨_, _, -, h⟩ := h
-      obtain ⟨-, -, hshape, hhandler, -⟩ := h
+      obtain ⟨hshape, hhandler, -⟩ := h
       rw [hshape, hhandler]
       exact ih
     · -- compareEdgeWeights は綴りと handler を書かない。
-      obtain ⟨_, _, _, _, -, hshape, hhandler, -⟩ := h
+      obtain ⟨hshape, hhandler, -⟩ := h
       rw [hshape, hhandler]
       exact ih
 
@@ -103,17 +102,16 @@ theorem total_attempts_step {P : Int → Prop}
     (hsample : ∀ k ∈ QMap.keys MAX_RETRIES_SAMPLES, P (totalAttempts (QMap.get MAX_RETRIES_SAMPLES k)))
     (σ σ' : State) (ih : P σ.total_attempts) (h : Next σ σ') : P σ'.total_attempts := by
   rcases h with h | h | h | h
-  · obtain ⟨_, _, _, _, -, -, htotal, -⟩ := h
+  · obtain ⟨htotal, -⟩ := h
     rw [htotal]
     exact ih
-  · obtain ⟨k, hk, ⟨-, htotal⟩, -⟩ := h
+  · obtain ⟨-, -, -, -, -, k, hk, -, htotal⟩ := h
     rw [htotal]
     exact hsample k hk
-  · obtain ⟨_, _, -, h⟩ := h
-    obtain ⟨-, -, -, -, htotal, -⟩ := h
+  · obtain ⟨-, -, htotal, -⟩ := h
     rw [htotal]
     exact ih
-  · obtain ⟨_, _, _, _, -, -, -, htotal, -⟩ := h
+  · obtain ⟨-, -, htotal, -⟩ := h
     rw [htotal]
     exact ih
 
@@ -150,16 +148,16 @@ theorem timeoutMillisFitInU64_holds : Gen.timeoutMillisFitInU64_stmt := by
   · intro σ σ' ih h
     unfold timeoutMillisFitInU64 at ih ⊢
     rcases h with h | h | h | h
-    · obtain ⟨_, _, _, _, -, -, -, hlow, hhigh, -⟩ := h
+    · obtain ⟨-, hlow, hhigh, -⟩ := h
       rw [hlow, hhigh]
       exact ih
-    · obtain ⟨_, _, -, -, -, hlow, hhigh, -⟩ := h
+    · obtain ⟨-, -, hlow, hhigh, -⟩ := h
       rw [hlow, hhigh]
       exact ih
     · -- resolveTimeout: 選んだ鍵の量と単位から計算したミリ秒か、収まらなければ -1 と -1 を書く。
-      obtain ⟨k, hk, -, h⟩ := h
+      obtain ⟨-, -, -, -, k, hk, -, h⟩ := h
       dsimp only at h
-      obtain ⟨-, h, -⟩ := h
+      obtain ⟨-, h⟩ := h
       rcases h with ⟨hfits, hlow, hhigh⟩ | ⟨-, hlow, hhigh⟩
       · rw [hlow, hhigh]
         clear hlow hhigh
@@ -169,7 +167,7 @@ theorem timeoutMillisFitInU64_holds : Gen.timeoutMillisFitInU64_stmt := by
         decide
       · rw [hlow, hhigh]
         decide
-    · obtain ⟨_, _, _, _, -, -, -, -, hlow, hhigh⟩ := h
+    · obtain ⟨-, -, -, hlow, hhigh, -⟩ := h
       rw [hlow, hhigh]
       exact ih
 

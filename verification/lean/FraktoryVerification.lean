@@ -9,3 +9,4 @@ import FraktoryVerification.Tooling.MutateModel
 import FraktoryVerification.Tooling.SecurityWeekly
 import FraktoryVerification.Tooling.Workflow
 import FraktoryVerification.Quint.Generated.ValueRulesObligations
+import FraktoryVerification.Quint.Generated.GateObligations

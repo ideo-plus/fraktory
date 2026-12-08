@@ -37,7 +37,10 @@ struct Spec {
   name: &'static str,
 }
 
-const SPECS: &[Spec] = &[Spec { qnt: "models/attractor/value_rules.qnt", name: "ValueRules" }];
+const SPECS: &[Spec] = &[
+  Spec { qnt: "models/attractor/value_rules.qnt", name: "ValueRules" },
+  Spec { qnt: "models/tooling/gate.qnt", name: "Gate" },
+];
 
 // ITF の照合に使う種と手数。種を変えると実行記録が変わるので、変えたら docs/quint-lean.md の数も直す。
 const SEEDS: &[u64] = &[1, 2, 3, 4, 5];

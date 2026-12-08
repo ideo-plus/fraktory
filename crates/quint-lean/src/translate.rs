@@ -98,8 +98,17 @@ struct SumType {
   variants: Vec<(String, Ty)>,
 }
 
+/// A record type: its name and its fields with their types.
+#[derive(Clone, Debug)]
+struct RecordType {
+  id: u64,
+  name: String,
+  fields: Vec<(String, Ty)>,
+}
+
 /// The names the generated file declares besides the translated definitions.
-pub(crate) const GENERATED_NAMES: &[&str] = &["State", "Init", "Next", "Reachable", "QMap", "Init_exists_stmt"];
+pub(crate) const GENERATED_NAMES: &[&str] =
+  &["State", "Init", "Next", "Reachable", "QMap", "QList", "QInt", "Init_exists_stmt"];
 
 /// How a top-level definition is used in Lean.
 #[derive(Clone, Debug)]
@@ -133,6 +142,7 @@ pub(crate) struct Translator<'a> {
   var_ids: BTreeMap<String, u64>,
   aliases: BTreeMap<String, Ty>,
   sums: Vec<SumType>,
+  records: Vec<RecordType>,
   /// Constructor definitions: the name of the definition to (sum type index, label).
   constructors: BTreeMap<String, (usize, String)>,
   signatures: BTreeMap<String, Signature>,
@@ -150,6 +160,7 @@ impl<'a> Translator<'a> {
       var_ids: BTreeMap::new(),
       aliases: BTreeMap::new(),
       sums: Vec::new(),
+      records: Vec::new(),
       constructors: BTreeMap::new(),
       signatures: BTreeMap::new(),
       current: String::new(),
@@ -171,6 +182,9 @@ impl<'a> Translator<'a> {
           | Decl::Var { id, .. } => return Err(translator.at(*id, "取り込んだモジュールの状態変数")),
           | Decl::TypeDef { id, name, ty: Some(Ty::Sum(variants)) } => {
             translator.sums.push(SumType { id: *id, name: name.clone(), variants: variants.clone() })
+          },
+          | Decl::TypeDef { id, name, ty: Some(Ty::Record(fields)) } => {
+            translator.records.push(RecordType { id: *id, name: name.clone(), fields: fields.clone() })
           },
           | Decl::TypeDef { name, ty: Some(ty), .. } => {
             translator.aliases.insert(name.clone(), ty.clone());
@@ -245,14 +259,72 @@ impl<'a> Translator<'a> {
     }
   }
 
+  fn record_of(&self, ty: &Ty, at: u64) -> Translated<usize> {
+    match self.resolve(ty) {
+      | Ty::Named(name) => {
+        self.records.iter().position(|record| &record.name == name).ok_or_else(|| self.at(at, &format!("型 `{name}`")))
+      },
+      | Ty::Record(fields) => {
+        let mut matches = self.records.iter().enumerate().filter(|(_, record)| {
+          record.fields.len() == fields.len()
+            && record.fields.iter().all(|(name, expected)| {
+              fields.iter().any(|(actual_name, actual)| actual_name == name && self.ty_equiv(expected, actual))
+            })
+        });
+        match (matches.next(), matches.next()) {
+          | (Some((index, _)), None) => Ok(index),
+          | (Some(_), Some(_)) => Err(self.at(at, "同じ欄のレコード型が複数ある")),
+          | (None, _) => Err(self.at(at, "型の宣言のないレコード")),
+        }
+      },
+      | _ => Err(self.at(at, "レコードでない値の欄の参照")),
+    }
+  }
+
+  fn ty_equiv(&self, a: &Ty, b: &Ty) -> bool {
+    match (self.resolve(a), self.resolve(b)) {
+      | (Ty::Int, Ty::Int) | (Ty::Bool, Ty::Bool) | (Ty::Str, Ty::Str) => true,
+      | (Ty::Set(x), Ty::Set(y)) | (Ty::List(x), Ty::List(y)) => self.ty_equiv(x, y),
+      | (Ty::Map(k1, v1), Ty::Map(k2, v2)) => self.ty_equiv(k1, k2) && self.ty_equiv(v1, v2),
+      | (Ty::Tuple(xs), Ty::Tuple(ys)) => xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.ty_equiv(x, y)),
+      | (x @ (Ty::Named(_) | Ty::Sum(_)), y @ (Ty::Named(_) | Ty::Sum(_))) => {
+        if let (Ok(i), Ok(j)) = (self.sum_of(x, 0), self.sum_of(y, 0)) {
+          return i == j;
+        }
+        matches!((x, y), (Ty::Named(n1), Ty::Named(n2)) if n1 == n2)
+      },
+      | (Ty::Named(name), Ty::Record(fields)) | (Ty::Record(fields), Ty::Named(name)) => {
+        self.records.iter().find(|record| &record.name == name).is_some_and(|record| {
+          record.fields.len() == fields.len()
+            && record.fields.iter().all(|(f, t)| fields.iter().any(|(af, at)| af == f && self.ty_equiv(t, at)))
+        })
+      },
+      | (Ty::Record(xs), Ty::Record(ys)) => {
+        xs.len() == ys.len() && xs.iter().all(|(f, t)| ys.iter().any(|(yf, yt)| yf == f && self.ty_equiv(t, yt)))
+      },
+      | _ => false,
+    }
+  }
+
   /// The Lean type of a Quint type used as data.
   fn lean_ty(&self, ty: &Ty, at: u64) -> Translated<String> {
     Ok(match self.resolve(ty) {
       | Ty::Int => "Int".to_string(),
       | Ty::Bool => "Bool".to_string(),
       | Ty::Str => "String".to_string(),
-      | Ty::Named(_) | Ty::Sum(_) => ident(&self.sums[self.sum_of(ty, at)?].name),
+      | Ty::Named(name) => {
+        if let Some(sum) = self.sums.iter().find(|sum| &sum.name == name) {
+          ident(&sum.name)
+        } else if let Some(record) = self.records.iter().find(|record| &record.name == name) {
+          ident(&record.name)
+        } else {
+          return Err(self.at(at, &format!("型 `{name}`")));
+        }
+      },
+      | Ty::Sum(_) => ident(&self.sums[self.sum_of(ty, at)?].name),
+      | Ty::Record(_) => ident(&self.records[self.record_of(ty, at)?].name),
       | Ty::Set(elem) => format!("Finset {}", wrap(&self.lean_ty(elem, at)?)),
+      | Ty::List(elem) => format!("List {}", wrap(&self.lean_ty(elem, at)?)),
       | Ty::Map(key, value) => format!("QMap {} {}", wrap(&self.lean_ty(key, at)?), wrap(&self.lean_ty(value, at)?)),
       | Ty::Tuple(members) if members.is_empty() => "Unit".to_string(),
       | Ty::Tuple(members) if members.len() >= 2 => {
@@ -261,8 +333,6 @@ impl<'a> Translator<'a> {
         format!("({})", members.join(" × "))
       },
       | Ty::Tuple(_) => return Err(self.at(at, "要素が1つのタプル")),
-      | Ty::List(_) => return Err(self.at(at, "リスト（List）")),
-      | Ty::Record(_) => return Err(self.at(at, "レコード")),
       | Ty::Oper(..) => return Err(self.at(at, "演算子を値として使うこと")),
       | Ty::Var(_) => return Err(self.at(at, "多相の型（型変数）")),
     })
@@ -447,13 +517,13 @@ impl<'a> Translator<'a> {
       },
       | "ite" => self.ite(e, args, scope),
       | "Set" | "contains" | "in" | "subseteq" | "union" | "intersect" | "exclude" | "size" | "map" | "filter"
-      | "forall" | "exists" | "Tup" | "item" | "Map" | "keys" | "get" | "set" | "put" => {
-        self.collection(e, opcode, args, scope)
-      },
+      | "forall" | "exists" | "to" | "Tup" | "item" | "Map" | "keys" | "get" | "set" | "put" | "List" | "length"
+      | "concat" | "nth" | "indices" | "foldl" | "Rec" | "field" => self.collection(e, opcode, args, scope),
       | "matchVariant" => self.match_variant(e, args, scope),
-      | "Rec" | "field" | "with" | "fieldNames" => Err(self.at(e.id, "レコード")),
-      | "List" | "range" | "nth" | "length" | "append" | "concat" | "head" | "tail" | "slice" | "replaceAt"
-      | "select" | "foldl" | "foldr" | "indices" => Err(self.at(e.id, "リスト（List）")),
+      | "with" | "fieldNames" => Err(self.at(e.id, "レコードの更新（with）・fieldNames")),
+      | "range" | "append" | "head" | "tail" | "slice" | "replaceAt" | "select" | "foldr" => {
+        Err(self.at(e.id, &format!("リストの演算子 `{opcode}`")))
+      },
       | "variant" => Err(self.at(e.id, "型の宣言の外の variant")),
       | "oneOf" => Err(self.at(e.id, "nondet の外の oneOf")),
       | "fold" => Err(self.at(e.id, "集合の fold")),
@@ -560,11 +630,23 @@ impl<'a> Translator<'a> {
     Ok(Term { text, defined, kind })
   }
 
+  fn reserved_binders(&self, outside: &[String]) -> Vec<String> {
+    let mut reserved = outside.to_vec();
+    reserved.extend(GENERATED_NAMES.iter().map(|name| (*name).to_string()));
+    for (name, signature) in &self.signatures {
+      if signature.partial {
+        reserved.push(format!("{name}_defined"));
+      }
+    }
+    reserved
+  }
+
   fn unary_operator(&mut self, operator: &Expr, scope: &Scope, outside: &[String]) -> Translated<(String, Term)> {
     match &operator.kind {
       | ExprKind::Lambda(params, body) => {
         let [param] = params.as_slice() else { return Err(self.at(operator.id, "引数が1つでない lambda")) };
-        let (inner, binder) = scope.bind(&param.name, Kind::Value, outside);
+        let reserved = self.reserved_binders(outside);
+        let (inner, binder) = scope.bind(&param.name, Kind::Value, &reserved);
         let binder = if param.name == "_" { "_".to_string() } else { binder };
         Ok((binder, self.expr(body, &inner)?))
       },
@@ -577,6 +659,38 @@ impl<'a> Translator<'a> {
         Ok((lean, self.expr(&call, &inner)?))
       },
       | _ => Err(self.at(operator.id, "lambda でも定義の名前でもない集合の演算の引数")),
+    }
+  }
+
+  fn binary_operator(
+    &mut self,
+    operator: &Expr,
+    scope: &Scope,
+    outside: &[String],
+  ) -> Translated<(String, String, Term)> {
+    match &operator.kind {
+      | ExprKind::Lambda(params, body) => {
+        let [first, second] = params.as_slice() else {
+          return Err(self.at(operator.id, "引数が2つでない lambda"));
+        };
+        let reserved = self.reserved_binders(outside);
+        let (inner1, acc) = scope.bind(&first.name, Kind::Value, &reserved);
+        let acc = if first.name == "_" { "_".to_string() } else { acc };
+        let (inner2, elem) = inner1.bind(&second.name, Kind::Value, &reserved);
+        let elem = if second.name == "_" { "_".to_string() } else { elem };
+        Ok((acc, elem, self.expr(body, &inner2)?))
+      },
+      | ExprKind::Name(name) => {
+        let first = scope.fresh();
+        let (inner1, acc) = scope.with(&first, Kind::Value);
+        let second = inner1.fresh();
+        let (inner2, elem) = inner1.with(&second, Kind::Value);
+        let arg1 = Expr { id: operator.id, kind: ExprKind::Name(first) };
+        let arg2 = Expr { id: operator.id, kind: ExprKind::Name(second) };
+        let call = Expr { id: operator.id, kind: ExprKind::App(name.clone(), vec![arg1, arg2]) };
+        Ok((acc, elem, self.expr(&call, &inner2)?))
+      },
+      | _ => Err(self.at(operator.id, "lambda でも定義の名前でもない foldl の引数")),
     }
   }
 

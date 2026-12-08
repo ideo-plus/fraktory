@@ -10,6 +10,8 @@ public import Mathlib.Data.Finset.Image
 @[expose] public section
 
 set_option linter.unusedVariables false
+set_option linter.dupNamespace false
+set_option synthInstance.maxSize 512
 
 namespace Quint.ValueRules.Gen
 
@@ -31,6 +33,62 @@ def QMap.get {K V : Type} [DecidableEq K] [Inhabited V] (m : QMap K V) (k : K) :
 /-- `m.put(k, v)` と `m.set(k, v)`。`set` は鍵があることを `_defined` の条件で付ける。 -/
 def QMap.put {K V : Type} [DecidableEq K] (m : QMap K V) (k : K) (v : V) : QMap K V :=
   Finmap.insert k v m
+
+/-- `l[i]`。範囲外のときの値は使わない。使う式には `0 ≤ i ∧ i < (l.length : Int)` を `_defined` の条件で付ける。 -/
+def QList.nth {α : Type} [Inhabited α] (l : List α) (i : Int) : α :=
+  l.getD i.toNat default
+
+/-- `l.indices()`。`0` から `l.length - 1` までの整数の集合。 -/
+def QList.indices {α : Type} (l : List α) : Finset Int :=
+  ((List.range l.length).map fun n : Nat => (n : Int)).toFinset
+
+/-- `l.foldl(init, f)` の各要素で定義条件 `p acc x` が成り立つこと。 -/
+def QList.foldlDefined {α β : Type} (l : List α) (init : β) (f : β → α → β) (p : β → α → Prop) : Prop :=
+  match l with
+  | [] => True
+  | x :: xs => p init x ∧ QList.foldlDefined xs (f init x) f p
+
+instance {α β : Type} (l : List α) (init : β) (f : β → α → β) (p : β → α → Prop)
+    [∀ acc x, Decidable (p acc x)] : Decidable (QList.foldlDefined l init f p) := by
+  induction l generalizing init with
+  | nil => unfold QList.foldlDefined; infer_instance
+  | cons x xs ih => unfold QList.foldlDefined; infer_instance
+
+/-- `a.to(b)`。`a` 以上 `b` 以下の整数の集合。 -/
+def QInt.range (a b : Int) : Finset Int :=
+  if a ≤ b then ((List.range ((b - a).toNat + 1)).map fun n : Nat => a + (n : Int)).toFinset else ∅
+
+theorem QInt.mem_range {x a b : Int} : x ∈ QInt.range a b ↔ a ≤ x ∧ x ≤ b := by
+  unfold QInt.range
+  split
+  · rename_i hab
+    rw [List.mem_toFinset, List.mem_map]
+    constructor
+    · rintro ⟨n, hn, rfl⟩
+      rw [List.mem_range] at hn
+      have hsub : (0 : Int) ≤ b - a := Int.sub_nonneg.mpr hab
+      have hle : (n : Int) ≤ b - a := by
+        have h1 : n ≤ (b - a).toNat := Nat.le_of_lt_succ hn
+        have h2 : (n : Int) ≤ ((b - a).toNat : Int) := Int.ofNat_le.mpr h1
+        rw [Int.toNat_of_nonneg hsub] at h2
+        exact h2
+      exact ⟨Int.le_add_of_nonneg_right (Int.natCast_nonneg n), Int.add_le_of_le_sub_left hle⟩
+    · rintro ⟨hax, hxb⟩
+      refine ⟨(x - a).toNat, ?_, ?_⟩
+      · rw [List.mem_range]
+        have h1 : x - a ≤ b - a := Int.sub_le_sub_right hxb a
+        have h2 : (x - a).toNat ≤ (b - a).toNat := Int.toNat_le_toNat h1
+        exact Nat.lt_succ_of_le h2
+      · rw [Int.toNat_of_nonneg (Int.sub_nonneg.mpr hax), Int.add_comm, Int.sub_add_cancel]
+  · rename_i hab
+    constructor
+    · intro hx
+      exact False.elim (Finset.notMem_empty x hx)
+    · rintro ⟨hax, hxb⟩
+      exact False.elim (hab (Int.le_trans hax hxb))
+
+instance (x a b : Int) : Decidable (x ∈ QInt.range a b) :=
+  decidable_of_iff (a ≤ x ∧ x ≤ b) QInt.mem_range.symm
 
 inductive TimeUnit where
   | Millisecond
@@ -99,7 +157,7 @@ def handlerTypeOfShape (s : Shape) : BuiltInHandlerType :=
   match s with | Shape.Mdiamond => BuiltInHandlerType.Start | Shape.Msquare => BuiltInHandlerType.Exit | Shape.Box => BuiltInHandlerType.Codergen | Shape.Hexagon => BuiltInHandlerType.WaitHuman | Shape.Diamond => BuiltInHandlerType.Conditional | Shape.Component => BuiltInHandlerType.Parallel | Shape.Tripleoctagon => BuiltInHandlerType.ParallelFanIn | Shape.Parallelogram => BuiltInHandlerType.Tool | Shape.House => BuiltInHandlerType.StackManagerLoop
 
 def resolveShape (σ σ' : State) : Prop :=
-  ∃ name ∈ (Finset.image (fun ξ => shapeName ξ) SHAPES), ∃ s ∈ (Finset.filter (fun candidate => (shapeName candidate) = name) SHAPES), (σ'.shape_text = name) ∧ (σ'.handler_text = (builtInHandlerName (handlerTypeOfShape s))) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order)
+  (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order) ∧ (∃ name ∈ (Finset.image (fun ξ => shapeName ξ) SHAPES), (σ'.shape_text = name) ∧ (∃ s ∈ (Finset.filter (fun candidate => (shapeName candidate) = name) SHAPES), σ'.handler_text = (builtInHandlerName (handlerTypeOfShape s))))
 
 instance (σ σ' : State) : Decidable (resolveShape σ σ') := by
   unfold resolveShape; infer_instance
@@ -111,7 +169,7 @@ def totalAttempts (retries : Int) : Int :=
   retries + (1 : Int)
 
 def resolveMaxRetries (σ σ' : State) : Prop :=
-  ∃ retries_text ∈ (QMap.keys MAX_RETRIES_SAMPLES), ((retries_text ∈ QMap.keys MAX_RETRIES_SAMPLES) ∧ (σ'.total_attempts = (totalAttempts (QMap.get MAX_RETRIES_SAMPLES retries_text)))) ∧ (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order)
+  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order) ∧ (∃ retries_text ∈ (QMap.keys MAX_RETRIES_SAMPLES), (retries_text ∈ QMap.keys MAX_RETRIES_SAMPLES) ∧ (σ'.total_attempts = (totalAttempts (QMap.get MAX_RETRIES_SAMPLES retries_text))))
 
 instance (σ σ' : State) : Decidable (resolveMaxRetries σ σ') := by
   unfold resolveMaxRetries; infer_instance
@@ -133,7 +191,7 @@ def millisWords_defined (amountHigh : Int) (amountLow : Int) (u : TimeUnit) : Pr
   let lowProduct := amountLow * (unitMillis u); WORD ≠ 0
 
 instance (x₀ : Int) (x₁ : Int) (x₂ : TimeUnit) : Decidable (millisWords_defined x₀ x₁ x₂) := by
-  unfold millisWords_defined; infer_instance
+  unfold millisWords_defined; dsimp only; infer_instance
 
 def U32_MAX : Int :=
   (4294967295 : Int)
@@ -145,10 +203,10 @@ instance (x₀ : Int) : Decidable (timeoutFits x₀) := by
   unfold timeoutFits; infer_instance
 
 def resolveTimeout (σ σ' : State) : Prop :=
-  ∃ timeout_text ∈ (QMap.keys TIMEOUT_SAMPLES), (timeout_text ∈ QMap.keys TIMEOUT_SAMPLES) ∧ (let sample := QMap.get TIMEOUT_SAMPLES timeout_text; (millisWords_defined sample.1 sample.2.1 sample.2.2) ∧ (let millis := millisWords sample.1 sample.2.1 sample.2.2; (((timeoutFits millis.1) ∧ ((σ'.timeout_millis_low = millis.2) ∧ (σ'.timeout_millis_high = millis.1))) ∨ ((¬(timeoutFits millis.1)) ∧ ((σ'.timeout_millis_low = (-(1 : Int))) ∧ (σ'.timeout_millis_high = (-(1 : Int)))))) ∧ (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.edge_order = σ.edge_order)))
+  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.edge_order = σ.edge_order) ∧ (∃ timeout_text ∈ (QMap.keys TIMEOUT_SAMPLES), (timeout_text ∈ QMap.keys TIMEOUT_SAMPLES) ∧ (let sample := QMap.get TIMEOUT_SAMPLES timeout_text; (millisWords_defined sample.1 sample.2.1 sample.2.2) ∧ (let millis := millisWords sample.1 sample.2.1 sample.2.2; ((timeoutFits millis.1) ∧ ((σ'.timeout_millis_low = millis.2) ∧ (σ'.timeout_millis_high = millis.1))) ∨ ((¬(timeoutFits millis.1)) ∧ ((σ'.timeout_millis_low = (-(1 : Int))) ∧ (σ'.timeout_millis_high = (-(1 : Int))))))))
 
 instance (σ σ' : State) : Decidable (resolveTimeout σ σ') := by
-  unfold resolveTimeout; infer_instance
+  unfold resolveTimeout; dsimp only; infer_instance
 
 def I64_MIN : Int :=
   (-(9223372036854775807 : Int)) - (1 : Int)
@@ -163,7 +221,7 @@ def compareWeights (left : Int) (right : Int) : EdgeOrder :=
   if left < right then EdgeOrder.Less else if left > right then EdgeOrder.Greater else EdgeOrder.Equal
 
 def compareEdgeWeights (σ σ' : State) : Prop :=
-  ∃ left_text ∈ (QMap.keys EDGE_WEIGHT_SAMPLES), ∃ right_text ∈ (QMap.keys EDGE_WEIGHT_SAMPLES), ((left_text ∈ QMap.keys EDGE_WEIGHT_SAMPLES) ∧ (right_text ∈ QMap.keys EDGE_WEIGHT_SAMPLES) ∧ (σ'.edge_order = (edgeOrderName (compareWeights (QMap.get EDGE_WEIGHT_SAMPLES left_text) (QMap.get EDGE_WEIGHT_SAMPLES right_text))))) ∧ (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high)
+  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (∃ left_text ∈ (QMap.keys EDGE_WEIGHT_SAMPLES), ∃ right_text ∈ (QMap.keys EDGE_WEIGHT_SAMPLES), (left_text ∈ QMap.keys EDGE_WEIGHT_SAMPLES) ∧ (right_text ∈ QMap.keys EDGE_WEIGHT_SAMPLES) ∧ (σ'.edge_order = (edgeOrderName (compareWeights (QMap.get EDGE_WEIGHT_SAMPLES left_text) (QMap.get EDGE_WEIGHT_SAMPLES right_text)))))
 
 instance (σ σ' : State) : Decidable (compareEdgeWeights σ σ') := by
   unfold compareEdgeWeights; infer_instance

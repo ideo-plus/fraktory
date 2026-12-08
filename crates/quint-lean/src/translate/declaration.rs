@@ -53,6 +53,9 @@ impl Translator<'_> {
     if let Some(sum) = self.sums.iter().find(|sum| taken(&sum.name)) {
       return Err(self.at(sum.id, &format!("変換器が作る名前 `{}` と同じ名前の型", sum.name)));
     }
+    if let Some(record) = self.records.iter().find(|record| taken(&record.name)) {
+      return Err(self.at(record.id, &format!("変換器が作る名前 `{}` と同じ名前の型", record.name)));
+    }
     let init_actions = self.actions_from("init");
     let step_actions = self.actions_from("step");
     let mut blocks = Vec::new();
@@ -151,14 +154,19 @@ impl Translator<'_> {
           def.name,
           conjunction(&term.defined)
         ));
-        blocks.push(decidable(&instance_binders, &guard_name, &applied.replacen(&name, &ident(&guard_name), 1)));
+        blocks.push(decidable(
+          &instance_binders,
+          &guard_name,
+          &applied.replacen(&name, &ident(&guard_name), 1),
+          term.defined.iter().any(|part| part.contains("let ")),
+        ));
       }
       (term.text, partial, is_prop)
     };
     let result_ty = if is_prop { "Prop".to_string() } else { self.lean_ty(&result, def.id)? };
     blocks.insert(0, format!("def {head} : {result_ty} :=\n  {text}"));
     if is_prop {
-      blocks.insert(1, decidable(&instance_binders, &def.name, &applied));
+      blocks.insert(1, decidable(&instance_binders, &def.name, &applied, text.contains("let ")));
     }
     self.signatures.insert(def.name.clone(), Signature { mode, params: param_tys, result, partial });
     Ok(blocks)
@@ -175,11 +183,11 @@ impl Translator<'_> {
     self.signatures.get(name).is_some_and(|signature| signature.partial)
   }
 
-  /// The inductive types of the sum types the definitions and the state use.
+  /// The inductive types of the sum types and structures of the record types the definitions and the state use.
   pub(crate) fn types(&self) -> Translated<Vec<String>> {
     let mut used = BTreeSet::new();
     for (_, ty) in &self.vars {
-      self.sums_in(ty, &mut used);
+      self.decls_in(ty, &mut used);
     }
     for def in self.defs.values() {
       if self.signatures.contains_key(&def.name) {
@@ -188,87 +196,122 @@ impl Translator<'_> {
         ids.push(def.id);
         for id in ids {
           if let Some(ty) = self.ir.types.get(&id) {
-            self.sums_in(ty, &mut used);
+            self.decls_in(ty, &mut used);
           }
         }
       }
     }
-    // payload の型が先に来るように、宣言の順に並べたうえで依存の順に置く。
-    let mut emitted: Vec<usize> = Vec::new();
-    let mut pending: Vec<usize> = (0..self.sums.len()).filter(|index| used.contains(index)).collect();
+    // payload や欄の型が先に来るように、宣言の順に並べたうえで依存の順に置く。
+    let mut emitted: Vec<TypeDecl> = Vec::new();
+    let mut pending: Vec<TypeDecl> = (0..self.sums.len())
+      .map(TypeDecl::Sum)
+      .chain((0..self.records.len()).map(TypeDecl::Record))
+      .filter(|decl| used.contains(decl))
+      .collect();
     while !pending.is_empty() {
       let before = pending.len();
-      pending.retain(|&index| {
+      pending.retain(|&decl| {
         let mut deps = BTreeSet::new();
-        for (_, payload) in &self.sums[index].variants {
-          self.sums_in(payload, &mut deps);
+        match decl {
+          | TypeDecl::Sum(index) => {
+            for (_, payload) in &self.sums[index].variants {
+              self.decls_in(payload, &mut deps);
+            }
+          },
+          | TypeDecl::Record(index) => {
+            for (_, field) in &self.records[index].fields {
+              self.decls_in(field, &mut deps);
+            }
+          },
         }
-        deps.remove(&index);
+        deps.remove(&decl);
         if deps.iter().all(|dep| emitted.contains(dep)) {
-          emitted.push(index);
+          emitted.push(decl);
           false
         } else {
           true
         }
       });
       if pending.len() == before {
-        return Err(Unsupported {
-          construct: "互いに参照する和型".to_string(),
-          location: self.sums[pending[0]].name.clone(),
-        });
+        let location = match pending[0] {
+          | TypeDecl::Sum(index) => self.sums[index].name.clone(),
+          | TypeDecl::Record(index) => self.records[index].name.clone(),
+        };
+        return Err(Unsupported { construct: "互いに参照する型".to_string(), location });
       }
     }
     emitted
       .into_iter()
-      .map(|index| {
-        let sum = &self.sums[index];
-        let mut lines = vec![format!("inductive {} where", ident(&sum.name))];
-        for (label, payload) in &sum.variants {
-          if *payload == Ty::Tuple(Vec::new()) {
-            lines.push(format!("  | {}", ident(label)));
-          } else {
-            lines.push(format!(
-              "  | {} : {} → {}",
-              ident(label),
-              wrap(&self.lean_ty(payload, sum.id)?),
-              ident(&sum.name)
-            ));
+      .map(|decl| match decl {
+        | TypeDecl::Sum(index) => {
+          let sum = &self.sums[index];
+          let mut lines = vec![format!("inductive {} where", ident(&sum.name))];
+          for (label, payload) in &sum.variants {
+            if *payload == Ty::Tuple(Vec::new()) {
+              lines.push(format!("  | {}", ident(label)));
+            } else {
+              lines.push(format!(
+                "  | {} : {} → {}",
+                ident(label),
+                wrap(&self.lean_ty(payload, sum.id)?),
+                ident(&sum.name)
+              ));
+            }
           }
-        }
-        // Repr は導出しない。集合や写像を引数に持つ構成子で、Finset と Finmap に Repr がないため導出が失敗する。
-        lines.push("  deriving DecidableEq, Inhabited".to_string());
-        Ok(lines.join("\n"))
+          // Repr は導出しない。集合や写像を引数に持つ構成子で、Finset と Finmap に Repr がないため導出が失敗する。
+          lines.push("  deriving DecidableEq, Inhabited".to_string());
+          Ok(lines.join("\n"))
+        },
+        | TypeDecl::Record(index) => {
+          let record = &self.records[index];
+          let mut lines = vec![format!("structure {} where", ident(&record.name))];
+          for (field_name, field_ty) in &record.fields {
+            lines.push(format!("  {} : {}", ident(field_name), self.lean_ty(field_ty, record.id)?));
+          }
+          lines.push("  deriving DecidableEq, Inhabited".to_string());
+          Ok(lines.join("\n"))
+        },
       })
       .collect()
   }
 
-  fn sums_in(&self, ty: &Ty, used: &mut BTreeSet<usize>) {
+  fn decls_in(&self, ty: &Ty, used: &mut BTreeSet<TypeDecl>) {
     match self.resolve(ty) {
       | ty @ (Ty::Named(_) | Ty::Sum(_)) => {
         if let Ok(index) = self.sum_of(ty, 0) {
-          if used.insert(index) {
+          if used.insert(TypeDecl::Sum(index)) {
             for (_, payload) in &self.sums[index].variants.clone() {
-              self.sums_in(payload, used);
+              self.decls_in(payload, used);
+            }
+          }
+        } else if let Ok(index) = self.record_of(ty, 0) {
+          if used.insert(TypeDecl::Record(index)) {
+            for (_, field) in &self.records[index].fields.clone() {
+              self.decls_in(field, used);
             }
           }
         }
       },
-      | Ty::Set(inner) | Ty::List(inner) => self.sums_in(inner, used),
+      | ty @ Ty::Record(_) => {
+        if let Ok(index) = self.record_of(ty, 0) {
+          if used.insert(TypeDecl::Record(index)) {
+            for (_, field) in &self.records[index].fields.clone() {
+              self.decls_in(field, used);
+            }
+          }
+        }
+      },
+      | Ty::Set(inner) | Ty::List(inner) => self.decls_in(inner, used),
       | Ty::Map(key, value) => {
-        self.sums_in(key, used);
-        self.sums_in(value, used);
+        self.decls_in(key, used);
+        self.decls_in(value, used);
       },
       | Ty::Tuple(members) | Ty::Oper(members, _) => {
         for member in members {
-          self.sums_in(member, used);
+          self.decls_in(member, used);
         }
         if let Ty::Oper(_, result) = self.resolve(ty) {
-          self.sums_in(result, used);
-        }
-      },
-      | Ty::Record(fields) => {
-        for (_, field) in fields {
-          self.sums_in(field, used);
+          self.decls_in(result, used);
         }
       },
       | _ => {},
@@ -295,6 +338,13 @@ impl Translator<'_> {
     self.sum_of(ty, 0).ok().map(|index| self.sums[index].name.clone())
   }
 
+  pub(crate) fn record_fields(&self, ty: &Ty) -> Option<(String, Vec<(String, Ty)>)> {
+    self.record_of(ty, 0).ok().map(|index| {
+      let record = &self.records[index];
+      (record.name.clone(), record.fields.clone())
+    })
+  }
+
   pub(crate) fn resolved<'t>(&'t self, ty: &'t Ty) -> &'t Ty {
     self.resolve(ty)
   }
@@ -309,9 +359,16 @@ impl Translator<'_> {
   }
 }
 
-fn decidable(binders: &[String], name: &str, applied: &str) -> String {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum TypeDecl {
+  Sum(usize),
+  Record(usize),
+}
+
+fn decidable(binders: &[String], name: &str, applied: &str, has_let: bool) -> String {
   let binders = if binders.is_empty() { String::new() } else { format!(" {}", binders.join(" ")) };
-  format!("instance{binders} : Decidable ({applied}) := by\n  unfold {}; infer_instance", ident(name))
+  let step = if has_let { "dsimp only; " } else { "" };
+  format!("instance{binders} : Decidable ({applied}) := by\n  unfold {}; {step}infer_instance", ident(name))
 }
 
 // 0 → ₀、12 → ₁₂。
