@@ -180,6 +180,11 @@ fn issue_ref_ignores_block_quoted_fences_and_keeps_stray_backtick_inside_paragra
 > Closes #401
 > ~~~
 
+~~~text
+> ~~~
+Closes #403
+~~~
+
 A stray ` marker in paragraph one
 
 Closes #402

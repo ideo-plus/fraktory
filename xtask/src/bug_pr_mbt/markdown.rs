@@ -55,9 +55,37 @@ fn is_closing_fence_line(line: &str, fence_ch: char, fence_len: usize) -> bool {
   count >= fence_len && rest.chars().all(|c| c == ' ' || c == '\t' || c == '\r')
 }
 
+/// Finds the end byte offset (exclusive) of an inline backtick code span starting at `bytes[start] == b'`'`,
+/// returning `None` if no matching run of the exact same backtick length exists on the rest of the line.
+fn inline_code_span_end(line: &str, start: usize) -> Option<usize> {
+  let bytes = line.as_bytes();
+  let mut open_len = 0usize;
+  let mut i = start;
+  while i < bytes.len() && bytes[i] == b'`' {
+    open_len += 1;
+    i += 1;
+  }
+  while i < bytes.len() {
+    if bytes[i] == b'`' {
+      let mut close_len = 0usize;
+      while i < bytes.len() && bytes[i] == b'`' {
+        close_len += 1;
+        i += 1;
+      }
+      if close_len == open_len {
+        return Some(i);
+      }
+    } else {
+      i += 1;
+    }
+  }
+  None
+}
+
 /// Strips fenced code blocks and HTML comments in a single pass, matching `issue_ref.rs`:
-/// fenced code blocks are detected first at line start and skipped verbatim so an unclosed `<!--`
-/// inside a code block never hides subsequent Markdown sections.
+/// fenced code blocks are detected first at line start and skipped verbatim, and inline backtick code spans
+/// are preserved verbatim before HTML comment scanning so an unclosed `<!--` inside a code block or inline
+/// code span never hides subsequent Markdown sections.
 fn strip_html_comments_and_fences(body: &str) -> Vec<String> {
   let mut lines = Vec::new();
   let mut fence: Option<(char, usize)> = None;
@@ -78,22 +106,34 @@ fn strip_html_comments_and_fences(body: &str) -> Vec<String> {
     }
 
     let mut out = String::with_capacity(raw_line.len());
-    let mut rest = raw_line;
-    while !rest.is_empty() {
+    let mut pos = 0usize;
+    let bytes = raw_line.as_bytes();
+    while pos < bytes.len() {
       if in_comment {
-        if let Some(end_idx) = rest.find("-->") {
-          rest = &rest[end_idx + 3..];
+        if let Some(rel_end) = raw_line[pos..].find("-->") {
+          pos += rel_end + 3;
           in_comment = false;
         } else {
           break;
         }
-      } else if let Some(open_idx) = rest.find("<!--") {
-        out.push_str(&rest[..open_idx]);
-        rest = &rest[open_idx + 4..];
+      } else if bytes[pos] == b'`' {
+        if let Some(span_end) = inline_code_span_end(raw_line, pos) {
+          out.push_str(&raw_line[pos..span_end]);
+          pos = span_end;
+        } else {
+          let tick_start = pos;
+          while pos < bytes.len() && bytes[pos] == b'`' {
+            pos += 1;
+          }
+          out.push_str(&raw_line[tick_start..pos]);
+        }
+      } else if raw_line[pos..].starts_with("<!--") {
+        pos += 4;
         in_comment = true;
       } else {
-        out.push_str(rest);
-        break;
+        let ch = raw_line[pos..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        pos += ch.len_utf8();
       }
     }
     if !out.is_empty() || !in_comment {

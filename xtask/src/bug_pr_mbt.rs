@@ -69,6 +69,7 @@ const PR_FILES_QUERY: &str = r#"
 query($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
+      headRefOid
       files(first: 100, after: $after) {
         totalCount
         pageInfo { hasNextPage endCursor }
@@ -370,7 +371,7 @@ fn run_judge(options: &Options) -> ExitCode {
     return ExitCode::from(outcome.exit_code());
   }
 
-  let changed_files = match resolve_changed_files(options, pr_number) {
+  let changed_files = match resolve_changed_files(options, pr_number, &facts.head_oid) {
     | Ok(files) => files,
     | Err(err) => {
       emit_summary(&format!("bug-pr-mbt judge: 変更ファイル一覧の取得に失敗（Fail Closed）: {err}\n"));
@@ -400,12 +401,16 @@ fn run_judge(options: &Options) -> ExitCode {
   ExitCode::from(outcome.exit_code())
 }
 
-fn resolve_changed_files(options: &Options, pr_number: u64) -> Result<BTreeSet<String>, String> {
+fn resolve_changed_files(
+  options: &Options,
+  pr_number: u64,
+  expected_head_oid: &str,
+) -> Result<BTreeSet<String>, String> {
   if let Some(base_ref) = options.base.as_deref() {
     collect_changed_files_git(&options.root, base_ref, options.head.as_deref())
   } else {
     // `workflow_dispatch` 等で `--base` が省略された場合は GitHub GraphQL の PR files を参照する。
-    fetch_pull_request_files(&options.repo, pr_number)
+    fetch_pull_request_files(&options.repo, pr_number, expected_head_oid)
   }
 }
 
@@ -606,7 +611,7 @@ fn fetch_pull_request(repo: &str, number: u64, expect_head: Option<&str>) -> Res
   })
 }
 
-fn fetch_pull_request_files(repo: &str, number: u64) -> Result<BTreeSet<String>, String> {
+fn fetch_pull_request_files(repo: &str, number: u64, expected_head_oid: &str) -> Result<BTreeSet<String>, String> {
   let Some((owner, name)) = repo.split_once('/') else {
     return Err(format!("--repo の形式が owner/name ではありません: {repo}"));
   };
@@ -628,6 +633,15 @@ fn fetch_pull_request_files(repo: &str, number: u64) -> Result<BTreeSet<String>,
       .ok_or_else(|| format!("PR #{number} の files を取得できません。"))?;
     if matches!(pr, Json::Null) {
       return Err(format!("PR #{number} が見つかりません。"));
+    }
+    let page_head = pr
+      .get("headRefOid")
+      .and_then(Json::as_str)
+      .ok_or_else(|| format!("PR #{number} の files 応答に headRefOid がありません。"))?;
+    if page_head != expected_head_oid {
+      return Err(format!(
+        "PR #{number} の head SHA が変更ファイル取得中に一致しません（期待 {expected_head_oid} / 実際 {page_head}）。"
+      ));
     }
     let files_conn = pr.get("files").ok_or_else(|| format!("PR #{number} の files 接続がありません。"))?;
     let total_count =

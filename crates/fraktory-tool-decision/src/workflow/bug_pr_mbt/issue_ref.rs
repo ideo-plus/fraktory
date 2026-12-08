@@ -80,8 +80,9 @@ const fn line_end(bytes: &[u8], start: usize) -> usize {
   i
 }
 
-const fn skip_quote_prefixes(bytes: &[u8], line_start: usize, end: usize) -> usize {
+const fn skip_quote_prefixes(bytes: &[u8], line_start: usize, end: usize) -> (usize, usize) {
   let mut i = line_start;
+  let mut depth = 0usize;
   loop {
     let mut scan = i;
     let mut spaces = 0usize;
@@ -95,18 +96,19 @@ const fn skip_quote_prefixes(bytes: &[u8], line_start: usize, end: usize) -> usi
         scan += 1;
       }
       i = scan;
+      depth += 1;
     } else {
-      return i;
+      return (i, depth);
     }
   }
 }
 
 /// Checks whether a line starting at `line_start` opens a CommonMark fenced code block
 /// (including inside block quotes such as `> ``` ` or `> ~~~`).
-/// Returns `(fence_char, fence_len)` when it does.
-const fn opening_fence(bytes: &[u8], line_start: usize) -> Option<(u8, usize)> {
+/// Returns `(fence_char, fence_len, quote_depth)` when it does.
+const fn opening_fence(bytes: &[u8], line_start: usize) -> Option<(u8, usize, usize)> {
   let end = line_end(bytes, line_start);
-  let mut i = skip_quote_prefixes(bytes, line_start, end);
+  let (mut i, quote_depth) = skip_quote_prefixes(bytes, line_start, end);
   let mut spaces = 0usize;
   while i < end && bytes[i] == b' ' && spaces < 3 {
     i += 1;
@@ -137,13 +139,16 @@ const fn opening_fence(bytes: &[u8], line_start: usize) -> Option<(u8, usize)> {
       rest += 1;
     }
   }
-  Some((ch, count))
+  Some((ch, count, quote_depth))
 }
 
-/// Checks whether a line starting at `line_start` closes a fenced code block of `(fence_ch, min_len)`.
-const fn is_closing_fence(bytes: &[u8], line_start: usize, fence_ch: u8, min_len: usize) -> bool {
+/// Checks whether a line starting at `line_start` closes a fenced code block of `(fence_ch, min_len, quote_depth)`.
+const fn is_closing_fence(bytes: &[u8], line_start: usize, fence_ch: u8, min_len: usize, quote_depth: usize) -> bool {
   let end = line_end(bytes, line_start);
-  let mut i = skip_quote_prefixes(bytes, line_start, end);
+  let (mut i, line_depth) = skip_quote_prefixes(bytes, line_start, end);
+  if line_depth != quote_depth {
+    return false;
+  }
   let mut spaces = 0usize;
   while i < end && bytes[i] == b' ' && spaces < 3 {
     i += 1;
@@ -168,7 +173,13 @@ const fn is_closing_fence(bytes: &[u8], line_start: usize, fence_ch: u8, min_len
 }
 
 /// Skips an entire fenced code block starting at `line_start`, returning the byte offset after the closing line.
-const fn skip_fenced_block(bytes: &[u8], line_start: usize, fence_ch: u8, fence_len: usize) -> usize {
+const fn skip_fenced_block(
+  bytes: &[u8],
+  line_start: usize,
+  fence_ch: u8,
+  fence_len: usize,
+  quote_depth: usize,
+) -> usize {
   let mut pos = line_end(bytes, line_start);
   if pos < bytes.len() {
     pos += 1;
@@ -176,7 +187,11 @@ const fn skip_fenced_block(bytes: &[u8], line_start: usize, fence_ch: u8, fence_
   while pos < bytes.len() {
     let next_eol = line_end(bytes, pos);
     let after_line = if next_eol < bytes.len() { next_eol + 1 } else { next_eol };
-    if is_closing_fence(bytes, pos, fence_ch, fence_len) {
+    let (_, line_depth) = skip_quote_prefixes(bytes, pos, next_eol);
+    if line_depth < quote_depth {
+      return pos;
+    }
+    if is_closing_fence(bytes, pos, fence_ch, fence_len, quote_depth) {
       return after_line;
     }
     pos = after_line;
@@ -369,8 +384,8 @@ pub const fn next_closing_issue_ref(body: &[u8], repo: &[u8], start: usize) -> O
   let mut at_line_start = true;
   while i < body.len() {
     if at_line_start {
-      if let Some((fence_ch, fence_len)) = opening_fence(body, i) {
-        i = skip_fenced_block(body, i, fence_ch, fence_len);
+      if let Some((fence_ch, fence_len, quote_depth)) = opening_fence(body, i) {
+        i = skip_fenced_block(body, i, fence_ch, fence_len, quote_depth);
         at_line_start = true;
         continue;
       }

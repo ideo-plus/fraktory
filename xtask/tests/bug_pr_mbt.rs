@@ -492,7 +492,7 @@ Closes #123
     &["bug"],
     &[(123, "ideo-plus/fraktory", &["bug"])],
   );
-  let files_json = r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"path":"tests/regression.rs"}]}}}}}"#;
+  let files_json = r#"{"data":{"repository":{"pullRequest":{"headRefOid":"head147","files":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"path":"tests/regression.rs"}]}}}}}"#;
   write_gh_stub(
     &bin,
     &format!(
@@ -667,4 +667,114 @@ fn triage_fails_closed_when_github_output_is_unwritable() {
     ],
   );
   assert_eq!(out.status.code(), Some(2), "expected Fail Closed exit 2 on unwritable GITHUB_OUTPUT");
+}
+
+#[test]
+fn workflow_dispatch_files_head_oid_mismatch_fails_closed() {
+  let tmp = TempDir::new("wf-dispatch-head-mismatch");
+  let bin = tmp.path.join("bin");
+  let body = "\
+Closes #123
+
+## 未然に防げなかった理由（シフトレフト）
+
+- 段 #123: 試験の強さ
+- 足す検査 #123: `tests/regression.rs` に回帰テストを追加
+";
+  let pr_json = pr_graphql_json(
+    151,
+    "fix: head changed during files fetch",
+    body,
+    "2026-12-09T03:00:00Z",
+    "head151-old",
+    &["bug"],
+    &[(123, "ideo-plus/fraktory", &["bug"])],
+  );
+  let files_json = r#"{"data":{"repository":{"pullRequest":{"headRefOid":"head151-new","files":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"path":"tests/regression.rs"}]}}}}}"#;
+  write_gh_stub(
+    &bin,
+    &format!(
+      "#!/usr/bin/env bash\nif [[ \"$*\" == *\"files(first: 100\"* ]]; then printf '%s' '{files_json}'; else printf '%s' '{pr_json}'; fi\n"
+    ),
+  );
+
+  let out = run_bug_pr_mbt(
+    &bin,
+    &[
+      "judge",
+      "--event",
+      "workflow_dispatch",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "151",
+      "--since",
+      "2026-12-09T00:00:00Z",
+    ],
+  );
+  assert_eq!(
+    out.status.code(),
+    Some(2),
+    "expected Fail Closed exit 2 on headRefOid mismatch, stdout: {}",
+    String::from_utf8_lossy(&out.stdout)
+  );
+}
+
+#[test]
+fn unclosed_html_comment_inside_inline_backticks_does_not_hide_shift_left_section() {
+  let tmp = TempDir::new("inline-html-comment");
+  let bin = tmp.path.join("bin");
+  let repo = tmp.path.join("repo");
+  let (base_sha, head_sha) = init_git_repo_with_diff(&repo, "tests/regression.rs");
+
+  let body = "\
+Closes #123
+
+Example: `<!--` inside inline code should not swallow the section below.
+
+## 未然に防げなかった理由（シフトレフト）
+
+- 段 #123: 試験の強さ
+- 足す検査 #123: `tests/regression.rs` に回帰テストを追加
+";
+  let pr_json = pr_graphql_json(
+    152,
+    "fix: inline backtick with unclosed html comment",
+    body,
+    "2026-12-09T03:00:00Z",
+    &head_sha,
+    &["bug"],
+    &[(123, "ideo-plus/fraktory", &["bug"])],
+  );
+  write_gh_stub(&bin, &format!("#!/usr/bin/env bash\nprintf '%s' '{pr_json}'\n"));
+
+  let out = run_bug_pr_mbt(
+    &bin,
+    &[
+      "judge",
+      "--event",
+      "pull_request",
+      "--repo",
+      "ideo-plus/fraktory",
+      "--number",
+      "152",
+      "--base",
+      &base_sha,
+      "--head",
+      &head_sha,
+      "--expect-head",
+      &head_sha,
+      "--since",
+      "2026-12-09T00:00:00Z",
+      "--root",
+      repo.to_str().expect("utf8"),
+    ],
+  );
+  assert_eq!(
+    out.status.code(),
+    Some(0),
+    "stdout: {}\nstderr: {}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
 }
