@@ -995,4 +995,110 @@ theorem sweepStaleMergeGroupCancels
   intro d hd
   exact hd.mpr ⟨hlive, hgone, hrid, hlt, hmg, hus, hqb, hbr⟩
 
+/-! ### `ignored-tests.yml` の `#[ignore]` 理由監査・陳腐化防止（#129） -/
+
+@[step]
+theorem ignored_issue_state_combine_spec
+    (a b : workflow.ignored_tests.issue_state.IssueState) :
+    workflow.ignored_tests.issue_state.IssueState.combine a b ⦃ s =>
+      (s = workflow.ignored_tests.issue_state.IssueState.Open ↔
+        a = workflow.ignored_tests.issue_state.IssueState.Open ∧
+        b = workflow.ignored_tests.issue_state.IssueState.Open) ∧
+      (s = workflow.ignored_tests.issue_state.IssueState.Unknown ↔
+        a = workflow.ignored_tests.issue_state.IssueState.Unknown ∨
+        b = workflow.ignored_tests.issue_state.IssueState.Unknown) ⦄ := by
+  cases a <;> cases b <;> simp [workflow.ignored_tests.issue_state.IssueState.combine]
+
+@[step]
+theorem ignored_entry_verdict_allows_spec
+    (v : workflow.ignored_tests.entry_verdict.EntryVerdict) :
+    workflow.ignored_tests.entry_verdict.EntryVerdict.allows v ⦃ b =>
+      b = true ↔
+        v = workflow.ignored_tests.entry_verdict.EntryVerdict.AllowOpenIssue ∨
+        v = workflow.ignored_tests.entry_verdict.EntryVerdict.AllowAllowlisted ⦄ := by
+  cases v <;> simp [workflow.ignored_tests.entry_verdict.EntryVerdict.allows]
+
+@[step]
+theorem ignored_audit_verdict_passes_spec
+    (v : workflow.ignored_tests.audit_verdict.AuditVerdict) :
+    workflow.ignored_tests.audit_verdict.AuditVerdict.passes v ⦃ b =>
+      b = true ↔ v = workflow.ignored_tests.audit_verdict.AuditVerdict.Pass ⦄ := by
+  cases v <;> simp [workflow.ignored_tests.audit_verdict.AuditVerdict.passes]
+
+/-- 理由なし `#[ignore]` は他の条件にかかわらず無条件で `RejectMissingReason` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `ignoredMissingReasonAlwaysRejected` -/
+@[step]
+theorem ignoredMissingReasonAlwaysRejected
+    (input : workflow.ignored_tests.entry_input.EntryInput)
+    (hno : input.has_reason = false) :
+    workflow.ignored_tests.decide.decide_entry input ⦃ v =>
+      v = workflow.ignored_tests.entry_verdict.EntryVerdict.RejectMissingReason ⦄ := by
+  unfold workflow.ignored_tests.decide.decide_entry
+  rw [hno]
+  simp
+
+/-- issue 番号付き `#[ignore]` は `Open` のときだけ許可され、`Closed` と `Unknown`（Fail Closed）は拒否される。
+
+Quint: `models/tooling/workflow.qnt` の `ignoredIssueRefRequiresOpen` -/
+@[step]
+theorem ignoredIssueRefRequiresOpen
+    (input : workflow.ignored_tests.entry_input.EntryInput)
+    (hreason : input.has_reason = true)
+    (hissue : input.has_issue_ref = true) :
+    workflow.ignored_tests.decide.decide_entry input ⦃ v =>
+      (v = workflow.ignored_tests.entry_verdict.EntryVerdict.AllowOpenIssue ∨
+       v = workflow.ignored_tests.entry_verdict.EntryVerdict.AllowAllowlisted) ↔
+        input.issue_state = workflow.ignored_tests.issue_state.IssueState.Open ⦄ := by
+  unfold workflow.ignored_tests.decide.decide_entry
+  rw [hreason, hissue]
+  cases input.issue_state <;> simp
+
+/-- issue 番号なしの自由記述 `#[ignore]` は allowlist 登録済みのときだけ許可され、未登録は拒否される。
+
+Quint: `models/tooling/workflow.qnt` の `ignoredFreeFormRequiresAllowlist` -/
+@[step]
+theorem ignoredFreeFormRequiresAllowlist
+    (input : workflow.ignored_tests.entry_input.EntryInput)
+    (hreason : input.has_reason = true)
+    (hno_issue : input.has_issue_ref = false) :
+    workflow.ignored_tests.decide.decide_entry input ⦃ v =>
+      (v = workflow.ignored_tests.entry_verdict.EntryVerdict.AllowOpenIssue ∨
+       v = workflow.ignored_tests.entry_verdict.EntryVerdict.AllowAllowlisted) ↔
+        input.allowlisted = true ⦄ := by
+  unfold workflow.ignored_tests.decide.decide_entry
+  rw [hreason, hno_issue]
+  cases input.allowlisted <;> simp
+
+/-- 監査全体は API 障害なし・拒否エントリ 0 件・陳腐化 allowlist 0 件のときだけ `Pass` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `ignoredAuditPassesOnlyWhenClean` -/
+@[step]
+theorem ignoredAuditPassesOnlyWhenClean
+    (rejected_entries stale_allowlist : Std.U64)
+    (api_failed : Bool) :
+    workflow.ignored_tests.decide.decide_audit rejected_entries stale_allowlist api_failed ⦃ v =>
+      v = workflow.ignored_tests.audit_verdict.AuditVerdict.Pass ↔
+        api_failed = false ∧ rejected_entries.val = 0 ∧ stale_allowlist.val = 0 ⦄ := by
+  unfold workflow.ignored_tests.decide.decide_audit
+  cases api_failed
+  · by_cases hrej : 0 < rejected_entries.val
+    · have hgt : rejected_entries > 0#u64 := hrej
+      have hne : rejected_entries.val ≠ 0 := Nat.ne_of_gt hrej
+      by_cases hst : 0 < stale_allowlist.val
+      · have hgt_st : stale_allowlist > 0#u64 := hst
+        simp [hgt, hgt_st, hne]
+      · have hle_st : ¬ (stale_allowlist > 0#u64) := hst
+        simp [hgt, hle_st, hne]
+    · have hle_rej : ¬ (rejected_entries > 0#u64) := hrej
+      have hrej_zero : rejected_entries.val = 0 := Nat.eq_zero_of_not_pos hrej
+      by_cases hst : 0 < stale_allowlist.val
+      · have hgt_st : stale_allowlist > 0#u64 := hst
+        have hne_st : stale_allowlist.val ≠ 0 := Nat.ne_of_gt hst
+        simp [hle_rej, hgt_st, hne_st]
+      · have hle_st : ¬ (stale_allowlist > 0#u64) := hst
+        have hst_zero : stale_allowlist.val = 0 := Nat.eq_zero_of_not_pos hst
+        simp [hle_rej, hle_st, hrej_zero, hst_zero]
+  · simp
+
 end fraktory_tool_decision.Workflow

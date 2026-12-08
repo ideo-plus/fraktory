@@ -12,6 +12,7 @@
 
 use fraktory_tool_decision::workflow::{
   all_succeeded,
+  ignored_tests::{self, AuditVerdict, EntryInput, EntryVerdict, IssueState},
   lean_changes::{self, any_relevant, BaseSource, Need, Observations, Reason, Step},
   merge_group_head, queue_pr_number, succeeded,
   sweep::{self, BranchStatus, Decision, RunMeta},
@@ -80,6 +81,8 @@ struct WorkflowState {
   queue_number: String,
   status_success: bool,
   sweep_decision: String,
+  ignored_entry_verdict: String,
+  ignored_audit_verdict: String,
 }
 
 #[derive(Default)]
@@ -97,6 +100,8 @@ struct WorkflowDriver {
   queue_number: String,
   status_success: bool,
   sweep_decision: String,
+  ignored_entry_verdict: String,
+  ignored_audit_verdict: String,
 }
 
 impl State<WorkflowDriver> for WorkflowState {
@@ -115,6 +120,8 @@ impl State<WorkflowDriver> for WorkflowState {
       queue_number: driver.queue_number.clone(),
       status_success: driver.status_success,
       sweep_decision: driver.sweep_decision.clone(),
+      ignored_entry_verdict: driver.ignored_entry_verdict.clone(),
+      ignored_audit_verdict: driver.ignored_audit_verdict.clone(),
     })
   }
 }
@@ -228,6 +235,36 @@ fn branch_status_of(name: &str) -> Result<BranchStatus> {
   })
 }
 
+fn issue_state_of(name: &str) -> Result<IssueState> {
+  Ok(match name {
+    | "Open" => IssueState::Open,
+    | "Closed" => IssueState::Closed,
+    | "Unknown" => IssueState::Unknown,
+    | other => return Err(anyhow::anyhow!("unknown issue state {other:?}")),
+  })
+}
+
+const fn entry_verdict_name(verdict: EntryVerdict) -> &'static str {
+  match verdict {
+    | EntryVerdict::AllowOpenIssue => "AllowOpenIssue",
+    | EntryVerdict::AllowAllowlisted => "AllowAllowlisted",
+    | EntryVerdict::RejectMissingReason => "RejectMissingReason",
+    | EntryVerdict::RejectClosedIssue => "RejectClosedIssue",
+    | EntryVerdict::RejectUnknownIssue => "RejectUnknownIssue",
+    | EntryVerdict::RejectUnlistedReason => "RejectUnlistedReason",
+  }
+}
+
+const fn audit_verdict_name(verdict: AuditVerdict) -> &'static str {
+  match verdict {
+    | AuditVerdict::Pass => "Pass",
+    | AuditVerdict::FailApiError => "FailApiError",
+    | AuditVerdict::FailRejectedEntries => "FailRejectedEntries",
+    | AuditVerdict::FailStaleAllowlist => "FailStaleAllowlist",
+    | AuditVerdict::FailRejectedAndStale => "FailRejectedAndStale",
+  }
+}
+
 /// The five results of `gateResults` of the model: all `success`, all `success` but the one at `at`, or the picks.
 fn gate_results(shape: &str, at: i64, bad: &str, picks: [String; 5]) -> Result<[String; 5]> {
   Ok(match shape {
@@ -333,6 +370,26 @@ impl WorkflowDriver {
     self.sweep_decision = sweep_decision_name(decision).to_owned();
     Ok(())
   }
+
+  #[allow(clippy::too_many_arguments)]
+  fn decide_ignored_tests(
+    &mut self,
+    has_reason: bool,
+    has_issue_ref: bool,
+    issue_state: &str,
+    allowlisted: bool,
+    rejected_entries: i64,
+    stale_allowlist: i64,
+    api_failed: bool,
+  ) -> Result {
+    let input = EntryInput { has_reason, has_issue_ref, issue_state: issue_state_of(issue_state)?, allowlisted };
+    let entry_verdict = ignored_tests::decide_entry(input);
+    let audit_verdict =
+      ignored_tests::decide_audit(u64::try_from(rejected_entries)?, u64::try_from(stale_allowlist)?, api_failed);
+    self.ignored_entry_verdict = entry_verdict_name(entry_verdict).to_owned();
+    self.ignored_audit_verdict = audit_verdict_name(audit_verdict).to_owned();
+    Ok(())
+  }
 }
 
 impl Driver for WorkflowDriver {
@@ -402,6 +459,25 @@ impl Driver for WorkflowDriver {
           &status,
           &head_branch,
           &own_head_branch,
+        )?;
+      },
+      decideIgnoredTests(
+        has_reason: bool,
+        has_issue_ref: bool,
+        issue_state: String,
+        allowlisted: bool,
+        rejected_entries: i64,
+        stale_allowlist: i64,
+        api_failed: bool
+      ) => {
+        self.decide_ignored_tests(
+          has_reason,
+          has_issue_ref,
+          &issue_state,
+          allowlisted,
+          rejected_entries,
+          stale_allowlist,
+          api_failed,
         )?;
       },
     })

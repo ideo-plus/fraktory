@@ -470,6 +470,43 @@ module workflow {
   var sweep_own_head_branch: str
   var sweep_decision: str
 
+  // ---------- ignored-tests.yml の #[ignore] 理由監査・陳腐化防止（#129） ----------
+
+  pure val IGNORED_ISSUE_STATES: Set[str] = Set("Open", "Closed", "Unknown")
+  pure val IGNORED_COUNTS: Set[int] = Set(0, 1, 2)
+
+  pure def ignoredEntryVerdict(hasReason: bool, hasIssueRef: bool, issueState: str, allowlisted: bool): str =
+    if (not(hasReason)) "RejectMissingReason"
+    else if (hasIssueRef) (
+      if (issueState == "Open") "AllowOpenIssue"
+      else if (issueState == "Closed") "RejectClosedIssue"
+      else "RejectUnknownIssue"
+    )
+    else if (allowlisted) "AllowAllowlisted"
+    else "RejectUnlistedReason"
+
+  pure def ignoredEntryAllows(verdict: str): bool =
+    verdict == "AllowOpenIssue" or verdict == "AllowAllowlisted"
+
+  pure def ignoredAuditVerdict(rejectedEntries: int, staleAllowlist: int, apiFailed: bool): str =
+    if (apiFailed) "FailApiError"
+    else if (rejectedEntries > 0 and staleAllowlist > 0) "FailRejectedAndStale"
+    else if (rejectedEntries > 0) "FailRejectedEntries"
+    else if (staleAllowlist > 0) "FailStaleAllowlist"
+    else "Pass"
+
+  pure def ignoredAuditPasses(verdict: str): bool = verdict == "Pass"
+
+  var ignored_has_reason: bool
+  var ignored_has_issue_ref: bool
+  var ignored_issue_state: str
+  var ignored_allowlisted: bool
+  var ignored_entry_verdict: str
+  var ignored_rejected_entries: int
+  var ignored_stale_allowlist: int
+  var ignored_api_failed: bool
+  var ignored_audit_verdict: str
+
   // ---------- 手 ----------
 
   action init = all {
@@ -519,6 +556,15 @@ module workflow {
     sweep_head_branch' = "",
     sweep_own_head_branch' = "",
     sweep_decision' = "",
+    ignored_has_reason' = false,
+    ignored_has_issue_ref' = false,
+    ignored_issue_state' = "Unknown",
+    ignored_allowlisted' = false,
+    ignored_entry_verdict' = "",
+    ignored_rejected_entries' = 0,
+    ignored_stale_allowlist' = 0,
+    ignored_api_failed' = false,
+    ignored_audit_verdict' = "",
   }
 
   action keepTrigger = all {
@@ -577,6 +623,17 @@ module workflow {
     sweep_own_head_branch' = sweep_own_head_branch,
     sweep_decision' = sweep_decision,
   }
+  action keepIgnoredTests = all {
+    ignored_has_reason' = ignored_has_reason,
+    ignored_has_issue_ref' = ignored_has_issue_ref,
+    ignored_issue_state' = ignored_issue_state,
+    ignored_allowlisted' = ignored_allowlisted,
+    ignored_entry_verdict' = ignored_entry_verdict,
+    ignored_rejected_entries' = ignored_rejected_entries,
+    ignored_stale_allowlist' = ignored_stale_allowlist,
+    ignored_api_failed' = ignored_api_failed,
+    ignored_audit_verdict' = ignored_audit_verdict,
+  }
 
   // イベントを1つ流す。式の形と葉の値、入口、購読を選ぶ。
   action fireTrigger = {
@@ -610,6 +667,7 @@ module workflow {
       keepGate,
       keepQueue,
       keepSweep,
+      keepIgnoredTests,
     }
   }
 
@@ -631,6 +689,7 @@ module workflow {
       keepGate,
       keepQueue,
       keepSweep,
+      keepIgnoredTests,
     }
   }
 
@@ -652,6 +711,7 @@ module workflow {
       keepGate,
       keepQueue,
       keepSweep,
+      keepIgnoredTests,
     }
   }
 
@@ -677,6 +737,7 @@ module workflow {
       keepGate,
       keepQueue,
       keepSweep,
+      keepIgnoredTests,
     }
   }
 
@@ -711,6 +772,7 @@ module workflow {
       keepLean,
       keepQueue,
       keepSweep,
+      keepIgnoredTests,
     }
   }
 
@@ -728,6 +790,7 @@ module workflow {
       keepLean,
       keepGate,
       keepSweep,
+      keepIgnoredTests,
     }
   }
 
@@ -763,11 +826,41 @@ module workflow {
       keepLean,
       keepGate,
       keepQueue,
+      keepIgnoredTests,
+    }
+  }
+
+  action decideIgnoredTests = {
+    nondet has_reason = Set(true, false).oneOf()
+    nondet has_issue_ref = Set(true, false).oneOf()
+    nondet issue_state = IGNORED_ISSUE_STATES.oneOf()
+    nondet allowlisted = Set(true, false).oneOf()
+    nondet rejected_entries = IGNORED_COUNTS.oneOf()
+    nondet stale_allowlist = IGNORED_COUNTS.oneOf()
+    nondet api_failed = Set(true, false).oneOf()
+    all {
+      ignored_has_reason' = has_reason,
+      ignored_has_issue_ref' = has_issue_ref,
+      ignored_issue_state' = issue_state,
+      ignored_allowlisted' = allowlisted,
+      ignored_entry_verdict' = ignoredEntryVerdict(has_reason, has_issue_ref, issue_state, allowlisted),
+      ignored_rejected_entries' = rejected_entries,
+      ignored_stale_allowlist' = stale_allowlist,
+      ignored_api_failed' = api_failed,
+      ignored_audit_verdict' = ignoredAuditVerdict(rejected_entries, stale_allowlist, api_failed),
+      keepTrigger,
+      keepRtr,
+      keepCheckout,
+      keepLean,
+      keepGate,
+      keepQueue,
+      keepSweep,
     }
   }
 
   action step = any {
-    fireTrigger, fireReviewThreadResolution, checkCheckout, decideLean, decideGate, readQueue, decideSweep
+    fireTrigger, fireReviewThreadResolution, checkCheckout, decideLean, decideGate, readQueue, decideSweep,
+    decideIgnoredTests,
   }
 
   // ---------- 不変条件 ----------
@@ -926,6 +1019,26 @@ module workflow {
       SWEEP_BRANCHES.get(sweep_head_branch) and sweep_head_branch != sweep_own_head_branch)
       implies sweep_decision == "Cancel"
 
+  // 理由なし #[ignore] は他の条件にかかわらず無条件拒否する。
+  val ignoredMissingReasonAlwaysRejected =
+    (ignored_entry_verdict != "" and not(ignored_has_reason)) implies ignored_entry_verdict == "RejectMissingReason"
+
+  // issue 番号付き #[ignore] は OPEN 状態のみ許可し、CLOSED と Unknown（Fail Closed）は拒否する。
+  val ignoredIssueRefRequiresOpen =
+    (ignored_entry_verdict != "" and ignored_has_reason and ignored_has_issue_ref) implies
+      (ignoredEntryAllows(ignored_entry_verdict) iff ignored_issue_state == "Open")
+
+  // issue 番号なしの自由記述 #[ignore] は allowlist 登録済みのみ許可し、未登録は拒否する。
+  val ignoredFreeFormRequiresAllowlist =
+    (ignored_entry_verdict != "" and ignored_has_reason and not(ignored_has_issue_ref)) implies
+      (ignoredEntryAllows(ignored_entry_verdict) iff ignored_allowlisted)
+
+  // 監査全体は API 障害なし・拒否エントリ 0 件・陳腐化 allowlist 0 件のときだけ通過する。
+  val ignoredAuditPassesOnlyWhenClean =
+    ignored_audit_verdict != "" implies
+      (ignoredAuditPasses(ignored_audit_verdict) iff
+        (not(ignored_api_failed) and ignored_rejected_entries == 0 and ignored_stale_allowlist == 0))
+
   val workflowInvariant = and {
     unsubscribedNeverRuns,
     subscribedNeedsFilters,
@@ -955,5 +1068,9 @@ module workflow {
     sweepNeverCancelsOwnRunOrBranch,
     sweepCancelsOnlyStaleMergeGroup,
     sweepStaleMergeGroupCancels,
+    ignoredMissingReasonAlwaysRejected,
+    ignoredIssueRefRequiresOpen,
+    ignoredFreeFormRequiresAllowlist,
+    ignoredAuditPassesOnlyWhenClean,
   }
 }

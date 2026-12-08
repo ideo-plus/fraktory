@@ -7637,6 +7637,179 @@ def workflow.checkout.merge_group_head
   then ok false
   else workflow.bytes.equal checkout head
 
+/-- [fraktory_tool_decision::workflow::ignored_tests::audit_verdict::AuditVerdict]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/audit_verdict.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.ignored_tests.audit_verdict.AuditVerdict where
+| Pass : workflow.ignored_tests.audit_verdict.AuditVerdict
+| FailApiError : workflow.ignored_tests.audit_verdict.AuditVerdict
+| FailRejectedEntries : workflow.ignored_tests.audit_verdict.AuditVerdict
+| FailStaleAllowlist : workflow.ignored_tests.audit_verdict.AuditVerdict
+| FailRejectedAndStale : workflow.ignored_tests.audit_verdict.AuditVerdict
+
+/-- [fraktory_tool_decision::workflow::ignored_tests::audit_verdict::{fraktory_tool_decision::workflow::ignored_tests::audit_verdict::AuditVerdict}::passes]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/audit_verdict.rs', lines 21:2-23:3
+    Visibility: public -/
+def workflow.ignored_tests.audit_verdict.AuditVerdict.passes
+  (self : workflow.ignored_tests.audit_verdict.AuditVerdict) :
+  Result Bool
+  := do
+  match self with
+  | workflow.ignored_tests.audit_verdict.AuditVerdict.Pass => ok true
+  | workflow.ignored_tests.audit_verdict.AuditVerdict.FailApiError => ok false
+  | workflow.ignored_tests.audit_verdict.AuditVerdict.FailRejectedEntries =>
+    ok false
+  | workflow.ignored_tests.audit_verdict.AuditVerdict.FailStaleAllowlist =>
+    ok false
+  | workflow.ignored_tests.audit_verdict.AuditVerdict.FailRejectedAndStale =>
+    ok false
+
+/-- [fraktory_tool_decision::workflow::ignored_tests::issue_state::IssueState]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/issue_state.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.ignored_tests.issue_state.IssueState where
+| Open : workflow.ignored_tests.issue_state.IssueState
+| Closed : workflow.ignored_tests.issue_state.IssueState
+| Unknown : workflow.ignored_tests.issue_state.IssueState
+
+/-- [fraktory_tool_decision::workflow::ignored_tests::entry_verdict::EntryVerdict]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/entry_verdict.rs', lines 5:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.ignored_tests.entry_verdict.EntryVerdict where
+| AllowOpenIssue : workflow.ignored_tests.entry_verdict.EntryVerdict
+| AllowAllowlisted : workflow.ignored_tests.entry_verdict.EntryVerdict
+| RejectMissingReason : workflow.ignored_tests.entry_verdict.EntryVerdict
+| RejectClosedIssue : workflow.ignored_tests.entry_verdict.EntryVerdict
+| RejectUnknownIssue : workflow.ignored_tests.entry_verdict.EntryVerdict
+| RejectUnlistedReason : workflow.ignored_tests.entry_verdict.EntryVerdict
+
+/-- [fraktory_tool_decision::workflow::ignored_tests::entry_input::EntryInput]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/entry_input.rs', lines 7:0-16:1
+    Visibility: public -/
+structure workflow.ignored_tests.entry_input.EntryInput where
+  has_reason : Bool
+  has_issue_ref : Bool
+  issue_state : workflow.ignored_tests.issue_state.IssueState
+  allowlisted : Bool
+
+/-- [fraktory_tool_decision::workflow::ignored_tests::decide::decide_entry]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/decide.rs', lines 14:0-30:1
+    Visibility: public -/
+def workflow.ignored_tests.decide.decide_entry
+  (input : workflow.ignored_tests.entry_input.EntryInput) :
+  Result workflow.ignored_tests.entry_verdict.EntryVerdict
+  := do
+  if input.has_reason
+  then
+    if input.has_issue_ref
+    then
+      match input.issue_state with
+      | workflow.ignored_tests.issue_state.IssueState.Open =>
+        ok workflow.ignored_tests.entry_verdict.EntryVerdict.AllowOpenIssue
+      | workflow.ignored_tests.issue_state.IssueState.Closed =>
+        ok workflow.ignored_tests.entry_verdict.EntryVerdict.RejectClosedIssue
+      | workflow.ignored_tests.issue_state.IssueState.Unknown =>
+        ok workflow.ignored_tests.entry_verdict.EntryVerdict.RejectUnknownIssue
+    else
+      if input.allowlisted
+      then
+        ok workflow.ignored_tests.entry_verdict.EntryVerdict.AllowAllowlisted
+      else
+        ok
+          workflow.ignored_tests.entry_verdict.EntryVerdict.RejectUnlistedReason
+  else ok workflow.ignored_tests.entry_verdict.EntryVerdict.RejectMissingReason
+
+/-- [fraktory_tool_decision::workflow::ignored_tests::decide::decide_audit]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/decide.rs', lines 36:0-50:1
+    Visibility: public -/
+def workflow.ignored_tests.decide.decide_audit
+  (rejected_entries : Std.U64) (stale_allowlist : Std.U64) (api_failed : Bool)
+  :
+  Result workflow.ignored_tests.audit_verdict.AuditVerdict
+  := do
+  if api_failed
+  then ok workflow.ignored_tests.audit_verdict.AuditVerdict.FailApiError
+  else
+    if rejected_entries > 0#u64
+    then
+      if stale_allowlist > 0#u64
+      then
+        ok
+          workflow.ignored_tests.audit_verdict.AuditVerdict.FailRejectedAndStale
+      else
+        if rejected_entries > 0#u64
+        then
+          ok
+            workflow.ignored_tests.audit_verdict.AuditVerdict.FailRejectedEntries
+        else
+          if stale_allowlist > 0#u64
+          then
+            ok
+              workflow.ignored_tests.audit_verdict.AuditVerdict.FailStaleAllowlist
+          else ok workflow.ignored_tests.audit_verdict.AuditVerdict.Pass
+    else
+      if rejected_entries > 0#u64
+      then
+        ok
+          workflow.ignored_tests.audit_verdict.AuditVerdict.FailRejectedEntries
+      else
+        if stale_allowlist > 0#u64
+        then
+          ok
+            workflow.ignored_tests.audit_verdict.AuditVerdict.FailStaleAllowlist
+        else ok workflow.ignored_tests.audit_verdict.AuditVerdict.Pass
+
+/-- [fraktory_tool_decision::workflow::ignored_tests::entry_verdict::{fraktory_tool_decision::workflow::ignored_tests::entry_verdict::EntryVerdict}::allows]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/entry_verdict.rs', lines 23:2-25:3
+    Visibility: public -/
+def workflow.ignored_tests.entry_verdict.EntryVerdict.allows
+  (self : workflow.ignored_tests.entry_verdict.EntryVerdict) :
+  Result Bool
+  := do
+  match self with
+  | workflow.ignored_tests.entry_verdict.EntryVerdict.AllowOpenIssue => ok true
+  | workflow.ignored_tests.entry_verdict.EntryVerdict.AllowAllowlisted =>
+    ok true
+  | workflow.ignored_tests.entry_verdict.EntryVerdict.RejectMissingReason =>
+    ok false
+  | workflow.ignored_tests.entry_verdict.EntryVerdict.RejectClosedIssue =>
+    ok false
+  | workflow.ignored_tests.entry_verdict.EntryVerdict.RejectUnknownIssue =>
+    ok false
+  | workflow.ignored_tests.entry_verdict.EntryVerdict.RejectUnlistedReason =>
+    ok false
+
+/-- [fraktory_tool_decision::workflow::ignored_tests::issue_state::{fraktory_tool_decision::workflow::ignored_tests::issue_state::IssueState}::combine]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/issue_state.rs', lines 19:2-25:3
+    Visibility: public -/
+def workflow.ignored_tests.issue_state.IssueState.combine
+  (self : workflow.ignored_tests.issue_state.IssueState)
+  (other : workflow.ignored_tests.issue_state.IssueState) :
+  Result workflow.ignored_tests.issue_state.IssueState
+  := do
+  match self with
+  | workflow.ignored_tests.issue_state.IssueState.Open =>
+    match other with
+    | workflow.ignored_tests.issue_state.IssueState.Open =>
+      ok workflow.ignored_tests.issue_state.IssueState.Open
+    | workflow.ignored_tests.issue_state.IssueState.Closed =>
+      ok workflow.ignored_tests.issue_state.IssueState.Closed
+    | workflow.ignored_tests.issue_state.IssueState.Unknown =>
+      ok workflow.ignored_tests.issue_state.IssueState.Unknown
+  | workflow.ignored_tests.issue_state.IssueState.Closed =>
+    match other with
+    | workflow.ignored_tests.issue_state.IssueState.Open =>
+      ok workflow.ignored_tests.issue_state.IssueState.Closed
+    | workflow.ignored_tests.issue_state.IssueState.Closed =>
+      ok workflow.ignored_tests.issue_state.IssueState.Closed
+    | workflow.ignored_tests.issue_state.IssueState.Unknown =>
+      ok workflow.ignored_tests.issue_state.IssueState.Unknown
+  | workflow.ignored_tests.issue_state.IssueState.Unknown =>
+    ok workflow.ignored_tests.issue_state.IssueState.Unknown
+
 /-- [fraktory_tool_decision::workflow::lean_changes::base_source::BaseSource]
     Source: 'crates/fraktory-tool-decision/src/workflow/lean_changes/base_source.rs', lines 7:0-16:1
     Visibility: public -/
