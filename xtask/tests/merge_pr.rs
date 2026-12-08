@@ -1,19 +1,24 @@
 //! Integration tests of `xtask merge-pr` (and its `scripts/takt/merge-pr.sh` entrypoint) with `gh` replaced by the
-//! Rust `merge-pr-gh-stub` binary on `PATH`.
+//! Rust `merge-pr-gh-stub` example binary on `PATH`.
 //!
 //! Every test runs in its own temporary git repository and stub directory (`GH_STUB_DIR`), driven by a deterministic
 //! `StubState` table serialized to `state.json`.
 
-#[path = "../src/bin/merge_pr_gh_stub/state.rs"]
+#[path = "../examples/merge_pr_gh_stub/state.rs"]
 mod stub_state;
 
 use std::{
   collections::BTreeMap,
-  env, fs,
+  env,
+  ffi::OsStr,
+  fs,
   os::unix::fs::symlink,
   path::{Path, PathBuf},
   process::{Command, Output},
-  sync::atomic::{AtomicUsize, Ordering},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    OnceLock,
+  },
 };
 
 use stub_state::{
@@ -29,6 +34,29 @@ const AFTER_REEVAL: &str = "2026-12-05T06:00:05Z";
 const NEXT_REEVAL_AT: &str = "2026-12-05T06:01:00Z";
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+static GH_STUB_BIN: OnceLock<PathBuf> = OnceLock::new();
+
+fn gh_stub_bin() -> &'static Path {
+  GH_STUB_BIN.get_or_init(|| {
+    let xtask_bin = Path::new(env!("CARGO_BIN_EXE_xtask"));
+    let profile_dir = xtask_bin.parent().expect("xtask bin parent dir");
+    let stub_bin = profile_dir.join("examples").join("merge-pr-gh-stub");
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
+    let mut cmd = Command::new(env!("CARGO"));
+    cmd.current_dir(repo_root).args(["build", "--quiet", "--locked", "-p", "xtask", "--example", "merge-pr-gh-stub"]);
+    if profile_dir.file_name() == Some(OsStr::new("release")) {
+      cmd.arg("--release");
+    }
+    let output = cmd.output().expect("build merge-pr-gh-stub example");
+    assert!(
+      output.status.success(),
+      "failed to build merge-pr-gh-stub example: {}",
+      String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stub_bin.exists(), "expected stub binary at {}", stub_bin.display());
+    stub_bin
+  })
+}
 
 /// An isolated temporary git repository and Rust `gh` stub directory.
 struct Fixture {
@@ -49,7 +77,7 @@ impl Fixture {
     let stub_dir = base.join("stub");
     fs::create_dir_all(&bin_dir).expect("create bin dir");
     fs::create_dir_all(&stub_dir).expect("create stub dir");
-    symlink(env!("CARGO_BIN_EXE_merge-pr-gh-stub"), bin_dir.join("gh")).expect("symlink gh stub");
+    symlink(gh_stub_bin(), bin_dir.join("gh")).expect("symlink gh stub");
     fs::write(stub_dir.join(CALLS_FILE), "").expect("create calls log");
 
     git_ok(&base, &["-c", "init.defaultBranch=main", "init", repo_dir.to_str().unwrap()]);
@@ -532,7 +560,7 @@ fn issue_comment_after_reevaluation_retries() {
       .get_mut(&30)
       .unwrap()
       .issue_comments
-      .push(CommentRecord { updated_at: AFTER_REEVAL.to_owned() });
+      .push(CommentRecord { created_at: AFTER_REEVAL.to_owned(), updated_at: AFTER_REEVAL.to_owned() });
   });
   let output = fx.run(&[]);
   assert_outcome(&output, "RETRY");
@@ -548,7 +576,7 @@ fn issue_comment_edited_after_reevaluation_retries() {
       .get_mut(&30)
       .unwrap()
       .issue_comments
-      .push(CommentRecord { updated_at: AFTER_REEVAL.to_owned() });
+      .push(CommentRecord { created_at: BEFORE_REEVAL.to_owned(), updated_at: AFTER_REEVAL.to_owned() });
   });
   let output = fx.run(&[]);
   assert_outcome(&output, "RETRY");
@@ -564,7 +592,7 @@ fn review_comment_after_reevaluation_retries() {
       .get_mut(&30)
       .unwrap()
       .review_comments
-      .push(CommentRecord { updated_at: AFTER_REEVAL.to_owned() });
+      .push(CommentRecord { created_at: AFTER_REEVAL.to_owned(), updated_at: AFTER_REEVAL.to_owned() });
   });
   let output = fx.run(&[]);
   assert_outcome(&output, "RETRY");
@@ -608,8 +636,10 @@ fn comments_and_reviews_before_reevaluation_merge() {
   let fx = Fixture::new("comments-before");
   fx.mutate_state(|state| {
     let pr = state.pull_requests.get_mut(&30).unwrap();
-    pr.issue_comments.push(CommentRecord { updated_at: BEFORE_REEVAL.to_owned() });
-    pr.review_comments.push(CommentRecord { updated_at: BEFORE_REEVAL.to_owned() });
+    pr.issue_comments
+      .push(CommentRecord { created_at: BEFORE_REEVAL.to_owned(), updated_at: BEFORE_REEVAL.to_owned() });
+    pr.review_comments
+      .push(CommentRecord { created_at: BEFORE_REEVAL.to_owned(), updated_at: BEFORE_REEVAL.to_owned() });
     pr.reviews
       .push(ReviewRecord { submitted_at: Some(BEFORE_REEVAL.to_owned()), updated_at: BEFORE_REEVAL.to_owned() });
   });
@@ -627,7 +657,7 @@ fn retry_then_merge_succeeds_after_newer_reevaluation() {
       .get_mut(&30)
       .unwrap()
       .issue_comments
-      .push(CommentRecord { updated_at: AFTER_REEVAL.to_owned() });
+      .push(CommentRecord { created_at: AFTER_REEVAL.to_owned(), updated_at: AFTER_REEVAL.to_owned() });
     state.runs.insert(102, completed_run(102, "success", NEXT_REEVAL_AT));
   });
   let first = fx.run(&[]);
@@ -907,4 +937,18 @@ fn shell_entrypoint_forwards_to_xtask_merge_pr() {
   assert_outcome(&output, "SUCCESS");
   assert!(fx.merge_and_enqueue_calls().is_empty());
   fx.assert_dispatch(30);
+}
+
+#[test]
+fn stub_rejects_unexpected_jq_filter() {
+  let fx = Fixture::new("bad-jq");
+  let output = Command::new(gh_stub_bin())
+    .current_dir(&fx.repo_dir)
+    .args(["pr", "view", "24", "--json", "number,headRefOid,state", "--jq", ".number"])
+    .env("GH_STUB_DIR", &fx.stub_dir)
+    .output()
+    .expect("run gh stub");
+  assert!(!output.status.success());
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("pr view の --jq が期待と違う"), "{stderr}");
 }

@@ -1,8 +1,8 @@
 //! Deterministic Rust `gh` CLI stub for `xtask merge-pr` integration tests.
 //!
-//! Reads and mutates `GH_STUB_DIR/state.json`, appends every invocation to `GH_STUB_DIR/calls`, and responds to the
-//! exact `gh` subcommands that `xtask merge-pr` executes (`pr view`, `pr checks`, `repo view`, `workflow run`,
-//! `run view`, `api`, and `pr merge`).
+//! Reads and mutates `GH_STUB_DIR/state.json`, appends every invocation to `GH_STUB_DIR/calls`, verifies every
+//! `--jq` filter that `xtask merge-pr` passes, and responds to `pr view`, `pr checks`, `repo view`, `workflow run`,
+//! `run view`, `api`, and `pr merge` without shelling out to `jq`.
 
 mod state;
 
@@ -15,6 +15,22 @@ use std::{
 };
 
 use state::{load_state, save_state, PullRequestRecord, StubState, CALLS_FILE};
+
+const PR_VIEW_JQ: &str = r#""\(.number) \(.headRefOid) \(.state)""#;
+const PR_CHECKS_JQ: &str = r#".[] | "\(.bucket) \(.name)""#;
+const REPO_VIEW_JQ: &str = r#""\(.owner.login) \(.name)""#;
+const RUN_VIEW_JQ: &str = r#""\(.status) \(.createdAt) \(.url) \(.conclusion)""#;
+const THREADS_JQ: &str =
+  r#".data.repository.pullRequest.reviewThreads | "\(.totalCount) \([.nodes[] | select(.isResolved | not)] | length)""#;
+const MERGE_QUEUE_JQ: &str =
+  r#".data.repository.pullRequest | "\(.id) \(.isMergeQueueEnabled) \(.isInMergeQueue) \(.headRefOid)""#;
+const AFTER_MERGE_JQ: &str =
+  r#".data.repository.pullRequest | "\(.state) \(.isInMergeQueue) \(.autoMergeRequest != null) \(.headRefOid)""#;
+const ENQUEUE_JQ: &str = r#".data.enqueuePullRequest.mergeQueueEntry.state // """#;
+const REVIEWS_JQ_PREFIX: &str =
+  r#"[.data.repository.pullRequest.reviews.nodes[] | select(.submittedAt != null and .updatedAt >= ""#;
+const REVIEWS_JQ_SUFFIX: &str = r#"")] | length"#;
+const COMMENTS_JQ: &str = "length";
 
 fn main() -> ExitCode {
   let args: Vec<String> = env::args().skip(1).collect();
@@ -66,15 +82,24 @@ fn extract_jq_filter(args: &[String]) -> (Option<String>, Vec<String>) {
   (filter, rest)
 }
 
+fn require_jq(command: &str, actual: Option<&str>, expected: &str) -> Result<(), u8> {
+  if actual == Some(expected) {
+    Ok(())
+  } else {
+    eprintln!("gh のスタブ: {command} の --jq が期待と違う (got={actual:?}, expected={expected:?})");
+    Err(1)
+  }
+}
+
 fn dispatch(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, args: &[String]) -> u8 {
   let first = args.first().map(String::as_str);
   let second = args.get(1).map(String::as_str);
   match (first, second) {
-    | (Some("pr"), Some("view")) => handle_pr_view(state, &args[2..]),
-    | (Some("pr"), Some("checks")) => handle_pr_checks(state),
-    | (Some("repo"), Some("view")) => handle_repo_view(),
+    | (Some("pr"), Some("view")) => handle_pr_view(state, jq_filter, &args[2..]),
+    | (Some("pr"), Some("checks")) => handle_pr_checks(state, jq_filter),
+    | (Some("repo"), Some("view")) => handle_repo_view(jq_filter),
     | (Some("workflow"), Some("run")) => handle_workflow_run(dir, state),
-    | (Some("run"), Some("view")) => handle_run_view(dir, state, &args[2..]),
+    | (Some("run"), Some("view")) => handle_run_view(dir, state, jq_filter, &args[2..]),
     | (Some("api"), _) => handle_api(dir, state, jq_filter, &args[1..]),
     | (Some("pr"), Some("merge")) => handle_pr_merge(dir, state, &args[2..]),
     | _ => {
@@ -84,7 +109,10 @@ fn dispatch(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, args: &[
   }
 }
 
-fn handle_pr_view(state: &StubState, args: &[String]) -> u8 {
+fn handle_pr_view(state: &StubState, jq_filter: Option<&str>, args: &[String]) -> u8 {
+  if let Err(code) = require_jq("pr view", jq_filter, PR_VIEW_JQ) {
+    return code;
+  }
   let number = match args.first().map(String::as_str) {
     | Some(arg) if !arg.is_empty() && !arg.starts_with("--") => match arg.parse::<u64>() {
       | Ok(n) => n,
@@ -120,7 +148,10 @@ fn current_git_branch() -> String {
     .unwrap_or_default()
 }
 
-fn handle_pr_checks(state: &StubState) -> u8 {
+fn handle_pr_checks(state: &StubState, jq_filter: Option<&str>) -> u8 {
+  if let Err(code) = require_jq("pr checks", jq_filter, PR_CHECKS_JQ) {
+    return code;
+  }
   let mut has_fail = false;
   let mut has_pending = false;
   for check in &state.checks {
@@ -143,7 +174,10 @@ fn handle_pr_checks(state: &StubState) -> u8 {
   }
 }
 
-fn handle_repo_view() -> u8 {
+fn handle_repo_view(jq_filter: Option<&str>) -> u8 {
+  if let Err(code) = require_jq("repo view", jq_filter, REPO_VIEW_JQ) {
+    return code;
+  }
   // Matches real `gh repo view` without arguments: ignores `GH_REPO` and inspects `origin`.
   let output = Command::new("git").args(["remote", "get-url", "origin"]).output();
   let url = match output {
@@ -191,7 +225,10 @@ fn handle_workflow_run(dir: &Path, state: &mut StubState) -> u8 {
   0
 }
 
-fn handle_run_view(dir: &Path, state: &mut StubState, args: &[String]) -> u8 {
+fn handle_run_view(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, args: &[String]) -> u8 {
+  if let Err(code) = require_jq("run view", jq_filter, RUN_VIEW_JQ) {
+    return code;
+  }
   let id_str = args.first().map(String::as_str).unwrap_or("");
   let Ok(id) = id_str.parse::<u64>() else {
     eprintln!("HTTP 404: Not Found (https://api.github.com/repos/ideo-plus/fraktory/actions/runs/{id_str})");
@@ -306,7 +343,7 @@ fn handle_api(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, args: 
   if api.endpoint == "graphql" {
     return handle_graphql(dir, state, jq_filter, &api);
   }
-  handle_rest_comments(state, &api.endpoint)
+  handle_rest_comments(state, jq_filter, &api.endpoint)
 }
 
 fn graphql_head(pr: &PullRequestRecord) -> &str {
@@ -318,6 +355,9 @@ fn handle_graphql(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, ap
   let queue_enabled = state.merge_queue && !state.merge_queue_hidden;
 
   if query.contains("enqueuePullRequest") {
+    if let Err(code) = require_jq("api graphql (enqueuePullRequest)", jq_filter, ENQUEUE_JQ) {
+      return code;
+    }
     let pr_id = api.pull_request_id.as_deref().unwrap_or("");
     let Ok(number) = pr_id.strip_prefix("PR_").unwrap_or("").parse::<u64>() else {
       eprintln!("GraphQL: Could not resolve to a PullRequest with the number of {pr_id}.");
@@ -366,6 +406,9 @@ fn handle_graphql(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, ap
   }
 
   if query.contains("reviewThreads") {
+    if let Err(code) = require_jq("api graphql (reviewThreads)", jq_filter, THREADS_JQ) {
+      return code;
+    }
     let total = state.unresolved_threads + 1;
     println!("{total} {}", state.unresolved_threads);
     return 0;
@@ -382,7 +425,7 @@ fn handle_graphql(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, ap
 
   if query.contains("reviews(") {
     let Some(cutoff) = jq_filter.and_then(extract_reviews_cutoff) else {
-      eprintln!("GraphQL: could not extract review cutoff from --jq filter");
+      eprintln!("gh のスタブ: api graphql (reviews) の --jq が期待と違う (got={jq_filter:?})");
       return 1;
     };
     let count =
@@ -392,11 +435,17 @@ fn handle_graphql(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, ap
   }
 
   if query.contains("isMergeQueueEnabled") {
+    if let Err(code) = require_jq("api graphql (isMergeQueueEnabled)", jq_filter, MERGE_QUEUE_JQ) {
+      return code;
+    }
     println!("PR_{} {} {} {}", pr.number, queue_enabled, pr.is_in_merge_queue, graphql_head(pr));
     return 0;
   }
 
   if query.contains("autoMergeRequest") {
+    if let Err(code) = require_jq("api graphql (autoMergeRequest)", jq_filter, AFTER_MERGE_JQ) {
+      return code;
+    }
     println!("{} {} {} {}", pr.state, pr.is_in_merge_queue, pr.auto_merge_enabled, graphql_head(pr));
     return 0;
   }
@@ -406,14 +455,14 @@ fn handle_graphql(dir: &Path, state: &mut StubState, jq_filter: Option<&str>, ap
 }
 
 fn extract_reviews_cutoff(filter: &str) -> Option<&str> {
-  const MARKER: &str = ".updatedAt >= \"";
-  let start = filter.find(MARKER)? + MARKER.len();
-  let rest = &filter[start..];
-  let end = rest.find('"')?;
-  Some(&rest[..end])
+  let cutoff = filter.strip_prefix(REVIEWS_JQ_PREFIX)?.strip_suffix(REVIEWS_JQ_SUFFIX)?;
+  (!cutoff.is_empty() && !cutoff.contains('"')).then_some(cutoff)
 }
 
-fn handle_rest_comments(state: &StubState, endpoint: &str) -> u8 {
+fn handle_rest_comments(state: &StubState, jq_filter: Option<&str>, endpoint: &str) -> u8 {
+  if let Err(code) = require_jq("api comments", jq_filter, COMMENTS_JQ) {
+    return code;
+  }
   let (path, query) = match endpoint.split_once('?') {
     | Some((path, query)) => (path, Some(query)),
     | None => (endpoint, None),
@@ -447,7 +496,11 @@ fn handle_rest_comments(state: &StubState, endpoint: &str) -> u8 {
       return 1;
     },
   };
-  let count = comments.iter().filter(|comment| since.is_empty() || comment.updated_at.as_str() >= since).count();
+  // GitHub REST `since=` filters by `updated_at` even when `created_at` precedes `since`.
+  let count = comments
+    .iter()
+    .filter(|comment| !comment.created_at.is_empty() && (since.is_empty() || comment.updated_at.as_str() >= since))
+    .count();
   println!("{count}");
   0
 }

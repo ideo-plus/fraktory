@@ -1,7 +1,7 @@
 //! Persistent state table for the Rust `gh` test stub (`merge-pr-gh-stub`).
 //!
-//! Shared by the stub binary (`main.rs`) and the integration test suite (`xtask/tests/merge_pr.rs`) so both read and
-//! write the exact same typed schema without shell or `jq` glue.
+//! Shared by the stub example binary (`examples/merge_pr_gh_stub/main.rs`) and the integration test suite
+//! (`tests/merge_pr.rs`) so both read and write the exact same typed schema without shell or `jq` glue.
 
 use std::{collections::BTreeMap, fs, path::Path};
 
@@ -85,6 +85,7 @@ pub struct RunRecord {
 /// An issue or review comment timestamp entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommentRecord {
+  pub created_at: String,
   pub updated_at: String,
 }
 
