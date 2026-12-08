@@ -108,7 +108,7 @@ I-5 で生成された Unit DAG に従い、依存関係が満たされた Unit 
 
 | ステージ | 実行単位・条件 | 正本成果物 | 機械通過ゲート（Exit Gate） |
 |---|---|---|---|
-| **C-1 Unit 詳細ドメイン＆形式仕様** | Unit ごと（Tier A/B、最大リトライ回数・時間予算付き） | Unit 内部ドメインモデル詳細、Unit `.qnt`、Lean 定理の文、MBT 計画 | 上位契約（I-4 Lock 済み）との整合、Unit `.qnt` 検証＋`mutate-model` 通過、OFT 対応確認（予算超過または解決不能時は `UnitBlocked` へ遷移） |
+| **C-1 Unit 詳細ドメイン＆形式仕様** | Unit ごと（Tier A/B、最大リトライ回数・時間予算付き。Tier C は C-1 をスキップし C-3 へ直行） | Unit 内部ドメインモデル詳細、Unit `.qnt`、Lean 定理の文、MBT 計画 | 上位契約（I-4 Lock 済み）との整合、Unit `.qnt` 検証＋`mutate-model` 通過、OFT 対応確認（予算超過または解決不能時は `UnitBlocked` へ遷移） |
 | **C-2 機械検証可能 NFR / Infra 制約** | 条件付き（該当 Unit のみ） | 測定可能な制約定義（`no_std`・性能/時間上限・セキュリティ制約・IaC） | 検証手段（ベンチ・リンタ・静的検査）が紐付いていない散文 NFR は却下 |
 | **C-3 実装 ↔ 検証ループ** | Unit ごと常時（最大リトライ回数・時間予算付き） | Rust 実装、Domain Primitive、PBT、MBT ドライバ、Lean 証明（検証ティア別の該当成果物） | 下記 3.4 の検証ティア別適用範囲に従う 3 段漏斗通過 ＋ 書き手と別文脈の独立レビュー（ブロッカー 0） |
 | **C-4 全体結合＆回帰検証** | 全完了 Unit 統合時に 1 回 | 統合ビルド・全結合 MBT・全体 OFT・全体 Lean 監査結果 | 全完了 Unit 結合後の全検査緑（Merge Queue 相当） |
@@ -180,9 +180,10 @@ stateDiagram-v2
 
     state Construction {
         [*] --> UnitPending: DAG登録
-        UnitPending --> C1_UnitSpec: 依存Unit完了
+        UnitPending --> C1_UnitSpec: 依存Unit完了 (Tier A/B)
+        UnitPending --> C3_ImplVerifyLoop: 依存Unit完了 (Tier C / C-1スキップ)
         UnitPending --> UnitBlocked: 上流依存ブロック
-        C1_UnitSpec --> C3_ImplVerifyLoop: Tier A/B/Cゲート確定
+        C1_UnitSpec --> C3_ImplVerifyLoop: Tier A/Bゲート確定
         C1_UnitSpec --> UnitBlocked: モデル検証の予算超過 or 解決不能エスカレーション
         C3_ImplVerifyLoop --> C3_ImplVerifyLoop: 該当ティア検証失敗 (予算内)
         C3_ImplVerifyLoop --> UnitDone: 該当ティア検証＋独立レビュー通過
