@@ -180,7 +180,7 @@ mise run verify-model
 
 ### workflow の判断
 
-`models/tooling/workflow.qnt`（blob SHA `6a06f951ed90ee904e30e7fa38b2d2c75b9d7636`）には次の24の不変条件があり、`workflowInvariant` はその論理積です。Lean のカーネルが確かめた証明（`verification/lean/FraktoryVerification/Tooling/Workflow.lean`）が、どの不変条件をどの定理で示しているかは、そのファイルの冒頭の表にあります。
+`models/tooling/workflow.qnt`（blob SHA `24bbdafd66506d7291fcad5702dca90f0abdf635`）には次の24の不変条件があり、`workflowInvariant` はその論理積です。Lean のカーネルが確かめた証明（`verification/lean/FraktoryVerification/Tooling/Workflow.lean`）が、どの不変条件をどの定理で示しているかは、そのファイルの冒頭の表にあります。
 
 - 購読していないイベントは run を作らない（`unsubscribedNeverRuns`）。購読するのは、`on:` に名前があり、`types:` と `branches:` が書いていないか action と base を含むときだけで、そのときは必ず購読する（`subscribedNeedsFilters`）、どちらも書いていなければどの action でも購読する（`listedWithoutFiltersSubscribes`）。`types:` を書いていないイベントでは、GitHub がそのイベントに決めている既定の action（`pull_request` なら `opened`、`synchronize`、`reopened`）に絞らず、どの action でも購読するとみなします。移す前の mjs と同じ扱いで、`types:` を書かない購読は Review Thread Resolution の `schedule` と `workflow_dispatch` だけなので、今の検査の結果には関わりません
 - ジョブができるのは、購読していて入口の `if:` のどれかが真のときだけ（`evaluatedNeedsTruthyEntry`）。どれも真でなければ、run はできてジョブは飛ばされる（`skippedNeedsNoTruthyEntry`）。購読していて式が正しければ、どちらかになる（`subscribedValidRuns`）
@@ -188,7 +188,7 @@ mise run verify-model
 - Review Thread Resolution は、`issue_comment` と `pull_request_review_comment` では run を作らない（`commentsNeverRun`）。`ready_for_review` と main 以外へ向けた PR でも作らない（`readyForReviewAndOtherBasesNeverRun`）。main へ向けた PR の `edited` は、base が変わったときだけ評価し、ほかはジョブを飛ばす（`editedEvaluatedOnlyOnBaseChange`）。PR を開く、push する、再び開くと評価し（`pullRequestUpdatesEvaluated`）、レビューの `submitted`、`edited`、`dismissed` は本文やボットかに関係なく評価し（`reviewsEvaluated`）、マージキューの `checks_requested`、毎日の再評価、手で流す評価も評価する（`mergeGroupScheduleAndDispatchEvaluated`）
 - CI の checkout を PR のテストマージと認めるのは、base と head が空でなく、親がちょうど base、head の順のときだけで（`testMergeNeedsBaseThenHead`）、その順なら認める（`matchingTestMergePasses`）。マージキューの checkout を認めるのは、head が空でなく checkout が head と同じときだけ（`groupHeadNeedsSameCommit`）
 - 比べられる base が無ければ Lean の検査を走らせ（`leanNoBaseRuns`）、pull_request、merge_group、push のほかのイベントでも走らせる（`leanOtherEventsRun`）。飛ばすのは、関係するファイルが1つも変わっていないときだけで（`leanSkipNeedsNoRelevantChange`）、比べられる base があり関係するファイルが変わっていなければ飛ばす（`leanUnchangedSkips`）
-- `Fraktory CI Gate` を通すのは、5つの結果がどれも `success` のときだけ（`gatePassesOnlyWhenAllSucceed`）。マージキューの ref から番号を読めるのは決まった形の ref だけで（`queueNumberNeedsQueueRef`）、`Check unresolved comments` に success を載せるのは再評価が success のときだけ（`statusSuccessOnlyOnSuccess`）
+- `Fraktory CI Gate` を通すのは、先頭 4 件がどれも `success` で、かつ `qnt_mutants` が `success` か（`merge_group` に限り）空文字のときだけ（`gatePassesOnlyWhenAllSucceed`）。マージキューの ref から番号を読めるのは決まった形の ref だけで（`queueNumberNeedsQueueRef`）、`Check unresolved comments` に success を載せるのは再評価が success のときだけ（`statusSuccessOnlyOnSuccess`）
 
 どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、1手で到達できる状態を全部確かめれば、到達できるすべての状態を確かめたことになります。必須の CI（`mise run verify-model` が呼ぶ `cargo xtask verify-model`）では `quint verify --max-steps 1 --invariant workflowInvariant` で検査します（手元で約1分40秒から2分30秒、CI の `Quint model type check and invariants` の段は、このモデルを足して約1分30秒から約5分50秒になりました）。2手（手元で約7分40秒）にしても、確かめる状態は増えません。
 

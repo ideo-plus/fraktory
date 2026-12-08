@@ -5026,18 +5026,33 @@ def workflow.required.SUCCESS : Slice Std.U8 :=
       115#u8, 117#u8, 99#u8, 99#u8, 101#u8, 115#u8, 115#u8
       ])
 
+/-- [fraktory_tool_decision::workflow::required::MERGE_GROUP]
+    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 6:0-6:42 -/
+@[global_simps, irreducible]
+def workflow.required.MERGE_GROUP : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 11#usize [
+      109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8, 111#u8,
+      117#u8, 112#u8
+      ])
+
 /-- [fraktory_tool_decision::workflow::required::succeeded]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 10:0-12:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 11:0-13:1
     Visibility: public -/
 def workflow.required.succeeded (result : Slice Std.U8) : Result Bool := do
   workflow.bytes.equal result workflow.required.SUCCESS
 
+/-- [fraktory_tool_decision::workflow::required::is_merge_group]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 16:0-18:1 -/
+def workflow.required.is_merge_group (event : Slice Std.U8) : Result Bool := do
+  workflow.bytes.equal event workflow.required.MERGE_GROUP
+
 /-- [fraktory_tool_decision::workflow::required::all_succeeded]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 17:0-19:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 24:0-39:1
     Visibility: public -/
 def workflow.required.all_succeeded
-  (ci : Slice Std.U8) (check : Slice Std.U8) (aislop : Slice Std.U8)
-  (lean : Slice Std.U8) (qnt_mutants : Slice Std.U8) :
+  (event : Slice Std.U8) (ci : Slice Std.U8) (check : Slice Std.U8)
+  (aislop : Slice Std.U8) (lean : Slice Std.U8) (qnt_mutants : Slice Std.U8) :
   Result Bool
   := do
   let b ← workflow.required.succeeded ci
@@ -5051,7 +5066,15 @@ def workflow.required.all_succeeded
       then
         let b3 ← workflow.required.succeeded lean
         if b3
-        then workflow.required.succeeded qnt_mutants
+        then
+          let b4 ← workflow.required.succeeded qnt_mutants
+          if b4
+          then ok true
+          else
+            let b5 ← workflow.required.is_merge_group event
+            if b5
+            then core.slice.Slice.is_empty qnt_mutants
+            else ok false
         else ok false
       else ok false
     else ok false

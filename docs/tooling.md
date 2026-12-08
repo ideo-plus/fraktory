@@ -258,7 +258,7 @@ workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）�
 
 `if:` の式の字句と構文を xtask に置き、判断のライブラリには、葉に値を入れた節の並び（`trigger::Node`）を渡します。構文の読み取りは再帰下降で書くのが自然で、Aeneas で変換しにくいためです。節の並びは、子が前の節を指すので、1つの `while` で評価でき、証明もループ1つで済みます。式の読み方が前の mjs と同じことは、`xtask/tests/workflow_triggers.rs` が mjs の関数を node で動かして確かめます（[testing.md](testing.md)）。
 
-参照モデルの仕様は `models/tooling/workflow.qnt`（blob SHA `6a06f951ed90ee904e30e7fa38b2d2c75b9d7636`）で、24の不変条件の論理積 `workflowInvariant` を `quint verify --max-steps 1` で検査します（`cargo xtask verify-model`）。MBT の driver は `crates/fraktory-tool-decision/tests/workflow_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/Workflow.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+参照モデルの仕様は `models/tooling/workflow.qnt`（blob SHA `24bbdafd66506d7291fcad5702dca90f0abdf635`）で、24の不変条件の論理積 `workflowInvariant` を `quint verify --max-steps 1` で検査します（`cargo xtask verify-model`）。MBT の driver は `crates/fraktory-tool-decision/tests/workflow_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/Workflow.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
 
 ### 移した run: と、移さなかった run:
 
@@ -267,7 +267,7 @@ workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）�
 | `ci.yml` | `Verify pull request test merge parents` | `cargo xtask ci-checkout pull-request` に移した |
 | `ci.yml` | `Verify merge group head` | `cargo xtask ci-checkout merge-group` に移した |
 | `ci.yml` | `Detect changes to the verified code and tools` | `cargo xtask lean-changes` に移した |
-| `main-pr-ci.yml` | `Require CI success`（`Fraktory CI Gate`） | `cargo xtask ci-gate` に移した |
+| `main-pr-ci.yml` | `Require CI success`（`Fraktory CI Gate`） | `cargo xtask ci-gate` に移した。`merge_group` では `ci.yml` の `qnt-mutants` ジョブを起動せず（`pull_request`、`push: main`、週次 `Verification Weekly` で担保）、`ci-gate` は `merge_group` に限り `qnt-mutants` の空文字を許容する（#95） |
 | `review-thread-resolution.yml` | `Parse PR number from the merge group ref` | `cargo xtask merge-group-pr` に移した |
 | `review-thread-resolution.yml` | `Publish Check unresolved comments on the merge group head` | `cargo xtask merge-group-status` に移した |
 | `ci.yml` | `Detect changes to the model, the driver and the value objects` | 移さない。`scripts/mutate-model-changes.sh`（#73 で xtask に移した入口）を呼ぶだけで、`${PR_BASE:-$MERGE_GROUP_BASE}` は引数の既定値の展開 |
