@@ -144,3 +144,57 @@ proptest! {
     prop_assert_eq!(evidence::decide(&input), EvidenceOutcome::RejectedInvalidExemption);
   }
 }
+
+#[test]
+fn check_since_compares_valid_utc_timestamps_and_fails_closed() {
+  use fraktory_tool_decision::local_gate::evidence::{check_since, SinceVerdict};
+
+  let cutoff = b"2026-12-08T07:00:00Z";
+  assert_eq!(check_since(b"2026-12-08T06:59:59Z", cutoff), SinceVerdict::Grandfathered);
+  assert_eq!(check_since(b"2026-12-08T07:00:00Z", cutoff), SinceVerdict::Enforce);
+  assert_eq!(check_since(b"2026-12-08T07:00:01Z", cutoff), SinceVerdict::Enforce);
+  // Valid leap days (2028, 2000) and non-existent calendar dates (Nov 31, non-leap Feb 29, 1900 Feb 29).
+  assert_eq!(check_since(b"2028-02-29T00:00:00Z", cutoff), SinceVerdict::Enforce);
+  assert_eq!(check_since(b"2000-02-29T23:59:59Z", cutoff), SinceVerdict::Grandfathered);
+  assert_eq!(check_since(b"2026-11-31T00:00:00Z", cutoff), SinceVerdict::InvalidTimestamp);
+  assert_eq!(check_since(b"2026-02-29T00:00:00Z", cutoff), SinceVerdict::InvalidTimestamp);
+  assert_eq!(check_since(b"1900-02-29T00:00:00Z", cutoff), SinceVerdict::InvalidTimestamp);
+  assert_eq!(check_since(b"2026-13-08T07:00:00Z", cutoff), SinceVerdict::InvalidTimestamp);
+  assert_eq!(check_since(b"not-a-timestamp", cutoff), SinceVerdict::InvalidTimestamp);
+  assert_eq!(check_since(cutoff, b"bad-cutoff"), SinceVerdict::InvalidTimestamp);
+}
+
+#[test]
+fn lean_audit_classification_and_decision_are_fail_closed() {
+  use fraktory_tool_decision::local_gate::lean_audit::{
+    classify_axiom, decide, is_axiom_allowed, AxiomKind, LeanAuditInput, LeanAuditOutcome,
+  };
+
+  assert_eq!(classify_axiom(b"propext"), AxiomKind::Standard);
+  assert_eq!(classify_axiom(b"Classical.choice"), AxiomKind::Standard);
+  assert_eq!(classify_axiom(b"Quot.sound"), AxiomKind::Standard);
+  assert_eq!(classify_axiom(b"sorryAx"), AxiomKind::Sorry);
+  assert_eq!(classify_axiom(b"Lean.ofReduceBool"), AxiomKind::CompilerTrust);
+  assert_eq!(classify_axiom(b"Lean.trustCompiler"), AxiomKind::CompilerTrust);
+  assert_eq!(classify_axiom(b"customAxiom"), AxiomKind::Custom);
+
+  assert!(is_axiom_allowed(AxiomKind::Standard, false));
+  assert!(!is_axiom_allowed(AxiomKind::Sorry, true));
+  assert!(!is_axiom_allowed(AxiomKind::CompilerTrust, true));
+  assert!(is_axiom_allowed(AxiomKind::Custom, true));
+  assert!(!is_axiom_allowed(AxiomKind::Custom, false));
+
+  let base = LeanAuditInput {
+    checked_theorems: 10,
+    sorry_count: 0,
+    compiler_trust_count: 0,
+    disallowed_custom_count: 0,
+    parse_error: false,
+  };
+  assert_eq!(decide(&base), LeanAuditOutcome::Passed);
+  assert_eq!(decide(&LeanAuditInput { parse_error: true, ..base }), LeanAuditOutcome::RejectedParseError);
+  assert_eq!(decide(&LeanAuditInput { checked_theorems: 0, ..base }), LeanAuditOutcome::RejectedNoTheorems);
+  assert_eq!(decide(&LeanAuditInput { sorry_count: 1, ..base }), LeanAuditOutcome::RejectedSorry);
+  assert_eq!(decide(&LeanAuditInput { compiler_trust_count: 1, ..base }), LeanAuditOutcome::RejectedCompilerTrust);
+  assert_eq!(decide(&LeanAuditInput { disallowed_custom_count: 1, ..base }), LeanAuditOutcome::RejectedCustomAxiom);
+}

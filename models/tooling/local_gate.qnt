@@ -202,6 +202,49 @@ module local_gate {
   var evidence_has_invalid: bool
   var evidence_outcome: str
 
+  // ---------- 5. Lean 公理監査（lean_audit） ----------
+
+  pure val AXIOM_NAMES: Set[str] = Set(
+    "propext", "Classical.choice", "Quot.sound", "sorryAx", "Lean.ofReduceBool", "Lean.trustCompiler", "customAxiom"
+  )
+
+  pure def classifyAxiom(name: str): str =
+    if (name == "propext" or name == "Classical.choice" or name == "Quot.sound") "Standard"
+    else if (name == "sorryAx") "Sorry"
+    else if (name == "Lean.ofReduceBool" or name == "Lean.trustCompiler") "CompilerTrust"
+    else "Custom"
+
+  pure def isAxiomAllowed(kind: str, allowlisted: bool): bool =
+    if (kind == "Standard") true
+    else if (kind == "Custom") allowlisted
+    else false
+
+  pure def decideLeanAudit(
+    checkedTheorems: int,
+    sorryCount: int,
+    compilerTrustCount: int,
+    disallowedCustomCount: int,
+    parseError: bool
+  ): str =
+    if (parseError) "RejectedParseError"
+    else if (checkedTheorems == 0) "RejectedNoTheorems"
+    else if (sorryCount > 0) "RejectedSorry"
+    else if (compilerTrustCount > 0) "RejectedCompilerTrust"
+    else if (disallowedCustomCount > 0) "RejectedCustomAxiom"
+    else "Passed"
+
+  var audit_checked: bool
+  var audit_axiom_name: str
+  var audit_allowlisted: bool
+  var audit_axiom_kind: str
+  var audit_axiom_allowed: bool
+  var audit_theorems: int
+  var audit_sorry: int
+  var audit_compiler_trust: int
+  var audit_custom: int
+  var audit_parse_error: bool
+  var audit_outcome: str
+
   // ---------- 手 ----------
 
   action init = all {
@@ -244,6 +287,17 @@ module local_gate {
     evidence_has_valid' = false,
     evidence_has_invalid' = false,
     evidence_outcome' = "",
+    audit_checked' = false,
+    audit_axiom_name' = "",
+    audit_allowlisted' = false,
+    audit_axiom_kind' = "",
+    audit_axiom_allowed' = false,
+    audit_theorems' = 0,
+    audit_sorry' = 0,
+    audit_compiler_trust' = 0,
+    audit_custom' = 0,
+    audit_parse_error' = false,
+    audit_outcome' = "",
   }
 
   action keepPlan = all {
@@ -297,6 +351,20 @@ module local_gate {
     evidence_outcome' = evidence_outcome,
   }
 
+  action keepAudit = all {
+    audit_checked' = audit_checked,
+    audit_axiom_name' = audit_axiom_name,
+    audit_allowlisted' = audit_allowlisted,
+    audit_axiom_kind' = audit_axiom_kind,
+    audit_axiom_allowed' = audit_axiom_allowed,
+    audit_theorems' = audit_theorems,
+    audit_sorry' = audit_sorry,
+    audit_compiler_trust' = audit_compiler_trust,
+    audit_custom' = audit_custom,
+    audit_parse_error' = audit_parse_error,
+    audit_outcome' = audit_outcome,
+  }
+
   action decidePlan = {
     nondet changed = CHANGE_SETS.oneOf()
     nondet run_all = Set(true, false).oneOf()
@@ -324,6 +392,7 @@ module local_gate {
       keepMode,
       keepExemption,
       keepEvidence,
+      keepAudit,
     }
   }
 
@@ -357,6 +426,7 @@ module local_gate {
       keepPlan,
       keepExemption,
       keepEvidence,
+      keepAudit,
     }
   }
 
@@ -375,6 +445,7 @@ module local_gate {
       keepPlan,
       keepMode,
       keepEvidence,
+      keepAudit,
     }
   }
 
@@ -395,10 +466,41 @@ module local_gate {
       keepPlan,
       keepMode,
       keepExemption,
+      keepAudit,
     }
   }
 
-  action step = any { decidePlan, checkMode, checkExemption, checkEvidence }
+  action checkLeanAudit = {
+    nondet axiom_name = AXIOM_NAMES.oneOf()
+    nondet allowlisted = Set(true, false).oneOf()
+    nondet checked_theorems = Set(0, 1, 10).oneOf()
+    nondet sorry_count = Set(0, 1).oneOf()
+    nondet compiler_trust_count = Set(0, 1).oneOf()
+    nondet custom_count = Set(0, 1).oneOf()
+    nondet parse_error = Set(true, false).oneOf()
+    val kind = classifyAxiom(axiom_name)
+    all {
+      audit_checked' = true,
+      audit_axiom_name' = axiom_name,
+      audit_allowlisted' = allowlisted,
+      audit_axiom_kind' = kind,
+      audit_axiom_allowed' = isAxiomAllowed(kind, allowlisted),
+      audit_theorems' = checked_theorems,
+      audit_sorry' = sorry_count,
+      audit_compiler_trust' = compiler_trust_count,
+      audit_custom' = custom_count,
+      audit_parse_error' = parse_error,
+      audit_outcome' = decideLeanAudit(
+        checked_theorems, sorry_count, compiler_trust_count, custom_count, parse_error
+      ),
+      keepPlan,
+      keepMode,
+      keepExemption,
+      keepEvidence,
+    }
+  }
+
+  action step = any { decidePlan, checkMode, checkExemption, checkEvidence, checkLeanAudit }
 
   // ---------- 不変条件 ----------
 
@@ -483,6 +585,21 @@ module local_gate {
     (evidence_checked and evidence_prod_rust and not(evidence_has_invalid) and (evidence_covered or evidence_has_valid))
       implies evidence_outcome == "Passed"
 
+  // sorryAx とコンパイラ信頼公理はホワイトリストがあっても絶対に許可しない。
+  val sorryAndCompilerTrustNeverAllowed =
+    (audit_checked and (audit_axiom_kind == "Sorry" or audit_axiom_kind == "CompilerTrust")) implies
+      not(audit_axiom_allowed)
+
+  // Lean 監査が通るのは、解析エラーがなく、1 件以上の定理を検査し、禁止公理がすべて 0 件のときだけ。
+  val leanAuditPassedRequiresCleanTheorems =
+    audit_outcome == "Passed" implies and {
+      not(audit_parse_error),
+      audit_theorems > 0,
+      audit_sorry == 0,
+      audit_compiler_trust == 0,
+      audit_custom == 0,
+    }
+
   val localGateInvariant = and {
     prePushSkipsHeavyPhases,
     fullModeAlwaysRunsRustFast,
@@ -499,5 +616,7 @@ module local_gate {
     invalidExemptionAlwaysRejected,
     uncoveredProdRustRejected,
     coveredOrValidExemptionPasses,
+    sorryAndCompilerTrustNeverAllowed,
+    leanAuditPassedRequiresCleanTheorems,
   }
 }

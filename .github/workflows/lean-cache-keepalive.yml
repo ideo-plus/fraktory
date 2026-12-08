@@ -15,6 +15,7 @@ jobs:
     name: Lean proofs on main
     permissions:
       contents: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
     with:
       lean-only: true

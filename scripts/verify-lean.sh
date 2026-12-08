@@ -78,6 +78,10 @@ tool_decision_start_from=(
   "fraktory_tool_decision::local_gate::evidence::decide::decide"
   "fraktory_tool_decision::local_gate::evidence::parse::parse_exemption_line"
   "fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant"
+  "fraktory_tool_decision::local_gate::evidence::since::check_since"
+  "fraktory_tool_decision::local_gate::lean_audit::classify::classify_axiom"
+  "fraktory_tool_decision::local_gate::lean_audit::classify::is_axiom_allowed"
+  "fraktory_tool_decision::local_gate::lean_audit::decide::decide"
 )
 
 require_tool() {

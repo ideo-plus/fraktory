@@ -297,6 +297,39 @@ fn the_lean_change_detection_decides_and_prints_as_before() {
 }
 
 #[test]
+fn new_crates_tools_and_manifests_trigger_lean_checks() {
+  let dir = Dir::new("lean-coverage");
+  let work = repository(&dir.0);
+  commit_file(&work, "docs/a.md", "base");
+  let base = git(&work, &["rev-parse", "HEAD"]);
+
+  for relevant_path in [
+    "crates/new-crate/src/lib.rs",
+    "crates/new-crate/Cargo.toml",
+    "tools/req-trace/src/main.rs",
+    "tools/req-trace/Cargo.toml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "docs/lean-allowlist.tsv",
+  ] {
+    git(&work, &["checkout", "-q", "--detach", &base]);
+    commit_file(&work, relevant_path, "changed");
+    let seen = new(&dir.0, &work, &["lean-changes", "pull_request", &base, "", ""], &[]);
+    assert!(seen.success, "{relevant_path}: {}", seen.stderr);
+    assert_eq!(seen.github_output, "changed=true\n", "{relevant_path} should trigger Lean checks");
+  }
+
+  for irrelevant_path in ["crates/new-crate/tests/it.rs", "tools/req-trace/tests/it.rs", "docs/tooling.md"] {
+    git(&work, &["checkout", "-q", "--detach", &base]);
+    commit_file(&work, irrelevant_path, "changed");
+    let seen = new(&dir.0, &work, &["lean-changes", "pull_request", &base, "", ""], &[]);
+    assert!(seen.success, "{irrelevant_path}: {}", seen.stderr);
+    assert_eq!(seen.github_output, "changed=false\n", "{irrelevant_path} should not trigger Lean checks");
+  }
+}
+
+#[test]
 fn a_file_moved_out_of_a_relevant_directory_still_runs_the_lean_checks() {
   let dir = Dir::new("rename");
   let work = repository(&dir.0);

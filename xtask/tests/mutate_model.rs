@@ -23,7 +23,9 @@ case "$cmd" in
     file=$(printf '%s' "$out" | sed 's/{seq}/0/')
     states=$(for a in $(sed -n 's/^ACTIONS \(.*\)$/\1/p' "$spec"); do printf '{"mbt::actionTaken":"%s"},' "$a"; done)
     printf '{"states":[%s]}' "${states%,}" >"$file" ;;
-  typecheck) exit 0 ;;
+  typecheck)
+    grep -q "TYPECHECK-FAIL" "$1" && { echo "[error] typecheck failed"; exit 1; }
+    exit 0 ;;
   verify)
     inv=; spec=
     while [ $# -gt 0 ]; do
@@ -294,4 +296,78 @@ fn mutate_model_reports_timeout_reason_on_exit_code_124() {
   assert_eq!(output.status.code(), Some(1));
   let stderr = text(&output.stderr);
   assert!(stderr.contains("300 秒の上限で時間切れになった（終了コード 124）"), "stderr: {stderr}");
+}
+
+#[test]
+fn check_definitions_passes_valid_and_rejects_broken_from_or_typecheck() {
+  // 1. Valid definition passes without invoking Apalache or MBT.
+  let repo = Repo::new("check-def-ok", SPEC, &definition(&rejected_mutants()));
+  let ok = repo.run(&["mutate-model", "--check-definitions", "def.json"]);
+  assert_eq!(ok.status.code(), Some(0), "stderr: {}", text(&ok.stderr));
+  assert!(text(&ok.stdout).contains("定義整合 OK: def.json（変異 3 件、quint typecheck 通過）"));
+
+  // 2. replace.from matching 0 times is rejected.
+  let zero_match = definition(&[r#"{"id": "m0", "replace": {"from": "NONEXISTENT_TOKEN", "to": "X"},
+        "expect": {"violated_invariants": ["i1", "i2"], "mbt": {"action": "a", "item": "f1"}}}"#
+    .to_owned()]);
+  let repo_zero = Repo::new("check-def-zero", SPEC, &zero_match);
+  let out_zero = repo_zero.run(&["mutate-model", "--check-definitions", "def.json"]);
+  assert_ne!(out_zero.status.code(), Some(0));
+  assert!(text(&out_zero.stderr).contains("0 か所に当たる"), "expected 0-match error, got: {}", text(&out_zero.stderr));
+
+  // 3. replace.from matching 2+ times is rejected.
+  let multi_match = definition(&[r#"{"id": "m2", "replace": {"from": "match", "to": "X"},
+        "expect": {"violated_invariants": ["i1", "i2"], "mbt": {"action": "a", "item": "f1"}}}"#
+    .to_owned()]);
+  let repo_multi = Repo::new("check-def-multi", SPEC, &multi_match);
+  let out_multi = repo_multi.run(&["mutate-model", "--check-definitions", "def.json"]);
+  assert_ne!(out_multi.status.code(), Some(0));
+  assert!(
+    text(&out_multi.stderr).contains("2 か所に当たる"),
+    "expected multi-match error, got: {}",
+    text(&out_multi.stderr)
+  );
+
+  // 4. Mutant causing quint typecheck failure is rejected.
+  let bad_type = definition(&[mutant(1, "TYPECHECK-FAIL", &["i1", "i2"], "a", "f1")]);
+  let repo_type = Repo::new("check-def-type", SPEC, &bad_type);
+  let out_type = repo_type.run(&["mutate-model", "--check-definitions", "def.json"]);
+  assert_ne!(out_type.status.code(), Some(0));
+  assert!(
+    text(&out_type.stderr).contains("変異の写しが型検査に通らない"),
+    "expected typecheck failure error, got: {}",
+    text(&out_type.stderr)
+  );
+}
+
+#[test]
+fn check_definitions_auto_discovers_all_mutants_json_and_fails_on_broken_or_empty() {
+  // 1. Empty models/ (no *.mutants.json) fails closed.
+  let empty_repo = Repo::new("check-def-empty", SPEC, &definition(&rejected_mutants()));
+  let out_empty = empty_repo.run(&["mutate-model", "--check-definitions"]);
+  assert_ne!(out_empty.status.code(), Some(0));
+  assert!(
+    text(&out_empty.stderr).contains("models/ 配下に *.mutants.json が見つからない"),
+    "expected fail-closed empty error, got: {}",
+    text(&out_empty.stderr)
+  );
+
+  // 2. Valid *.mutants.json under models/ is auto-discovered and passes.
+  let ok_repo = Repo::new("check-def-discover", SPEC, &definition(&rejected_mutants()));
+  fs::write(ok_repo.dir.join("models/m.mutants.json"), definition(&rejected_mutants())).expect("write m.mutants.json");
+  let out_ok = ok_repo.run(&["mutate-model", "--check-definitions"]);
+  assert_eq!(out_ok.status.code(), Some(0), "stderr: {}", text(&out_ok.stderr));
+  assert!(text(&out_ok.stdout).contains("定義整合 OK: models/m.mutants.json"));
+
+  // 3. A newly added broken *.mutants.json in a nested directory is auto-discovered and rejected.
+  fs::create_dir_all(ok_repo.dir.join("models/nested")).expect("mkdir nested");
+  let broken = definition(&[mutant(1, "TYPECHECK-FAIL", &["i1", "i2"], "a", "f1")]);
+  fs::write(ok_repo.dir.join("models/nested/new.mutants.json"), broken).expect("write broken");
+  let out_broken = ok_repo.run(&["mutate-model", "--check-definitions"]);
+  assert_ne!(out_broken.status.code(), Some(0));
+  assert!(
+    text(&out_broken.stderr).contains("変異の写しが型検査に通らない"),
+    "expected auto-discovered broken file to fail, got: {}",
+    text(&out_broken.stderr)
+  );
 }
