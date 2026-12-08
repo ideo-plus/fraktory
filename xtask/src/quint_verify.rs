@@ -308,6 +308,14 @@ fn parse_requested_jobs(raw: Option<&OsStr>) -> Result<u8, String> {
   Ok(u8::try_from(parsed).unwrap_or(u8::MAX))
 }
 
+fn resolved_quint_home(raw: Option<&OsStr>) -> Option<PathBuf> {
+  let value = raw?;
+  if value.is_empty() {
+    return None;
+  }
+  Some(absolutize(PathBuf::from(value)))
+}
+
 fn has_cached_apalache(quint_home: Option<&OsStr>, home: Option<&OsStr>) -> bool {
   let quint_dir = match quint_home {
     | Some(dir) if !dir.is_empty() => PathBuf::from(dir),
@@ -435,7 +443,7 @@ fn read_bounded_drain<R: Read>(mut reader: R, limit: usize) -> (Vec<u8>, bool) {
   }
 }
 
-fn run_parallel_task(task: &ParallelTask, port: u16, jvm_args: &str) -> TaskOutcome {
+fn run_parallel_task(task: &ParallelTask, port: u16, jvm_args: &str, quint_home: Option<&Path>) -> TaskOutcome {
   let scratch = match Scratch::new() {
     | Ok(scratch) => scratch,
     | Err(error) => {
@@ -463,6 +471,9 @@ fn run_parallel_task(task: &ParallelTask, port: u16, jvm_args: &str) -> TaskOutc
     .env("JVM_ARGS", jvm_args)
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
+  if let Some(quint_home) = quint_home {
+    cmd.env("QUINT_HOME", quint_home);
+  }
 
   let mut child = match cmd.spawn() {
     | Ok(child) => child,
@@ -548,6 +559,7 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
     .collect();
 
   let jvm_args = jvm_args_with_heap_limit(env::var("JVM_ARGS").ok().as_deref());
+  let quint_home = resolved_quint_home(env::var_os("QUINT_HOME").as_deref());
   let outcomes: Mutex<Vec<Option<TaskOutcome>>> = Mutex::new((0..tasks.len()).map(|_| None).collect());
   let ports = match allocate_distinct_ports(tasks.len()) {
     | Ok(ports) => ports,
@@ -557,10 +569,10 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
     },
   };
 
-  let start_index = if !has_cached_apalache(env::var_os("QUINT_HOME").as_deref(), env::var_os("HOME").as_deref())
+  let start_index = if !has_cached_apalache(quint_home.as_deref().map(Path::as_os_str), env::var_os("HOME").as_deref())
     && !tasks.is_empty()
   {
-    let first = run_parallel_task(&tasks[0], ports[0], &jvm_args);
+    let first = run_parallel_task(&tasks[0], ports[0], &jvm_args, quint_home.as_deref());
     if let Ok(mut guard) = outcomes.lock() {
       guard[0] = Some(first);
     }
@@ -578,6 +590,7 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
     let ports_ref = &ports;
     let outcomes_ref = &outcomes;
     let jvm_args_ref = jvm_args.as_str();
+    let quint_home_ref = quint_home.as_deref();
     let next_idx_ref = &next_idx;
     thread::scope(|scope| {
       let mut handles = Vec::with_capacity(worker_count);
@@ -587,7 +600,7 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
           if idx >= tasks_ref.len() {
             break;
           }
-          let outcome = run_parallel_task(&tasks_ref[idx], ports_ref[idx], jvm_args_ref);
+          let outcome = run_parallel_task(&tasks_ref[idx], ports_ref[idx], jvm_args_ref, quint_home_ref);
           let mut guard = outcomes_ref.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
           guard[idx] = Some(outcome);
         }));

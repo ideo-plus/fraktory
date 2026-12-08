@@ -560,3 +560,62 @@ exit 0
   assert!(stderr.contains("models/attractor/value_rules.qnt"), "stderr missing failed model:\n{stderr}");
   assert!(stderr.contains("warmup-first-task-failed:"), "stderr missing warmup error output:\n{stderr}");
 }
+
+#[test]
+fn github_actions_relative_quint_home_resolves_to_absolute_for_cache_and_children() {
+  let box_ = Sandbox::new("ci-relative-quint-home");
+  let empty_home = box_.dir.join("empty-home");
+  fs::create_dir_all(&empty_home).expect("empty home");
+  let rel_cache = ".quint-cache";
+  let apalache_bin = box_.dir.join(rel_cache).join("apalache-dist-test/apalache/bin/apalache-mc");
+  fs::create_dir_all(apalache_bin.parent().expect("parent")).expect("apalache dir");
+  fs::write(&apalache_bin, "#!/bin/sh\nexit 0\n").expect("apalache-mc");
+  fs::set_permissions(&apalache_bin, fs::Permissions::from_mode(0o755)).expect("apalache-mc exec");
+
+  let active_dir = box_.dir.join("active");
+  let max_file = box_.dir.join("max-active.log");
+  let qh_log = box_.dir.join("quint-home.log");
+  fs::create_dir_all(&active_dir).expect("active dir");
+
+  box_.write_quint_stub(
+    r#"#!/bin/sh
+PATH="/bin:/usr/bin:$PATH"
+slot="$ACTIVE_DIR/$$"
+mkdir "$slot"
+count=$(ls -1 "$ACTIVE_DIR" | wc -l | tr -d ' ')
+printf '%s\n' "$count" >> "$MAX_FILE"
+printf '%s\n' "${QUINT_HOME:-}" >> "$QH_LOG"
+sleep 0.2
+rmdir "$slot"
+"#,
+  );
+
+  let mut cmd = box_.cmd(&["verify-model"]);
+  cmd
+    .env("GITHUB_ACTIONS", "true")
+    .env("HOME", &empty_home)
+    .env("QUINT_HOME", rel_cache)
+    .env("ACTIVE_DIR", &active_dir)
+    .env("MAX_FILE", &max_file)
+    .env("QH_LOG", &qh_log);
+  let out = run(cmd);
+  assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+
+  let expected_abs = box_.dir.join(rel_cache);
+  let expected_norm = expected_abs.to_string_lossy();
+  let expected_norm = expected_norm.strip_prefix("/private").unwrap_or(&expected_norm);
+  let recorded: Vec<String> = fs::read_to_string(&qh_log).expect("read qh log").lines().map(str::to_owned).collect();
+  assert_eq!(recorded.len(), 8, "expected 8 child QUINT_HOME entries");
+  for value in &recorded {
+    assert!(Path::new(value).is_absolute(), "child QUINT_HOME must be absolute, got {value}");
+    let norm = value.strip_prefix("/private").unwrap_or(value);
+    assert_eq!(norm, expected_norm, "child QUINT_HOME must match launch-cwd absolute path");
+  }
+
+  let max_log = fs::read_to_string(&max_file).expect("read max-active");
+  let max_concurrent = max_log.lines().filter_map(|line| line.trim().parse::<usize>().ok()).max().unwrap_or(0);
+  assert!(
+    max_concurrent >= 2,
+    "relative QUINT_HOME cache hit must launch concurrently (>=2), observed max={max_concurrent}\n{max_log}"
+  );
+}
