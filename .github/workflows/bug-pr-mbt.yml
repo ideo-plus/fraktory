@@ -1,0 +1,99 @@
+name: Bug PR MBT
+run-name: >-
+  ${{ github.event_name == 'merge_group'
+    && format('Bug PR MBT merge group {0}', github.event.merge_group.head_ref)
+    || github.event_name == 'workflow_dispatch'
+    && format('Bug PR MBT manual #{0}', inputs.pr_number)
+    || format('Bug PR MBT #{0} head={1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
+
+# バグ修正 PR に対するトリアージと shift-left 証跡検証を行う（Wave 4 / #135）。
+# 必須チェック（Fraktory CI Gate）には入れない。
+# 非バグ PR はトリアージ段で高速にスキップし、--since カットオフ以降のバグ PR は初日から不備を fail 化する。
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "検証する PR 番号"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'merge_group'
+      && format('bug-pr-mbt-merge-group-{0}', github.event.merge_group.head_sha)
+      || github.event_name == 'workflow_dispatch'
+      && format('bug-pr-mbt-dispatch-{0}', github.run_id)
+      || github.run_attempt != '1' && format('bug-pr-mbt-rerun-{0}', github.run_id)
+      || format('bug-pr-mbt-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: false
+
+jobs:
+  evidence:
+    name: Bug PR MBT evidence
+    runs-on: ubuntu-latest
+    # 80% 枠 8 分。
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      SHIFT_LEFT_SINCE: "2026-12-09T00:00:00Z"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+      - name: Triage pull request by labels, closing issues, and body
+        id: triage
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          mise exec -- cargo xtask bug-pr-mbt triage
+          --event pull_request
+          --repo "$GITHUB_REPOSITORY"
+          --number "$PR_NUMBER"
+          --expect-head "$PR_HEAD"
+          --since "$SHIFT_LEFT_SINCE"
+          --github-output "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        if: steps.triage.outputs.judge != 'false'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Judge shift-left evidence of closed bug issues
+        if: steps.triage.outputs.judge != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: >-
+          mise exec -- cargo xtask bug-pr-mbt judge
+          --event "$EVENT"
+          --repo "$GITHUB_REPOSITORY"
+          --since "$SHIFT_LEFT_SINCE"
+          --number "${PR_NUMBER:-}"
+          --base "${GROUP_BASE:-$PR_BASE}"
+          --head "${GROUP_HEAD:-$PR_HEAD}"
+          --head-ref "${GROUP_REF:-}"
+          --expect-head "${PR_HEAD:-}"

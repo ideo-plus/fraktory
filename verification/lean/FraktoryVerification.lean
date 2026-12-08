@@ -3,6 +3,7 @@ import FraktoryVerification.Attractor.MaxRetries
 import FraktoryVerification.Attractor.NodeId
 import FraktoryVerification.Attractor.Shape
 import FraktoryVerification.Attractor.Timeout
+import FraktoryVerification.Tooling.BugPrMbt
 import FraktoryVerification.Tooling.Gate
 import FraktoryVerification.Tooling.LocalGate
 import FraktoryVerification.Tooling.MergePr
