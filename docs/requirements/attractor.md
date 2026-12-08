@@ -44,7 +44,7 @@ Shape は、§2.8 の表のとおりに、9つの形を9つの組み込みの ha
 - EARS の型: 常時
 - 補足: 対応は、`Mdiamond` は `start`、`Msquare` は `exit`、`box` は `codergen`、`hexagon` は `wait.human`、`diamond` は `conditional`、`component` は `parallel`、`tripleoctagon` は `parallel.fan_in`、`parallelogram` は `tool`、`house` は `stack.manager_loop` である。
 
-Needs: impl, utest, qnt
+Needs: impl, utest, qnt, lean
 
 ## HandlerType
 

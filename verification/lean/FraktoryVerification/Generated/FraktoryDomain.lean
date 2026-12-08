@@ -39,6 +39,21 @@ axiom core.str.Str.as_bytes : Str → Result (Slice Std.U8)
 axiom alloc.string.String.Insts.CoreConvertFromShared0Str.from
   : Str → Result String
 
+/-- [fraktory_domain::attractor::built_in_handler_type::BuiltInHandlerType]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 7:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.built_in_handler_type.BuiltInHandlerType where
+| Start : attractor.built_in_handler_type.BuiltInHandlerType
+| Exit : attractor.built_in_handler_type.BuiltInHandlerType
+| Codergen : attractor.built_in_handler_type.BuiltInHandlerType
+| WaitHuman : attractor.built_in_handler_type.BuiltInHandlerType
+| Conditional : attractor.built_in_handler_type.BuiltInHandlerType
+| Parallel : attractor.built_in_handler_type.BuiltInHandlerType
+| ParallelFanIn : attractor.built_in_handler_type.BuiltInHandlerType
+| Tool : attractor.built_in_handler_type.BuiltInHandlerType
+| StackManagerLoop : attractor.built_in_handler_type.BuiltInHandlerType
+
 /-- [fraktory_domain::attractor::edge_weight::EdgeWeight]
     Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 10:0-10:27
     Visibility: public -/
@@ -333,6 +348,48 @@ inductive attractor.parse_timeout_error.ParseTimeoutError where
 | UnknownUnit : attractor.parse_timeout_error.ParseTimeoutError
 | ZeroAmount : attractor.parse_timeout_error.ParseTimeoutError
 | Overflow : attractor.parse_timeout_error.ParseTimeoutError
+
+/-- [fraktory_domain::attractor::shape::Shape]
+    Source: 'crates/fraktory-domain/src/attractor/shape.rs', lines 7:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.shape.Shape where
+| Mdiamond : attractor.shape.Shape
+| Msquare : attractor.shape.Shape
+| Box : attractor.shape.Shape
+| Hexagon : attractor.shape.Shape
+| Diamond : attractor.shape.Shape
+| Component : attractor.shape.Shape
+| Tripleoctagon : attractor.shape.Shape
+| Parallelogram : attractor.shape.Shape
+| House : attractor.shape.Shape
+
+/-- [fraktory_domain::attractor::shape::{fraktory_domain::attractor::shape::Shape}::handler_type]:
+    Source: 'crates/fraktory-domain/src/attractor/shape.rs', lines 57:2-69:3
+    Visibility: public -/
+def attractor.shape.Shape.handler_type
+  (self : attractor.shape.Shape) :
+  Result attractor.built_in_handler_type.BuiltInHandlerType
+  := do
+  match self with
+  | attractor.shape.Shape.Mdiamond =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Start
+  | attractor.shape.Shape.Msquare =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Exit
+  | attractor.shape.Shape.Box =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Codergen
+  | attractor.shape.Shape.Hexagon =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.WaitHuman
+  | attractor.shape.Shape.Diamond =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Conditional
+  | attractor.shape.Shape.Component =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Parallel
+  | attractor.shape.Shape.Tripleoctagon =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.ParallelFanIn
+  | attractor.shape.Shape.Parallelogram =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Tool
+  | attractor.shape.Shape.House =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.StackManagerLoop
 
 /-- [fraktory_domain::attractor::timeout::TimeUnit]
     Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 69:0-75:1 -/

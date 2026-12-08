@@ -21,6 +21,7 @@ domain_start_from=(
   "{impl core::cmp::Ord for fraktory_domain::attractor::edge_weight::EdgeWeight}"
   "fraktory_domain::attractor::node_id::check_identifier"
   "fraktory_domain::attractor::node_id::NodeId::parse"
+  "fraktory_domain::attractor::shape::Shape::handler_type"
 )
 # ツールの判断のライブラリ。入出力を持たないので、判断の関数をそのまま変換する。組み方は docs/tooling.md。
 tool_decision_start_from=(
