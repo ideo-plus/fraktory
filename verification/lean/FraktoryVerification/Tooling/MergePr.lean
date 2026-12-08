@@ -415,7 +415,8 @@ def GithubComBytes : List Std.U8 :=
 def GithubComNats : List Nat :=
   [103, 105, 116, 104, 117, 98, 46, 99, 111, 109]
 
-/-- ホストが `github.com` かそのサブドメイン（`*.github.com`、ASCII の大文字小文字を区別しない）である。 -/
+/-- ホストが `github.com` であるか、末尾が `.github.com` である（ASCII の大文字小文字を区別しない。空のラベルの
+`.github.com` も含む）。 -/
 def IsGithubComHost (host : List Std.U8) : Prop :=
   LowerBytes host = GithubComNats ∨
   ∃ prefix_bytes : List Nat, LowerBytes host = prefix_bytes ++ [46] ++ GithubComNats
@@ -897,8 +898,8 @@ theorem segment_bytes_split (value : List Std.U8) (s : Segment) (m : Std.Usize)
       rw [hlen_l]
       scalar_tac
 
-/-- `is_github_com` は空でない範囲のホストで panic せず、ホストが `github.com` か `*.github.com`（ASCII の
-大文字小文字を区別しない）のときだけ `true` を返す。 -/
+/-- `is_github_com` は空でない範囲のホストで panic せず、ホストが `github.com` であるか末尾が `.github.com`
+（ASCII の大文字小文字を区別しない。空のラベルの `.github.com` も含む）のときだけ `true` を返す。 -/
 @[step]
 theorem is_github_com_spec (value : Slice Std.U8) (host : Segment) (hb : InBoundsNonEmpty value.val host) :
     is_github_com value host ⦃ r => r = true ↔ IsGithubComHost (SegmentBytes value.val host) ⦄ := by
@@ -1058,7 +1059,7 @@ theorem is_github_com_spec (value : Slice Std.U8) (host : Segment) (hb : InBound
 /-- `RepositorySource::of` の総合仕様。どの入力でも panic せず、
 1. `Remote` を返すのは入力が空のときだけ（空でない入力は `Remote` にならない）。
 2. `GhRepo` を返すとき、`owner` と `name` は入力値の中の空でない範囲であり、許可された文字だけからなり、`.` と `..` ではない。
-3. `on_github_com` が真なら、先頭に `/` で区切られた有効なホストがあり、そのホストは `github.com` か `*.github.com` である。 -/
+3. `on_github_com` が真なら、先頭に `/` で区切られた有効なホストがあり、そのホストは `github.com` であるか末尾が `.github.com`（ASCII の大文字小文字を区別しない。空のラベルの `.github.com` も含む）である。 -/
 theorem RepositorySource.of_spec (gh_repo : Slice Std.U8) :
     RepositorySource.of gh_repo ⦃ r =>
       (r = .Remote ↔ gh_repo.val = []) ∧
@@ -1227,8 +1228,8 @@ theorem RepositorySource.of_gh_repo_segments (gh_repo : Slice Std.U8) :
       let ⟨ho, hn, _⟩ := h.2 owner repo on_github_com hr
       ⟨ho, hn⟩)
 
-/-- `on_github_com` が真なら、先頭に `/` で区切られた有効なホストがあり、そのホストは `github.com` か
-そのサブドメイン（`*.github.com`、ASCII の大文字小文字を区別しない）である（#68）。 -/
+/-- `on_github_com` が真なら、先頭に `/` で区切られた有効なホストがあり、そのホストは `github.com` であるか
+末尾が `.github.com` である（ASCII の大文字小文字を区別しない。空のラベルの `.github.com` も含む、#68）。 -/
 theorem RepositorySource.of_on_github_com_host (gh_repo : Slice Std.U8) :
     RepositorySource.of gh_repo ⦃ r =>
       ∀ owner repo, r = .GhRepo owner repo true →
