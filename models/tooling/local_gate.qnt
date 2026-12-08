@@ -245,6 +245,50 @@ module local_gate {
   var audit_parse_error: bool
   var audit_outcome: str
 
+  // ---------- 6. Apalache 並列数判定（local_gate::mode::parallelism） ----------
+
+  pure val DEFAULT_CI_APALACHE_JOBS: int = 3
+  pure val MAX_CI_APALACHE_JOBS: int = 3
+
+  pure def decideApalacheJobsResult(
+    github_actions: bool,
+    ci_env_set: bool,
+    guard_env_spoofed: bool,
+    requested_jobs: int
+  ): str =
+    if (not(github_actions)) {
+      if (ci_env_set) "Reject:SpoofedCi"
+      else if (guard_env_spoofed) "Reject:SpoofedGuardEnv"
+      else "Jobs"
+    } else {
+      "Jobs"
+    }
+
+  pure def decideApalacheJobsCount(
+    github_actions: bool,
+    ci_env_set: bool,
+    guard_env_spoofed: bool,
+    requested_jobs: int
+  ): int =
+    if (not(github_actions)) {
+      if (ci_env_set or guard_env_spoofed) 0
+      else 1
+    } else if (requested_jobs == 0) {
+      DEFAULT_CI_APALACHE_JOBS
+    } else if (requested_jobs > MAX_CI_APALACHE_JOBS) {
+      MAX_CI_APALACHE_JOBS
+    } else {
+      requested_jobs
+    }
+
+  var parallel_checked: bool
+  var parallel_github_actions: bool
+  var parallel_ci_env_set: bool
+  var parallel_guard_env_spoofed: bool
+  var parallel_requested: int
+  var parallel_result: str
+  var parallel_jobs: int
+
   // ---------- 手 ----------
 
   action init = all {
@@ -298,6 +342,13 @@ module local_gate {
     audit_custom' = 0,
     audit_parse_error' = false,
     audit_outcome' = "",
+    parallel_checked' = false,
+    parallel_github_actions' = false,
+    parallel_ci_env_set' = false,
+    parallel_guard_env_spoofed' = false,
+    parallel_requested' = 0,
+    parallel_result' = "",
+    parallel_jobs' = 0,
   }
 
   action keepPlan = all {
@@ -365,6 +416,16 @@ module local_gate {
     audit_outcome' = audit_outcome,
   }
 
+  action keepParallel = all {
+    parallel_checked' = parallel_checked,
+    parallel_github_actions' = parallel_github_actions,
+    parallel_ci_env_set' = parallel_ci_env_set,
+    parallel_guard_env_spoofed' = parallel_guard_env_spoofed,
+    parallel_requested' = parallel_requested,
+    parallel_result' = parallel_result,
+    parallel_jobs' = parallel_jobs,
+  }
+
   action decidePlan = {
     nondet changed = CHANGE_SETS.oneOf()
     nondet run_all = Set(true, false).oneOf()
@@ -393,6 +454,7 @@ module local_gate {
       keepExemption,
       keepEvidence,
       keepAudit,
+      keepParallel,
     }
   }
 
@@ -427,6 +489,7 @@ module local_gate {
       keepExemption,
       keepEvidence,
       keepAudit,
+      keepParallel,
     }
   }
 
@@ -446,6 +509,7 @@ module local_gate {
       keepMode,
       keepEvidence,
       keepAudit,
+      keepParallel,
     }
   }
 
@@ -467,6 +531,7 @@ module local_gate {
       keepMode,
       keepExemption,
       keepAudit,
+      keepParallel,
     }
   }
 
@@ -497,10 +562,36 @@ module local_gate {
       keepMode,
       keepExemption,
       keepEvidence,
+      keepParallel,
     }
   }
 
-  action step = any { decidePlan, checkMode, checkExemption, checkEvidence, checkLeanAudit }
+  action checkApalacheParallelism = {
+    nondet github_actions = Set(true, false).oneOf()
+    nondet ci_env_set = Set(true, false).oneOf()
+    nondet guard_env_spoofed = Set(true, false).oneOf()
+    nondet requested_jobs = Set(0, 1, 2, 3, 4, 8).oneOf()
+    all {
+      parallel_checked' = true,
+      parallel_github_actions' = github_actions,
+      parallel_ci_env_set' = ci_env_set,
+      parallel_guard_env_spoofed' = guard_env_spoofed,
+      parallel_requested' = requested_jobs,
+      parallel_result' = decideApalacheJobsResult(
+        github_actions, ci_env_set, guard_env_spoofed, requested_jobs
+      ),
+      parallel_jobs' = decideApalacheJobsCount(
+        github_actions, ci_env_set, guard_env_spoofed, requested_jobs
+      ),
+      keepPlan,
+      keepMode,
+      keepExemption,
+      keepEvidence,
+      keepAudit,
+    }
+  }
+
+  action step = any { decidePlan, checkMode, checkExemption, checkEvidence, checkLeanAudit, checkApalacheParallelism }
 
   // ---------- 不変条件 ----------
 
@@ -600,6 +691,26 @@ module local_gate {
       audit_custom == 0,
     }
 
+  // 非 GitHub Actions（ローカル Mac）では絶対に並列化しない（Jobs(1) または Reject）。
+  val localNeverParallelizes =
+    (parallel_checked and not(parallel_github_actions)) implies
+      (parallel_jobs <= 1 and (parallel_result != "Jobs" or parallel_jobs == 1))
+
+  // GITHUB_ACTIONS 未設定で CI 環境変数を立てた場合は並列数判定でも必ず SpoofedCi で拒否する。
+  val spoofedCiNeverParallelizes =
+    (parallel_checked and not(parallel_github_actions) and parallel_ci_env_set) implies
+      (parallel_result == "Reject:SpoofedCi" and parallel_jobs == 0)
+
+  // 内部ガード環境変数の手打ち迂回は並列数判定でも必ず SpoofedGuardEnv で拒否する。
+  val spoofedGuardEnvNeverParallelizes =
+    (parallel_checked and not(parallel_github_actions) and not(parallel_ci_env_set) and parallel_guard_env_spoofed) implies
+      (parallel_result == "Reject:SpoofedGuardEnv" and parallel_jobs == 0)
+
+  // 本物の GitHub Actions で返される並列数は常に 1 以上 MAX_CI_APALACHE_JOBS 以下。
+  val ciParallelismBounded =
+    (parallel_checked and parallel_github_actions) implies
+      (parallel_result == "Jobs" and parallel_jobs >= 1 and parallel_jobs <= MAX_CI_APALACHE_JOBS)
+
   val localGateInvariant = and {
     prePushSkipsHeavyPhases,
     fullModeAlwaysRunsRustFast,
@@ -618,5 +729,9 @@ module local_gate {
     coveredOrValidExemptionPasses,
     sorryAndCompilerTrustNeverAllowed,
     leanAuditPassedRequiresCleanTheorems,
+    localNeverParallelizes,
+    spoofedCiNeverParallelizes,
+    spoofedGuardEnvNeverParallelizes,
+    ciParallelismBounded,
   }
 }

@@ -2,9 +2,10 @@
 //! replaced by stubs.
 
 use std::{
+  collections::HashSet,
   env, fs,
   os::unix::fs::PermissionsExt,
-  path::PathBuf,
+  path::{Path, PathBuf},
   process::{Command, Output},
 };
 
@@ -80,8 +81,24 @@ impl Sandbox {
       .env_remove("HEAVY_QUEUE_HELD")
       .env_remove("FRAKTORY_APALACHE_SLOT")
       .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
-      .env_remove("QUINT_VERIFY_MAX_STEPS");
+      .env_remove("QUINT_VERIFY_MAX_STEPS")
+      .env_remove("QUINT_VERIFY_JOBS")
+      .env_remove("JVM_ARGS");
     cmd
+  }
+
+  fn write_quint_stub(&self, body: &str) {
+    let path = self.dir.join("bin/quint");
+    fs::write(&path, body).expect("custom quint stub is written");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("custom quint stub is executable");
+  }
+
+  fn create_cached_home(&self) -> PathBuf {
+    let home = self.dir.join("cached-home");
+    let apalache_bin = home.join(".quint/apalache-dist-test/apalache/bin/apalache-mc");
+    fs::create_dir_all(apalache_bin.parent().expect("parent")).expect("apalache dir created");
+    fs::write(&apalache_bin, "#!/bin/sh\nexit 0\n").expect("apalache-mc created");
+    home
   }
 
   fn read_log(&self) -> String {
@@ -227,4 +244,285 @@ fn quint_lean_itf_acquires_lean_slot_when_local_and_skips_in_ci() {
   let ci_log = box_.read_log();
   assert!(!ci_log.contains("heavy-queue"), "CI should skip heavy-queue:\n{ci_log}");
   assert!(ci_log.contains("quint:--version\n"), "CI should proceed directly to quint:\n{ci_log}");
+}
+
+#[test]
+fn local_spoofed_ci_with_jobs_is_rejected_with_exit_code_2() {
+  let box_ = Sandbox::new("spoofed-ci-jobs");
+  let mut cmd = box_.cmd(&["verify-model"]);
+  cmd
+    .env("CI", "1")
+    .env("QUINT_VERIFY_JOBS", "3")
+    .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
+    .env("FRAKTORY_QUINT_VERIFY_REMOTE", "");
+  let out = run(cmd);
+  assert_eq!(out.status.code(), Some(2), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+  assert!(box_.read_log().is_empty(), "spoofed CI must not invoke heavy-queue or quint");
+}
+
+#[test]
+fn local_with_heavy_queue_and_jobs_3_stays_serial_under_single_apalache_slot() {
+  let box_ = Sandbox::new("local-jobs-3-serial");
+  let mut cmd = box_.cmd(&["verify-model"]);
+  cmd
+    .env("QUINT_VERIFY_JOBS", "3")
+    .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
+    .env("FRAKTORY_QUINT_VERIFY_REMOTE", "");
+  let out = run(cmd);
+  assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+  let log = box_.read_log();
+  let new_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(new):")).count();
+  let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
+  let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
+  assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
+  assert_eq!(held_tickets, 8, "expected 8 nested in-slot calls:\n{log}");
+  assert_eq!(quint_calls, 8, "expected 8 serial quint calls:\n{log}");
+  assert!(!log.contains("--server-endpoint"), "local serial path must not run parallel worker endpoints:\n{log}");
+}
+
+#[test]
+fn invalid_quint_verify_jobs_fails_closed_with_exit_code_2() {
+  for bad in ["abc", "0", "-1"] {
+    let box_ = Sandbox::new(&format!("bad-jobs-local-{bad}"));
+    let mut local_cmd = box_.cmd(&["verify-model"]);
+    local_cmd
+      .env("QUINT_VERIFY_JOBS", bad)
+      .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
+      .env("FRAKTORY_QUINT_VERIFY_REMOTE", "");
+    let local_out = run(local_cmd);
+    assert_eq!(
+      local_out.status.code(),
+      Some(2),
+      "local bad QUINT_VERIFY_JOBS={bad}: {}",
+      String::from_utf8_lossy(&local_out.stderr)
+    );
+
+    let mut ci_cmd = box_.cmd(&["verify-model"]);
+    ci_cmd.env("GITHUB_ACTIONS", "true").env("QUINT_VERIFY_JOBS", bad);
+    let ci_out = run(ci_cmd);
+    assert_eq!(
+      ci_out.status.code(),
+      Some(2),
+      "CI bad QUINT_VERIFY_JOBS={bad}: {}",
+      String::from_utf8_lossy(&ci_out.stderr)
+    );
+  }
+}
+
+#[test]
+fn github_actions_parallel_isolates_pwd_tmpdir_ports_jvm_args_and_cleans_up() {
+  let box_ = Sandbox::new("ci-parallel-isolation");
+  let home = box_.create_cached_home();
+  let records_dir = box_.dir.join("records");
+  fs::create_dir_all(&records_dir).expect("records dir");
+
+  box_.write_quint_stub(
+    r#"#!/bin/sh
+set -eu
+PATH="/bin:/usr/bin:$PATH"
+endpoint=""
+model=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "--server-endpoint" ]; then
+    endpoint="$arg"
+  fi
+  prev="$arg"
+  model="$arg"
+done
+mkdir -p _apalache-out
+printf 'artifact' > _apalache-out/run.txt
+printf 'tmp' > "$TMPDIR/run.txt"
+dir_name="${PWD##*/}"
+rec="$RECORDS_DIR/${dir_name}.record"
+printf 'PWD=%s\nTMPDIR=%s\nENDPOINT=%s\nJVM_ARGS=%s\nMODEL=%s\n' \
+  "$PWD" "$TMPDIR" "$endpoint" "${JVM_ARGS:-}" "$model" > "$rec"
+"#,
+  );
+
+  let mut cmd = box_.cmd(&["verify-model"]);
+  cmd.env("GITHUB_ACTIONS", "true").env("HOME", &home).env("RECORDS_DIR", &records_dir);
+  let out = run(cmd);
+  assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+
+  let mut pwds = HashSet::new();
+  let mut tmpdirs = HashSet::new();
+  let mut endpoints = HashSet::new();
+  let mut count = 0usize;
+
+  for entry in fs::read_dir(&records_dir).expect("read records") {
+    let content = fs::read_to_string(entry.expect("entry").path()).expect("read record");
+    count += 1;
+    let mut pwd = String::new();
+    let mut tmpdir = String::new();
+    let mut endpoint = String::new();
+    let mut jvm_args = String::new();
+    let mut model = String::new();
+    for line in content.lines() {
+      if let Some(v) = line.strip_prefix("PWD=") {
+        pwd = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("TMPDIR=") {
+        tmpdir = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("ENDPOINT=") {
+        endpoint = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("JVM_ARGS=") {
+        jvm_args = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("MODEL=") {
+        model = v.to_owned();
+      }
+    }
+    assert!(!pwd.is_empty() && Path::new(&pwd) != box_.dir, "PWD must be isolated scratch: {pwd}");
+    assert!(!Path::new(&pwd).exists(), "scratch dir must be removed after exit: {pwd}");
+    let norm_pwd = pwd.strip_prefix("/private").unwrap_or(&pwd);
+    let norm_tmpdir = tmpdir.strip_prefix("/private").unwrap_or(&tmpdir);
+    assert_eq!(Path::new(norm_tmpdir), Path::new(norm_pwd).join("tmp"), "TMPDIR must be <scratch>/tmp");
+    assert!(endpoint.starts_with("127.0.0.1:"), "expected 127.0.0.1:<port>, got {endpoint}");
+    assert!(jvm_args.contains("-Xmx2560m"), "expected -Xmx2560m in JVM_ARGS, got {jvm_args:?}");
+    assert!(Path::new(&model).is_absolute(), "expected absolute .qnt path, got {model}");
+    pwds.insert(pwd);
+    tmpdirs.insert(tmpdir);
+    endpoints.insert(endpoint);
+  }
+
+  assert_eq!(count, 8, "expected 8 tasks");
+  assert_eq!(pwds.len(), 8, "all 8 tasks must have distinct PWDs");
+  assert_eq!(tmpdirs.len(), 8, "all 8 tasks must have distinct TMPDIRs");
+  assert!(!endpoints.is_empty() && endpoints.len() <= 3, "expected 1..=3 distinct worker ports, got {endpoints:?}");
+  assert!(!box_.dir.join("_apalache-out").exists(), "repo root must not contain _apalache-out");
+  assert!(!box_.dir.join("tmp").exists(), "repo root must not contain tmp");
+}
+
+#[test]
+fn github_actions_parallel_propagates_single_and_multi_failures() {
+  let cases: &[(&str, &str, i32, &[&str])] = &[
+    ("first-fail", "value_rules.qnt", 1, &["models/attractor/value_rules.qnt"]),
+    ("middle-timeout", "mutate_model.qnt", 124, &["models/tooling/mutate_model.qnt"]),
+    ("last-fail", "local_gate.qnt", 1, &["models/tooling/local_gate.qnt"]),
+    (
+      "two-fail",
+      "value_rules.qnt|local_gate.qnt",
+      1,
+      &["models/attractor/value_rules.qnt", "models/tooling/local_gate.qnt"],
+    ),
+  ];
+
+  for &(name, pattern, exit_code, expected_models) in cases {
+    let box_ = Sandbox::new(&format!("ci-fail-{name}"));
+    let home = box_.create_cached_home();
+    box_.write_quint_stub(
+      r#"#!/bin/sh
+model=""
+for arg in "$@"; do
+  model="$arg"
+done
+case "$model" in
+  *"$FAIL_A"*)
+    printf 'stub-error-for:%s\n' "$model" >&2
+    exit "$FAIL_CODE"
+    ;;
+esac
+if [ -n "${FAIL_B:-}" ]; then
+  case "$model" in
+    *"$FAIL_B"*)
+      printf 'stub-error-for:%s\n' "$model" >&2
+      exit "$FAIL_CODE"
+      ;;
+  esac
+fi
+printf 'ok:%s\n' "$model"
+exit 0
+"#,
+    );
+
+    let mut parts = pattern.split('|');
+    let fail_a = parts.next().unwrap_or("");
+    let fail_b = parts.next().unwrap_or("");
+    let mut cmd = box_.cmd(&["verify-model"]);
+    cmd
+      .env("GITHUB_ACTIONS", "true")
+      .env("HOME", &home)
+      .env("FAIL_A", fail_a)
+      .env("FAIL_B", fail_b)
+      .env("FAIL_CODE", exit_code.to_string());
+    let out = run(cmd);
+    assert_eq!(
+      out.status.code(),
+      Some(exit_code),
+      "case {name} expected exit {exit_code}, stderr: {}",
+      String::from_utf8_lossy(&out.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    for expected in expected_models {
+      assert!(stderr.contains(expected), "case {name} stderr missing {expected}:\n{stderr}");
+      assert!(stderr.contains("stub-error-for:"), "case {name} stderr missing stub error output:\n{stderr}");
+    }
+  }
+}
+
+#[test]
+fn github_actions_cache_miss_warms_up_serially_and_cache_hit_parallelizes_immediately() {
+  // 1. Cache miss: empty HOME -> task 0 (value_rules.qnt) must finish before any other task starts.
+  let miss_box = Sandbox::new("ci-cache-miss-warmup");
+  let empty_home = miss_box.dir.join("empty-home");
+  fs::create_dir_all(&empty_home).expect("empty home");
+  let timeline = miss_box.dir.join("timeline.log");
+
+  miss_box.write_quint_stub(
+    r#"#!/bin/sh
+PATH="/bin:/usr/bin:$PATH"
+model=""
+for arg in "$@"; do
+  model="$arg"
+done
+base="${model##*/}"
+printf 'START:%s\n' "$base" >> "$TIMELINE"
+if [ "$base" = "value_rules.qnt" ]; then
+  sleep 0.2
+fi
+printf 'END:%s\n' "$base" >> "$TIMELINE"
+"#,
+  );
+
+  let mut miss_cmd = miss_box.cmd(&["verify-model"]);
+  miss_cmd.env("GITHUB_ACTIONS", "true").env("HOME", &empty_home).env("TIMELINE", &timeline);
+  let miss_out = run(miss_cmd);
+  assert_eq!(miss_out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&miss_out.stderr));
+  let log = fs::read_to_string(&timeline).expect("read timeline");
+  let lines: Vec<&str> = log.lines().collect();
+  assert_eq!(lines.first().copied(), Some("START:value_rules.qnt"), "timeline:\n{log}");
+  assert_eq!(lines.get(1).copied(), Some("END:value_rules.qnt"), "task 0 must finish before others start:\n{log}");
+
+  // 2. Cache hit: apalache-mc exists -> tasks run concurrently without waiting for task 0.
+  let hit_box = Sandbox::new("ci-cache-hit-parallel");
+  let cached_home = hit_box.create_cached_home();
+  let active_dir = hit_box.dir.join("active");
+  let max_file = hit_box.dir.join("max-active.log");
+  fs::create_dir_all(&active_dir).expect("active dir");
+
+  hit_box.write_quint_stub(
+    r#"#!/bin/sh
+PATH="/bin:/usr/bin:$PATH"
+slot="$ACTIVE_DIR/$$"
+mkdir "$slot"
+count=$(ls -1 "$ACTIVE_DIR" | wc -l | tr -d ' ')
+printf '%s\n' "$count" >> "$MAX_FILE"
+sleep 0.2
+rmdir "$slot"
+"#,
+  );
+
+  let mut hit_cmd = hit_box.cmd(&["verify-model"]);
+  hit_cmd
+    .env("GITHUB_ACTIONS", "true")
+    .env("HOME", &cached_home)
+    .env("ACTIVE_DIR", &active_dir)
+    .env("MAX_FILE", &max_file);
+  let hit_out = run(hit_cmd);
+  assert_eq!(hit_out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&hit_out.stderr));
+  let max_log = fs::read_to_string(&max_file).expect("read max-active");
+  let max_concurrent = max_log.lines().filter_map(|line| line.trim().parse::<usize>().ok()).max().unwrap_or(0);
+  assert!(
+    max_concurrent >= 2,
+    "expected concurrent execution (>=2) on cache hit, observed max={max_concurrent}\n{max_log}"
+  );
 }

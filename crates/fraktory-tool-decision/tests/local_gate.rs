@@ -5,7 +5,10 @@ use fraktory_tool_decision::local_gate::{
     self, has_reserved_val_invariant, parse_exemption_line, EvidenceInput, EvidenceOutcome, ExemptionKind,
     ExemptionParse, ExemptionRecord,
   },
-  mode::{self, ExecutionMode, ModeInput, RejectReason},
+  mode::{
+    self, decide_apalache_jobs, ExecutionMode, ModeInput, ParallelismDecision, RejectReason, DEFAULT_CI_APALACHE_JOBS,
+    MAX_CI_APALACHE_JOBS,
+  },
   plan::{self, is_prod_rust},
 };
 use proptest::prelude::*;
@@ -197,4 +200,66 @@ fn lean_audit_classification_and_decision_are_fail_closed() {
   assert_eq!(decide(&LeanAuditInput { sorry_count: 1, ..base }), LeanAuditOutcome::RejectedSorry);
   assert_eq!(decide(&LeanAuditInput { compiler_trust_count: 1, ..base }), LeanAuditOutcome::RejectedCompilerTrust);
   assert_eq!(decide(&LeanAuditInput { disallowed_custom_count: 1, ..base }), LeanAuditOutcome::RejectedCustomAxiom);
+}
+
+#[test]
+fn decide_apalache_jobs_enforces_local_serial_and_ci_bounds() {
+  assert_eq!(DEFAULT_CI_APALACHE_JOBS, 3);
+  assert_eq!(MAX_CI_APALACHE_JOBS, 3);
+
+  // Local runs never parallelize, even when requested_jobs > 1.
+  for req in [0u8, 1, 2, 3, 4, 255] {
+    assert_eq!(decide_apalache_jobs(false, false, false, req), ParallelismDecision::Jobs(1));
+    assert_eq!(decide_apalache_jobs(false, true, false, req), ParallelismDecision::Reject(RejectReason::SpoofedCi));
+    assert_eq!(decide_apalache_jobs(false, true, true, req), ParallelismDecision::Reject(RejectReason::SpoofedCi));
+    assert_eq!(
+      decide_apalache_jobs(false, false, true, req),
+      ParallelismDecision::Reject(RejectReason::SpoofedGuardEnv)
+    );
+  }
+
+  // Genuine GitHub Actions defaults to 3 and clamps to 1..=3.
+  assert_eq!(decide_apalache_jobs(true, true, false, 0), ParallelismDecision::Jobs(3));
+  assert_eq!(decide_apalache_jobs(true, false, false, 1), ParallelismDecision::Jobs(1));
+  assert_eq!(decide_apalache_jobs(true, true, true, 2), ParallelismDecision::Jobs(2));
+  assert_eq!(decide_apalache_jobs(true, true, false, 3), ParallelismDecision::Jobs(3));
+  assert_eq!(decide_apalache_jobs(true, true, false, 4), ParallelismDecision::Jobs(3));
+  assert_eq!(decide_apalache_jobs(true, true, false, 255), ParallelismDecision::Jobs(3));
+}
+
+proptest! {
+  #[test]
+  fn local_apalache_jobs_never_exceeds_one(
+    ci_env_set in any::<bool>(),
+    guard_env_spoofed in any::<bool>(),
+    requested_jobs in any::<u8>(),
+  ) {
+    match decide_apalache_jobs(false, ci_env_set, guard_env_spoofed, requested_jobs) {
+      | ParallelismDecision::Jobs(jobs) => {
+        prop_assert_eq!(jobs, 1);
+        prop_assert!(!ci_env_set);
+        prop_assert!(!guard_env_spoofed);
+      },
+      | ParallelismDecision::Reject(RejectReason::SpoofedCi) => prop_assert!(ci_env_set),
+      | ParallelismDecision::Reject(RejectReason::SpoofedGuardEnv) => {
+        prop_assert!(!ci_env_set);
+        prop_assert!(guard_env_spoofed);
+      },
+      | other => prop_assert!(false, "unexpected decision: {other:?}"),
+    }
+  }
+
+  #[test]
+  fn ci_apalache_jobs_always_within_bounds(
+    ci_env_set in any::<bool>(),
+    guard_env_spoofed in any::<bool>(),
+    requested_jobs in any::<u8>(),
+  ) {
+    match decide_apalache_jobs(true, ci_env_set, guard_env_spoofed, requested_jobs) {
+      | ParallelismDecision::Jobs(jobs) => {
+        prop_assert!((1..=MAX_CI_APALACHE_JOBS).contains(&jobs));
+      },
+      | other => prop_assert!(false, "CI should always yield bounded Jobs, got {other:?}"),
+    }
+  }
 }

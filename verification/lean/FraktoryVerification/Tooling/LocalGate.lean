@@ -19,6 +19,10 @@ open Aeneas Aeneas.Std Result
 | `invalidExemptionAlwaysRejected` | `invalidExemptionAlwaysRejected` |
 | `uncoveredProdRustRejected` | `uncoveredProdRustRejected` |
 | `coveredOrValidExemptionPasses` | `coveredOrValidExemptionPasses` |
+| `localNeverParallelizes` | `localNeverParallelizes` |
+| `spoofedCiNeverParallelizes` | `spoofedCiNeverParallelizes` |
+| `spoofedGuardEnvNeverParallelizes` | `spoofedGuardEnvNeverParallelizes` |
+| `ciParallelismBounded` | `ciParallelismBounded` |
 -/
 
 namespace fraktory_tool_decision.LocalGate
@@ -26,6 +30,7 @@ namespace fraktory_tool_decision.LocalGate
 open local_gate.evidence.input local_gate.evidence.outcome local_gate.evidence.decide
 open local_gate.evidence.exemption_kind local_gate.evidence.exemption_record local_gate.evidence.exemption_parse
 open local_gate.mode.input local_gate.mode.reject_reason local_gate.mode.execution_mode
+open local_gate.mode.parallelism_decision
 open local_gate.plan.flags
 
 /-! ### 形式検証証拠（`local_gate::evidence::decide`） -/
@@ -136,6 +141,55 @@ theorem missingFormalToolsRejected (input : ModeInput)
   simp only at hp1 hneed htools
   subst hp1 hneed htools
   cases ga <;> cases ci <;> cases gs <;> cases held <;> cases hq <;> simp
+
+/-! ### Apalache 並列数判定（`local_gate::mode::parallelism`） -/
+
+/-- 非 GitHub Actions（ローカル Mac）では絶対に並列化しない（`Jobs 1` または `Reject`）。
+
+Quint: `models/tooling/local_gate.qnt` の `localNeverParallelizes` -/
+theorem localNeverParallelizes (ci_env_set guard_env_spoofed : Bool) (requested_jobs : Std.U8) :
+    local_gate.mode.parallelism.decide_apalache_jobs false ci_env_set guard_env_spoofed requested_jobs ⦃ r =>
+      match r with
+      | .Jobs j => j.val = 1 ∧ ci_env_set = false ∧ guard_env_spoofed = false
+      | .Reject _ => True ⦄ := by
+  unfold local_gate.mode.parallelism.decide_apalache_jobs
+  cases ci_env_set <;> cases guard_env_spoofed <;> simp
+
+/-- `GITHUB_ACTIONS` 未設定で `CI` 環境変数を立てた場合は並列数判定でも必ず `SpoofedCi` で拒否する。
+
+Quint: `models/tooling/local_gate.qnt` の `spoofedCiNeverParallelizes` -/
+theorem spoofedCiNeverParallelizes (guard_env_spoofed : Bool) (requested_jobs : Std.U8) :
+    local_gate.mode.parallelism.decide_apalache_jobs false true guard_env_spoofed requested_jobs ⦃ r =>
+      r = .Reject .SpoofedCi ⦄ := by
+  unfold local_gate.mode.parallelism.decide_apalache_jobs
+  simp
+
+/-- 内部ガード環境変数の手打ち迂回は並列数判定でも必ず `SpoofedGuardEnv` で拒否する。
+
+Quint: `models/tooling/local_gate.qnt` の `spoofedGuardEnvNeverParallelizes` -/
+theorem spoofedGuardEnvNeverParallelizes (requested_jobs : Std.U8) :
+    local_gate.mode.parallelism.decide_apalache_jobs false false true requested_jobs ⦃ r =>
+      r = .Reject .SpoofedGuardEnv ⦄ := by
+  unfold local_gate.mode.parallelism.decide_apalache_jobs
+  simp
+
+/-- 本物の GitHub Actions で返される並列数は常に 1 以上 3 以下。
+
+Quint: `models/tooling/local_gate.qnt` の `ciParallelismBounded` -/
+theorem ciParallelismBounded (ci_env_set guard_env_spoofed : Bool) (requested_jobs : Std.U8) :
+    local_gate.mode.parallelism.decide_apalache_jobs true ci_env_set guard_env_spoofed requested_jobs ⦃ r =>
+      ∃ j, r = .Jobs j ∧ 1 ≤ j.val ∧ j.val ≤ 3 ⦄ := by
+  unfold local_gate.mode.parallelism.decide_apalache_jobs
+  simp only [↓reduceIte, local_gate.mode.parallelism.DEFAULT_CI_APALACHE_JOBS,
+    local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS]
+  split
+  · simp only [WP.spec_ok]
+    exact ⟨3#u8, rfl, by scalar_tac, by scalar_tac⟩
+  · split
+    · simp only [WP.spec_ok]
+      exact ⟨3#u8, rfl, by scalar_tac, by scalar_tac⟩
+    · simp only [WP.spec_ok]
+      exact ⟨requested_jobs, rfl, by scalar_tac, by scalar_tac⟩
 
 /-! ### フェーズ選択（`local_gate::plan`） -/
 
