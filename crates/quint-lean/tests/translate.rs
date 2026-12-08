@@ -269,3 +269,55 @@ fn records_lists_ranges_and_itf_values_translate() {
   let checks = model.itf_checks(&[trace]).expect("ITF supports records and lists");
   assert!(checks.contains("b := ({ items := ([(1 : Int)] : List Int), ok := true } : Box)"), "{checks}");
 }
+
+const FOLDL_COMPANION_COLLISION_IR: &str = r##"{
+  "main": "m",
+  "modules": [{
+    "name": "m",
+    "declarations": [
+      {"kind":"var","id":1,"name":"x","typeAnnotation":{"kind":"int"}},
+      {"kind":"def","id":2,"name":"divide","qualifier":"puredef","expr":{"kind":"lambda","id":3,"params":[
+        {"id":4,"name":"a"},{"id":5,"name":"b"}
+      ],"expr":{"kind":"app","id":6,"opcode":"idiv","args":[
+        {"kind":"name","id":7,"name":"a"},{"kind":"name","id":8,"name":"b"}
+      ]}}},
+      {"kind":"def","id":9,"name":"init","qualifier":"action","expr":{"kind":"app","id":10,"opcode":"assign","args":[
+        {"kind":"name","id":11,"name":"x"},{"kind":"int","id":12,"value":10}
+      ]}},
+      {"kind":"def","id":13,"name":"step","qualifier":"action","expr":{"kind":"app","id":14,"opcode":"assign","args":[
+        {"kind":"name","id":15,"name":"x"},{"kind":"name","id":16,"name":"x"}
+      ]}},
+      {"kind":"def","id":17,"name":"inv","qualifier":"val","expr":{"kind":"app","id":18,"opcode":"eq","args":[
+        {"kind":"app","id":19,"opcode":"foldl","args":[
+          {"kind":"app","id":20,"opcode":"List","args":[{"kind":"int","id":21,"value":2}]},
+          {"kind":"name","id":22,"name":"x"},
+          {"kind":"lambda","id":23,"params":[
+            {"id":24,"name":"acc"},{"id":25,"name":"divide_defined"}
+          ],"expr":{"kind":"app","id":26,"opcode":"divide","args":[
+            {"kind":"name","id":27,"name":"acc"},{"kind":"name","id":28,"name":"divide_defined"}
+          ]}}
+        ]},
+        {"kind":"int","id":29,"value":5}
+      ]}}
+    ]
+  }],
+  "types": {
+    "2":{"type":{"kind":"oper","args":[{"kind":"int"},{"kind":"int"}],"res":{"kind":"int"}}},
+    "6":{"type":{"kind":"int"}},
+    "9":{"type":{"kind":"bool"}},
+    "13":{"type":{"kind":"bool"}},
+    "17":{"type":{"kind":"bool"}},
+    "19":{"type":{"kind":"int"}},
+    "20":{"type":{"kind":"list","elem":{"kind":"int"}}},
+    "26":{"type":{"kind":"int"}}
+  }
+}"##;
+
+#[test]
+fn a_foldl_binder_does_not_capture_generated_defined_predicates() {
+  let model = Model::read(FOLDL_COMPANION_COLLISION_IR, "{}", target()).expect("valid IR");
+  let lean = model.definitions().expect("foldl with companion name translates");
+  assert!(lean.contains("fun acc ξ => divide acc ξ"), "{lean}");
+  assert!(lean.contains("fun acc ξ => divide_defined acc ξ"), "{lean}");
+  assert!(!lean.contains("fun acc divide_defined => divide_defined"), "{lean}");
+}

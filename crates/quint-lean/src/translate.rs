@@ -630,11 +630,23 @@ impl<'a> Translator<'a> {
     Ok(Term { text, defined, kind })
   }
 
+  fn reserved_binders(&self, outside: &[String]) -> Vec<String> {
+    let mut reserved = outside.to_vec();
+    reserved.extend(GENERATED_NAMES.iter().map(|name| (*name).to_string()));
+    for (name, signature) in &self.signatures {
+      if signature.partial {
+        reserved.push(format!("{name}_defined"));
+      }
+    }
+    reserved
+  }
+
   fn unary_operator(&mut self, operator: &Expr, scope: &Scope, outside: &[String]) -> Translated<(String, Term)> {
     match &operator.kind {
       | ExprKind::Lambda(params, body) => {
         let [param] = params.as_slice() else { return Err(self.at(operator.id, "引数が1つでない lambda")) };
-        let (inner, binder) = scope.bind(&param.name, Kind::Value, outside);
+        let reserved = self.reserved_binders(outside);
+        let (inner, binder) = scope.bind(&param.name, Kind::Value, &reserved);
         let binder = if param.name == "_" { "_".to_string() } else { binder };
         Ok((binder, self.expr(body, &inner)?))
       },
@@ -661,9 +673,10 @@ impl<'a> Translator<'a> {
         let [first, second] = params.as_slice() else {
           return Err(self.at(operator.id, "引数が2つでない lambda"));
         };
-        let (inner1, acc) = scope.bind(&first.name, Kind::Value, outside);
+        let reserved = self.reserved_binders(outside);
+        let (inner1, acc) = scope.bind(&first.name, Kind::Value, &reserved);
         let acc = if first.name == "_" { "_".to_string() } else { acc };
-        let (inner2, elem) = inner1.bind(&second.name, Kind::Value, outside);
+        let (inner2, elem) = inner1.bind(&second.name, Kind::Value, &reserved);
         let elem = if second.name == "_" { "_".to_string() } else { elem };
         Ok((acc, elem, self.expr(body, &inner2)?))
       },
