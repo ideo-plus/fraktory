@@ -366,6 +366,176 @@ fn the_trivy_table_lists_the_counted_ids_in_order() {
   assert_eq!(command.code, Some(1));
 }
 
+#[test]
+fn the_trivy_summary_never_leaks_fake_secrets_or_matched_lines() {
+  let dir = Dir::new("trivy-secret-non-leakage");
+  let fake_secret = "FAKE_SECRET_DO_NOT_LEAK_987654321";
+  let fake_line = r#"token = "FAKE_SECRET_DO_NOT_LEAK_987654321""#;
+  let fake_title = "Fake Secret Title FAKE_SECRET_DO_NOT_LEAK_987654321";
+  let fake_desc = "Description containing FAKE_SECRET_DO_NOT_LEAK_987654321";
+  let secret_report = format!(
+    r#"{{"SchemaVersion":2,"Results":[{{"Target":"src/auth.rs","Class":"secret","Secrets":[
+      {{"RuleID":"fake-api-token","Category":"Generic","Title":"{fake_title}","Description":"{fake_desc}",
+        "Match":"token = \"FAKE_SECRET_DO_NOT_LEAK_987654321\"",
+        "Code":{{"Lines":[{{"Number":42,"Content":"token = \"FAKE_SECRET_DO_NOT_LEAK_987654321\""}}]}}}},
+      {{"RuleID":"fake-api-token","Category":"Generic","Title":"{fake_title}",
+        "Match":"{fake_secret}","StartLine":99,"EndLine":99}}
+    ]}}]}}"#
+  );
+  let vuln_report =
+    r#"{"SchemaVersion":2,"Results":[{"Target":"Cargo.lock","Class":"lang-pkgs","Vulnerabilities":null}]}"#;
+
+  // 1. 単一スキャン呼び出し（secrets）
+  let single = dir.path("runner/trivy-secrets.json");
+  fs::write(&single, &secret_report).expect("secret report is written");
+  let single_path = single.to_str().expect("UTF-8 path");
+  let (command, stderr) = new(&dir, &["trivy-summary", single_path, "secrets"], &[]);
+  assert!(!single.exists(), "single scan removes the report");
+  assert_eq!(command.code, Some(1), "secret detection fails the step");
+  assert!(command.summary.contains("| fake-api-token | 2 |"), "counts the detected rule ID: {}", command.summary);
+  for output in [&command.summary, &command.stdout, &stderr] {
+    for forbidden in [fake_secret, fake_line, "token = ", fake_title, fake_desc] {
+      assert!(!output.contains(forbidden), "leaked {forbidden:?} in output:\n{output}");
+    }
+  }
+
+  // 2. 直列 2 スキャン呼び出し（--scan vulnerabilities ... --scan secrets ...）
+  let vuln = dir.path("runner/trivy-vulnerabilities.json");
+  let sec = dir.path("runner/trivy-secrets.json");
+  fs::write(&vuln, vuln_report).expect("vuln report is written");
+  fs::write(&sec, &secret_report).expect("secret report is written");
+  let vuln_path = vuln.to_str().expect("UTF-8 path");
+  let sec_path = sec.to_str().expect("UTF-8 path");
+  let (multi, multi_stderr) = new(
+    &dir,
+    &["trivy-summary", "--scan", "vulnerabilities", vuln_path, "success", "--scan", "secrets", sec_path, "success"],
+    &[],
+  );
+  assert!(!vuln.exists() && !sec.exists(), "multi scan removes both reports");
+  assert_eq!(multi.code, Some(1), "secret detection in multi scan fails the step");
+  assert!(multi.summary.contains("## Trivy (vulnerabilities)"), "{}", multi.summary);
+  assert!(multi.summary.contains("## Trivy (secrets)"), "{}", multi.summary);
+  assert!(multi.summary.contains("| fake-api-token | 2 |"), "{}", multi.summary);
+  for output in [&multi.summary, &multi.stdout, &multi_stderr] {
+    for forbidden in [fake_secret, fake_line, "token = ", fake_title, fake_desc] {
+      assert!(!output.contains(forbidden), "leaked {forbidden:?} in multi-scan output:\n{output}");
+    }
+  }
+
+  // 3. 壊れた JSON に秘密値が含まれる負の対照でも漏洩しない
+  let broken = dir.path("runner/trivy-broken-secrets.json");
+  fs::write(&broken, format!(r#"{{"Results":[{{"Secrets":[{{"Match":"{fake_secret}""#)).expect("broken report");
+  let broken_path = broken.to_str().expect("UTF-8 path");
+  let (broken_out, broken_stderr) = new(&dir, &["trivy-summary", "--scan", "secrets", broken_path, "success"], &[]);
+  assert!(!broken.exists(), "broken report is still removed");
+  assert_eq!(broken_out.code, Some(1));
+  for output in [&broken_out.summary, &broken_out.stdout, &broken_stderr] {
+    assert!(!output.contains(fake_secret), "leaked secret from broken JSON:\n{output}");
+  }
+}
+
+#[test]
+fn the_trivy_summary_lists_existing_manifests_without_reading_contents() {
+  let dir = Dir::new("trivy-manifests");
+  let forbidden_content = "FAKE_MANIFEST_SECRET_NEVER_READ_12345";
+  fs::create_dir_all(dir.path("verification/lean")).expect("lean dir");
+  fs::create_dir_all(dir.path("target")).expect("target dir");
+  fs::create_dir_all(dir.path("node_modules/pkg")).expect("node_modules dir");
+  fs::create_dir_all(dir.path(".lake")).expect(".lake dir");
+  fs::create_dir_all(dir.path("_apalache-out")).expect("_apalache-out dir");
+
+  for path in ["Cargo.toml", "Cargo.lock", "package.json", "package-lock.json", "verification/lean/lake-manifest.json"]
+  {
+    fs::write(dir.path(path), forbidden_content).expect("manifest written");
+  }
+  for excluded in
+    ["target/Cargo.toml", "node_modules/pkg/package.json", ".lake/lake-manifest.json", "_apalache-out/Cargo.toml"]
+  {
+    fs::write(dir.path(excluded), forbidden_content).expect("excluded manifest written");
+  }
+
+  let vuln = dir.path("runner/trivy-vulnerabilities.json");
+  let sec = dir.path("runner/trivy-secrets.json");
+  fs::write(
+    &vuln,
+    r#"{"Results":[{"Target":"Cargo.lock","Class":"lang-pkgs","Vulnerabilities":null},
+                   {"Target":"package-lock.json","Class":"lang-pkgs","Vulnerabilities":null}]}"#,
+  )
+  .expect("vuln report");
+  fs::write(&sec, r#"{"Results":[]}"#).expect("sec report");
+
+  let (out, stderr) = new(
+    &dir,
+    &[
+      "trivy-summary",
+      "--scan",
+      "vulnerabilities",
+      vuln.to_str().expect("UTF-8"),
+      "success",
+      "--scan",
+      "secrets",
+      sec.to_str().expect("UTF-8"),
+      "success",
+    ],
+    &[],
+  );
+  assert_eq!(out.code, Some(0), "stderr: {stderr}");
+  assert!(!vuln.exists() && !sec.exists());
+  for expected in [
+    "`Cargo.lock`",
+    "`Cargo.toml`",
+    "`package-lock.json`",
+    "`package.json`",
+    "`verification/lean/lake-manifest.json`",
+    "Trivy `lang-pkgs` 検出対象: `Cargo.lock`, `package-lock.json`",
+    "除外ディレクトリ: `target`, `node_modules`, `.git`, `.lake`, `_apalache-out`",
+  ] {
+    assert!(out.summary.contains(expected), "missing {expected} in:\n{}", out.summary);
+  }
+  for excluded in
+    ["target/Cargo.toml", "node_modules/pkg/package.json", ".lake/lake-manifest.json", "_apalache-out/Cargo.toml"]
+  {
+    assert!(!out.summary.contains(excluded), "unexpected excluded path {excluded} in:\n{}", out.summary);
+  }
+  for text in [&out.summary, &out.stdout, &stderr] {
+    assert!(!text.contains(forbidden_content), "manifest file contents were read and leaked:\n{text}");
+  }
+}
+
+#[test]
+fn the_trivy_multi_scan_continues_after_vulnerability_failure() {
+  let dir = Dir::new("trivy-multi-continue");
+  let vuln = dir.path("runner/trivy-vulnerabilities.json");
+  let sec = dir.path("runner/trivy-secrets.json");
+  fs::write(&sec, r#"{"Results":[]}"#).expect("sec report");
+
+  // vulnerabilities が Trivy ステップ自体で失敗しても secrets の要約は継続し、全体は失敗する
+  let (out, stderr) = new(
+    &dir,
+    &[
+      "trivy-summary",
+      "--scan",
+      "vulnerabilities",
+      vuln.to_str().expect("UTF-8"),
+      "failure",
+      "--scan",
+      "secrets",
+      sec.to_str().expect("UTF-8"),
+      "success",
+    ],
+    &[],
+  );
+  assert_eq!(out.code, Some(1), "stderr: {stderr}");
+  assert!(!sec.exists());
+  assert!(
+    out.summary.contains("## Trivy (vulnerabilities)\n\nTrivy failed before completing the scan."),
+    "{}",
+    out.summary
+  );
+  assert!(out.summary.contains("## Trivy (secrets)\n\n検出なし"), "{}", out.summary);
+  assert!(out.stdout.contains("::error::Trivy (vulnerabilities) failed before completing the scan."), "{}", out.stdout);
+}
+
 // ---------- verification-weekly.yml: changes ----------
 
 #[test]
