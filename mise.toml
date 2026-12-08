@@ -107,11 +107,11 @@ run = "cargo xtask verify-model"
 [tasks.mutate-model]
 description = ".qnt の変異を、モデル検査と MBT の再生で、宣言した不変条件と最初に食い違った action・項目で拒否できるかを確かめる。判断は crates/fraktory-tool-decision の mutate_model にある"
 depends = ["check-model"]
-run = "cargo xtask mutate-model models/attractor/value_rules.mutants.json models/tooling/gate.mutants.json"
+run = "cargo xtask mutate-model models/attractor/value_rules.mutants.json models/tooling/gate.mutants.json models/tooling/local_gate.mutants.json"
 
 [tasks.check-mutant-definitions]
 description = ".mutants.json の構文・対象一致・変異適用後の quint typecheck を Apalache なしで軽量検証する"
-run = "cargo xtask mutate-model --check-definitions models/attractor/value_rules.mutants.json models/tooling/gate.mutants.json"
+run = "cargo xtask mutate-model --check-definitions models/attractor/value_rules.mutants.json models/tooling/gate.mutants.json models/tooling/local_gate.mutants.json"
 
 # 次の2つのタスク（と quint-lean タスク）の道具は、必須の検査の mise install に含めないよう、タスクだけが使う道具として固定する。
 # Lean の版を変えるときは、両方のタスクと verification/lean/lean-toolchain を揃える。揃っていなければスクリプトが止める。

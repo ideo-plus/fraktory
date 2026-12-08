@@ -153,6 +153,12 @@ fn check_since_compares_valid_utc_timestamps_and_fails_closed() {
   assert_eq!(check_since(b"2026-12-08T06:59:59Z", cutoff), SinceVerdict::Grandfathered);
   assert_eq!(check_since(b"2026-12-08T07:00:00Z", cutoff), SinceVerdict::Enforce);
   assert_eq!(check_since(b"2026-12-08T07:00:01Z", cutoff), SinceVerdict::Enforce);
+  // Valid leap days (2028, 2000) and non-existent calendar dates (Nov 31, non-leap Feb 29, 1900 Feb 29).
+  assert_eq!(check_since(b"2028-02-29T00:00:00Z", cutoff), SinceVerdict::Enforce);
+  assert_eq!(check_since(b"2000-02-29T23:59:59Z", cutoff), SinceVerdict::Grandfathered);
+  assert_eq!(check_since(b"2026-11-31T00:00:00Z", cutoff), SinceVerdict::InvalidTimestamp);
+  assert_eq!(check_since(b"2026-02-29T00:00:00Z", cutoff), SinceVerdict::InvalidTimestamp);
+  assert_eq!(check_since(b"1900-02-29T00:00:00Z", cutoff), SinceVerdict::InvalidTimestamp);
   assert_eq!(check_since(b"2026-13-08T07:00:00Z", cutoff), SinceVerdict::InvalidTimestamp);
   assert_eq!(check_since(b"not-a-timestamp", cutoff), SinceVerdict::InvalidTimestamp);
   assert_eq!(check_since(cutoff, b"bad-cutoff"), SinceVerdict::InvalidTimestamp);

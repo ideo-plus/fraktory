@@ -671,22 +671,24 @@ fn negative_control_since_grandfathering_and_strict_enforcement() {
     );
   }
 
-  // 3. Malformed timestamp or missing --created-at fails closed with exit 2.
-  let out_bad_ts = repo
-    .xtask_cmd(&[
-      "formal-evidence",
-      "--base",
-      "main",
-      "--since",
-      "2026-12-08T07:00:00Z",
-      "--created-at",
-      "not-a-timestamp",
-      "--pr-body-file",
-      empty_body.to_str().unwrap(),
-    ])
-    .output()
-    .expect("formal-evidence bad timestamp");
-  assert_eq!(out_bad_ts.status.code(), Some(2), "malformed timestamp must fail closed");
+  // 3. Malformed timestamp, non-existent calendar dates, or missing --created-at fails closed with exit 2.
+  for bad_ts in ["not-a-timestamp", "2026-11-31T00:00:00Z", "2026-02-29T00:00:00Z"] {
+    let out_bad_ts = repo
+      .xtask_cmd(&[
+        "formal-evidence",
+        "--base",
+        "main",
+        "--since",
+        "2026-12-08T07:00:00Z",
+        "--created-at",
+        bad_ts,
+        "--pr-body-file",
+        empty_body.to_str().unwrap(),
+      ])
+      .output()
+      .expect("formal-evidence bad timestamp");
+    assert_eq!(out_bad_ts.status.code(), Some(2), "invalid timestamp {bad_ts} must fail closed");
+  }
 
   let out_missing_created = repo
     .xtask_cmd(&[

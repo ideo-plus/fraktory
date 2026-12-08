@@ -599,6 +599,32 @@ theorem since_two_digits_spec (bytes : Slice Std.U8) (i : Std.Usize)
   step*
 
 @[step]
+theorem since_four_digits_spec (bytes : Slice Std.U8) (i : Std.Usize)
+    (hi0 : i.val < bytes.val.length) (hi1 : i.val + 1 < bytes.val.length)
+    (hi2 : i.val + 2 < bytes.val.length) (hi3 : i.val + 3 < bytes.val.length)
+    (_h0 : 48 ≤ bytes.val[i.val].val ∧ bytes.val[i.val].val ≤ 57)
+    (_h1 : 48 ≤ bytes.val[i.val + 1].val ∧ bytes.val[i.val + 1].val ≤ 57)
+    (_h2 : 48 ≤ bytes.val[i.val + 2].val ∧ bytes.val[i.val + 2].val ≤ 57)
+    (_h3 : 48 ≤ bytes.val[i.val + 3].val ∧ bytes.val[i.val + 3].val ≤ 57) :
+    local_gate.evidence.since.four_digits bytes i ⦃ _ => True ⦄ := by
+  unfold local_gate.evidence.since.four_digits
+  step*
+
+@[step]
+theorem since_is_leap_year_spec (year : Std.U16) :
+    local_gate.evidence.since.is_leap_year year ⦃ _ => True ⦄ := by
+  unfold local_gate.evidence.since.is_leap_year
+  step*
+
+@[step]
+theorem since_days_in_month_spec (year : Std.U16) (month : Std.U8) :
+    local_gate.evidence.since.days_in_month year month ⦃ _ => True ⦄ := by
+  unfold local_gate.evidence.since.days_in_month
+  split
+  case h_12 => step*
+  all_goals simp only [WP.spec_ok]
+
+@[step]
 theorem is_rfc3339_utc_spec (bytes : Slice Std.U8) :
     local_gate.evidence.since.is_rfc3339_utc bytes ⦃ b => b = true → bytes.length = 20 ⦄ := by
   unfold local_gate.evidence.since.is_rfc3339_utc

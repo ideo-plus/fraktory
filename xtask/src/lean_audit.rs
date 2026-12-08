@@ -42,9 +42,8 @@ open Lean
   for idx in [:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[idx]!
     let modStr := modName.toString
-    if modStr.startsWith "FraktoryVerification.Attractor."
-        || modStr.startsWith "FraktoryVerification.Tooling."
-        || modStr.startsWith "FraktoryVerification.Quint." then
+    if (modStr == "FraktoryVerification" || modStr.startsWith "FraktoryVerification.")
+        && !(modStr.startsWith "FraktoryVerification.Generated.") then
       let modData := env.header.moduleData[idx]!
       for cinfo in modData.constants do
         match cinfo with

@@ -225,7 +225,9 @@ impl Driver for LocalGateDriver {
         self.audit_axiom_kind = axiom_kind_name(kind).to_owned();
         self.audit_axiom_allowed = lean_audit::is_axiom_allowed(kind, allowlisted);
         let input = LeanAuditInput {
-          checked_theorems: u32::try_from(checked_theorems)?,
+          checked_theorems: u32::try_from(checked_theorems).map_err(|error| {
+            anyhow::anyhow!("driver parse failed: action=checkLeanAudit checked_theorems={checked_theorems}: {error}")
+          })?,
           sorry_count: u32::try_from(sorry_count)?,
           compiler_trust_count: u32::try_from(compiler_trust_count)?,
           disallowed_custom_count: u32::try_from(custom_count)?,

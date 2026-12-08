@@ -111,6 +111,34 @@ AUDIT_END\t1\n";
   let out_comp = repo_comp.run_ci(&["lean-audit"]);
   assert_eq!(out_comp.status.code(), Some(2), "Lean.ofReduceBool must fail:\n{}", combined(&out_comp));
   assert!(combined(&out_comp).contains("コンパイラ信頼公理"), "stderr:\n{}", combined(&out_comp));
+
+  // 4. Hand-written axiom in root module `FraktoryVerification` or any future non-generated submodule must fail.
+  let root_axiom = "\
+DECLARED_AXIOM\tFraktoryVerification\trootFakeAxiom\n\
+THEOREM\tFraktoryVerification\trootThm\trootFakeAxiom\n\
+AUDIT_END\t1\n";
+  let repo_root = TempAuditRepo::new("root-module-axiom", root_axiom);
+  let out_root = repo_root.run_ci(&["lean-audit"]);
+  assert_eq!(out_root.status.code(), Some(2), "root module axiom must fail:\n{}", combined(&out_root));
+  assert!(combined(&out_root).contains("FraktoryVerification :: rootFakeAxiom"), "stderr:\n{}", combined(&out_root));
+
+  let new_prefix = "\
+DECLARED_AXIOM\tFraktoryVerification.Future.Sub\tfutureAxiom\n\
+THEOREM\tFraktoryVerification.Future.Sub\tfutureThm\tfutureAxiom\n\
+AUDIT_END\t1\n";
+  let repo_future = TempAuditRepo::new("future-module-axiom", new_prefix);
+  let out_future = repo_future.run_ci(&["lean-audit"]);
+  assert_eq!(
+    out_future.status.code(),
+    Some(2),
+    "future non-generated module axiom must fail:\n{}",
+    combined(&out_future)
+  );
+  assert!(
+    combined(&out_future).contains("FraktoryVerification.Future.Sub :: futureAxiom"),
+    "stderr:\n{}",
+    combined(&out_future)
+  );
 }
 
 #[test]

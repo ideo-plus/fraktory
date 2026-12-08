@@ -567,3 +567,164 @@ fn main_pr_ci_and_ci_declare_pull_requests_read_and_lean_gate_sentinel() {
   );
   assert!(ci.contains("id: lean_gate"), "ci.yml lean job must contain the final lean_gate sentinel step");
 }
+
+/// Checks a GitHub Actions YAML document for duplicate mapping keys at the same indentation level.
+fn find_duplicate_yaml_keys(text: &str) -> Vec<(usize, String)> {
+  let mut duplicates = Vec::new();
+  // Stack of (indent, keys_seen_in_current_mapping).
+  let mut stack: Vec<(usize, Vec<String>)> = Vec::new();
+  let mut block_scalar_indent: Option<usize> = None;
+
+  for (idx, raw_line) in text.lines().enumerate() {
+    let trimmed = raw_line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+      continue;
+    }
+    let indent = raw_line.bytes().take_while(|&b| b == b' ').count();
+    if let Some(scalar_indent) = block_scalar_indent {
+      if indent > scalar_indent {
+        continue;
+      }
+      block_scalar_indent = None;
+    }
+
+    // Sequence item `- ...` starts a fresh mapping scope at its content indent.
+    let (effective_indent, content) = if let Some(rest) = trimmed.strip_prefix("- ") {
+      let item_indent = indent + 2;
+      while stack.last().is_some_and(|&(lvl, _)| lvl >= item_indent) {
+        stack.pop();
+      }
+      (item_indent, rest.trim_start())
+    } else if trimmed == "-" {
+      while stack.last().is_some_and(|&(lvl, _)| lvl > indent) {
+        stack.pop();
+      }
+      continue;
+    } else {
+      while stack.last().is_some_and(|&(lvl, _)| lvl > indent) {
+        stack.pop();
+      }
+      (indent, trimmed)
+    };
+
+    // Extract mapping key before `:` (ignore quoted strings or lines without a key separator).
+    let Some((key_raw, value_raw)) = content.split_once(':') else {
+      continue;
+    };
+    let key = key_raw.trim();
+    let value = value_raw.trim();
+    if key.is_empty()
+      || key.starts_with('\'')
+      || key.starts_with('"')
+      || (!value.is_empty() && !value_raw.starts_with(' '))
+    {
+      continue;
+    }
+
+    if stack.last().is_none_or(|&(lvl, _)| lvl < effective_indent) {
+      stack.push((effective_indent, Vec::new()));
+    }
+    if let Some((_, keys)) = stack.last_mut() {
+      if keys.iter().any(|existing| existing == key) {
+        duplicates.push((idx + 1, key.to_owned()));
+      } else {
+        keys.push(key.to_owned());
+      }
+    }
+
+    if matches!(value, "|" | "|-" | "|+" | ">" | ">-" | ">+") {
+      block_scalar_indent = Some(effective_indent);
+    }
+  }
+  duplicates
+}
+
+#[test]
+fn workflow_yaml_files_have_no_duplicate_mapping_keys() {
+  // Negative control: duplicate `fetch-depth: 0` must be caught.
+  let broken = "jobs:\n  lean:\n    steps:\n      - uses: actions/checkout@v6\n        with:\n          fetch-depth: 0\n          fetch-depth: 0\n";
+  assert_eq!(find_duplicate_yaml_keys(broken), vec![(7, "fetch-depth".to_owned())]);
+
+  let workflows_dir = root().join(".github/workflows");
+  let mut checked = 0usize;
+  for entry in fs::read_dir(&workflows_dir).expect("read .github/workflows") {
+    let path = entry.expect("entry").path();
+    if path.extension().is_some_and(|ext| ext == "yml" || ext == "yaml") {
+      let text = fs::read_to_string(&path).expect("read workflow");
+      let dups = find_duplicate_yaml_keys(&text);
+      assert!(dups.is_empty(), "{} has duplicate YAML keys: {dups:?}", path.display());
+      checked += 1;
+    }
+  }
+  assert!(checked >= 4, "expected to check workflow files, got {checked}");
+}
+
+#[test]
+fn all_callers_of_ci_reusable_workflow_grant_pull_requests_read() {
+  let workflows_dir = root().join(".github/workflows");
+  let mut callers = Vec::new();
+
+  for entry in fs::read_dir(&workflows_dir).expect("read .github/workflows") {
+    let path = entry.expect("entry").path();
+    if !path.extension().is_some_and(|ext| ext == "yml" || ext == "yaml") {
+      continue;
+    }
+    let text = fs::read_to_string(&path).expect("read workflow");
+    let mut in_jobs = false;
+    let mut current_job: Option<String> = None;
+    let mut job_lines: Vec<&str> = Vec::new();
+
+    let mut check_job = |job_name: &str, lines: &[&str]| {
+      if lines.iter().any(|l| l.trim() == "uses: ./.github/workflows/ci.yml") {
+        let joined = lines.join("\n");
+        assert!(
+          joined.contains("pull-requests: read"),
+          "{} job `{job_name}` calls ./.github/workflows/ci.yml without `pull-requests: read` permission",
+          path.display()
+        );
+        callers.push(format!("{}:{job_name}", path.file_name().unwrap().to_string_lossy()));
+      }
+    };
+
+    for line in text.lines() {
+      if line == "jobs:" {
+        in_jobs = true;
+        continue;
+      }
+      if !in_jobs {
+        continue;
+      }
+      if !line.starts_with(' ') && !line.trim().is_empty() && !line.trim_start().starts_with('#') {
+        if let Some(job) = current_job.take() {
+          check_job(&job, &job_lines);
+          job_lines.clear();
+        }
+        in_jobs = false;
+        continue;
+      }
+      if line.starts_with("  ")
+        && !line.starts_with("   ")
+        && line.trim_end().ends_with(':')
+        && !line.trim_start().starts_with('#')
+      {
+        if let Some(job) = current_job.take() {
+          check_job(&job, &job_lines);
+          job_lines.clear();
+        }
+        current_job = Some(line.trim().trim_end_matches(':').to_owned());
+      } else if current_job.is_some() {
+        job_lines.push(line);
+      }
+    }
+    if let Some(job) = current_job.take() {
+      check_job(&job, &job_lines);
+    }
+  }
+
+  callers.sort();
+  assert_eq!(
+    callers,
+    vec!["lean-cache-keepalive.yml:lean", "main-pr-ci.yml:ci", "verification-weekly.yml:required",],
+    "unexpected callers of ./.github/workflows/ci.yml"
+  );
+}

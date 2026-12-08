@@ -3326,8 +3326,71 @@ def local_gate.evidence.since.two_digits
   let i6 ← i5 - 48#u8
   i3 + i6
 
+/-- [fraktory_tool_decision::local_gate::evidence::since::four_digits]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 15:0-20:1 -/
+def local_gate.evidence.since.four_digits
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.U16 := do
+  let i1 ← Slice.index_usize bytes i
+  let i2 ← i1 - 48#u8
+  let i3 ← lift (UScalar.cast .U16 i2)
+  let i4 ← i3 * 1000#u16
+  let i5 ← i + 1#usize
+  let i6 ← Slice.index_usize bytes i5
+  let i7 ← i6 - 48#u8
+  let i8 ← lift (UScalar.cast .U16 i7)
+  let i9 ← i8 * 100#u16
+  let i10 ← i4 + i9
+  let i11 ← i + 2#usize
+  let i12 ← Slice.index_usize bytes i11
+  let i13 ← i12 - 48#u8
+  let i14 ← lift (UScalar.cast .U16 i13)
+  let i15 ← i14 * 10#u16
+  let i16 ← i10 + i15
+  let i17 ← i + 3#usize
+  let i18 ← Slice.index_usize bytes i17
+  let i19 ← i18 - 48#u8
+  let i20 ← lift (UScalar.cast .U16 i19)
+  i16 + i20
+
+/-- [fraktory_tool_decision::local_gate::evidence::since::is_leap_year]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 24:0-26:1 -/
+def local_gate.evidence.since.is_leap_year (year : Std.U16) : Result Bool := do
+  let i ← year % 4#u16
+  if i = 0#u16
+  then
+    let i1 ← year % 100#u16
+    if i1 != 0#u16
+    then ok true
+    else let i2 ← year % 400#u16
+         ok (i2 = 0#u16)
+  else let i1 ← year % 400#u16
+       ok (i1 = 0#u16)
+
+/-- [fraktory_tool_decision::local_gate::evidence::since::days_in_month]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 28:0-41:1 -/
+def local_gate.evidence.since.days_in_month
+  (year : Std.U16) (month : Std.U8) : Result Std.U8 := do
+  match month with
+  | 1#uscalar => ok 31#u8
+  | 3#uscalar => ok 31#u8
+  | 5#uscalar => ok 31#u8
+  | 7#uscalar => ok 31#u8
+  | 8#uscalar => ok 31#u8
+  | 10#uscalar => ok 31#u8
+  | 12#uscalar => ok 31#u8
+  | 4#uscalar => ok 30#u8
+  | 6#uscalar => ok 30#u8
+  | 9#uscalar => ok 30#u8
+  | 11#uscalar => ok 30#u8
+  | 2#uscalar =>
+    let b ← local_gate.evidence.since.is_leap_year year
+    if b
+    then ok 29#u8
+    else ok 28#u8
+  | _ => ok 0#u8
+
 /-- [fraktory_tool_decision::local_gate::evidence::since::is_rfc3339_utc]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 17:0-53:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 45:0-83:1
     Visibility: public -/
 def local_gate.evidence.since.is_rfc3339_utc
   (bytes : Slice Std.U8) : Result Bool := do
@@ -3427,6 +3490,9 @@ def local_gate.evidence.since.is_rfc3339_utc
                                               i20
                                           if b13
                                           then
+                                            let year ←
+                                              local_gate.evidence.since.four_digits
+                                                bytes 0#usize
                                             let month ←
                                               local_gate.evidence.since.two_digits
                                                 bytes 5#usize
@@ -3442,13 +3508,16 @@ def local_gate.evidence.since.is_rfc3339_utc
                                             let second ←
                                               local_gate.evidence.since.two_digits
                                                 bytes 17#usize
+                                            let max_day ←
+                                              local_gate.evidence.since.days_in_month
+                                                year month
                                             if month >= 1#u8
                                             then
                                               if month <= 12#u8
                                               then
                                                 if day >= 1#u8
                                                 then
-                                                  if day <= 31#u8
+                                                  if day <= max_day
                                                   then
                                                     if hour <= 23#u8
                                                     then
@@ -3485,7 +3554,7 @@ inductive local_gate.evidence.since_verdict.SinceVerdict where
 | InvalidTimestamp : local_gate.evidence.since_verdict.SinceVerdict
 
 /-- [fraktory_tool_decision::local_gate::evidence::since::check_since]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 62:2-72:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 92:2-102:1
     Visibility: public -/
 @[rust_loop_body]
 def local_gate.evidence.since.check_since_loop.body
@@ -3506,7 +3575,7 @@ def local_gate.evidence.since.check_since_loop.body
   else ok (done local_gate.evidence.since_verdict.SinceVerdict.Enforce)
 
 /-- [fraktory_tool_decision::local_gate::evidence::since::check_since]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 62:2-72:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 92:2-102:1
     Visibility: public -/
 @[rust_loop]
 def local_gate.evidence.since.check_since_loop
@@ -3519,7 +3588,7 @@ def local_gate.evidence.since.check_since_loop
     i
 
 /-- [fraktory_tool_decision::local_gate::evidence::since::check_since]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 57:0-72:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/since.rs', lines 87:0-102:1
     Visibility: public -/
 def local_gate.evidence.since.check_since
   (created_at : Slice Std.U8) (since : Slice Std.U8) :

@@ -37,7 +37,11 @@ use quint_lean::Json;
 use crate::{quint_lean::repository_root, quint_verify};
 
 const USAGE: &str = "使い方: cargo xtask mutate-model [--check-definitions] <変異の定義の JSON>...";
-const DEFAULT_DEFINITIONS: &[&str] = &["models/attractor/value_rules.mutants.json", "models/tooling/gate.mutants.json"];
+const DEFAULT_DEFINITIONS: &[&str] = &[
+  "models/attractor/value_rules.mutants.json",
+  "models/tooling/gate.mutants.json",
+  "models/tooling/local_gate.mutants.json",
+];
 const PARSE_ITEM: &str = "parse";
 const DEFAULT_PACKAGE: &str = "fraktory-domain";
 const MBT_SEED: &str = "42";
@@ -810,12 +814,12 @@ fn self_check(definition: &Definition, source: &str, observations: &[Observation
   }
 
   let absent = format!("{}\u{0}", first.from);
-  let repeated = "match";
   let count = |needle: &str| match Occurrence::of(source.as_bytes(), needle.as_bytes()) {
     | Occurrence::Once(_) => 1,
     | Occurrence::Times(count) => count,
     | Occurrence::EmptyNeedle => 0,
   };
+  let repeated = ["match", "pure", "val"].into_iter().find(|token| count(token) >= 2).unwrap_or("match");
   if count(&absent) != 0 || count(repeated) < 2 {
     failures.push("対照3: 0か所と2か所以上に当たる from を spec から作れない".to_owned());
   } else {
