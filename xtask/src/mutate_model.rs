@@ -773,6 +773,32 @@ fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String
   Ok(violated)
 }
 
+/// Strips `Nondet picks:` value lines (`+ <name>: <value>`) printed by `quint-connect` under `QUINT_VERBOSE=1`.
+///
+/// Models such as `mutate_model.qnt` sample strings containing `Specification and implementation states diverge`,
+/// `Action taken: ...`, or `driver parse failed: action=...` as nondet inputs. Leaving those lines in the buffer
+/// would let [`MismatchAt::read`] match a sampled input instead of the real failure.
+fn strip_nondet_picks(output: &str) -> String {
+  let mut filtered = String::with_capacity(output.len());
+  let mut in_nondet_picks = false;
+  for line in output.split_inclusive('\n') {
+    let trimmed = line.trim();
+    if trimmed == "Nondet picks:" {
+      in_nondet_picks = true;
+      filtered.push_str(line);
+      continue;
+    }
+    if in_nondet_picks {
+      if line.trim_start().starts_with("+ ") {
+        continue;
+      }
+      in_nondet_picks = false;
+    }
+    filtered.push_str(line);
+  }
+  filtered
+}
+
 fn observe_mbt(root: &Path, copy: &Path, definition: &Definition) -> Result<MbtRun, Stop> {
   let ran = run_tool(
     Command::new("cargo")
@@ -785,8 +811,9 @@ fn observe_mbt(root: &Path, copy: &Path, definition: &Definition) -> Result<MbtR
   let mismatch = if ran.success {
     None
   } else {
-    MismatchAt::read(ran.output.as_bytes()).map(|mismatch| {
-      let text = |range: std::ops::Range<usize>| ran.output.get(range).unwrap_or_default().to_owned();
+    let sanitized = strip_nondet_picks(&ran.output);
+    MismatchAt::read(sanitized.as_bytes()).map(|mismatch| {
+      let text = |range: std::ops::Range<usize>| sanitized.get(range).unwrap_or_default().to_owned();
       let item = match mismatch.item {
         | ItemAt::Parse => PARSE_ITEM.to_owned(),
         | ItemAt::Field(span) => text(span.range()),

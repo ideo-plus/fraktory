@@ -43,6 +43,17 @@ case "$word" in
   ""|MBT-PASS) echo "test result: ok"; exit 0 ;;
   MBT-UNREADABLE) echo "thread panicked"; exit 101 ;;
   MBT-PARSE-*) echo "Error: driver parse failed: action=${word#MBT-PARSE-} Thing::parse(x)" >&2; exit 101 ;;
+  MBT-VERBOSE-PARSE-*)
+    printf '   [Step 2]\n   Action taken: b\n   Nondet picks:\n   + output: List("Specification and implementation states diverge", "-    f2: 1,")\n   Next state:\n   + f1: 0\n'
+    printf '   [Step 3]\n   Action taken: %s\n   Nondet picks:\n   + kind: "timed_out"\n   Next state:\n' "${word#MBT-VERBOSE-PARSE-}"
+    printf 'driver parse failed: action=%s unknown kind "timed_out"\n' "${word#MBT-VERBOSE-PARSE-}" >&2
+    exit 101 ;;
+  MBT-VERBOSE-DIVERGE-*)
+    rest=${word#MBT-VERBOSE-DIVERGE-}
+    printf '   [Step 2]\n   Action taken: b\n   Nondet picks:\n   + output: List("Specification and implementation states diverge", "-    f2: 1,")\n   Next state:\n   + f1: 0\n'
+    printf '   [Step 3]\n   Action taken: %s\n   Nondet picks:\n   + x: 1\n   Next state:\n' "${rest%%-*}"
+    printf 'Specification and implementation states diverge\n State {\n-    %s: 1,\n+    %s: 2,\n }\n' "${rest#*-}" "${rest#*-}" >&2
+    exit 101 ;;
   MBT-DIVERGE-*)
     rest=${word#MBT-DIVERGE-}
     printf 'Action taken: init\nAction taken: %s\n' "${rest%%-*}"
@@ -390,4 +401,18 @@ fn verify_max_steps_rejects_non_positive_and_accepts_positive_integer() {
       text(&out_bad.stderr)
     );
   }
+}
+
+#[test]
+fn nondet_picks_containing_markers_do_not_shadow_real_mbt_failure() {
+  let mutants = vec![
+    mutant(1, "VIOLATE-i1 VIOLATE-i2 MBT-VERBOSE-DIVERGE-a-f1", &["i1", "i2"], "a", "f1"),
+    mutant(2, "VIOLATE-i1 MBT-VERBOSE-PARSE-a", &["i1"], "a", "parse"),
+  ];
+  let repo = Repo::new("nondet-picks-shadow", SPEC, &definition(&mutants));
+  let output = repo.run(&["mutate-model", "def.json"]);
+  assert_eq!(output.status.code(), Some(0), "stdout: {}\nstderr: {}", text(&output.stdout), text(&output.stderr));
+  let stdout = text(&output.stdout);
+  assert!(stdout.contains("拒否できた: m1（違反 [i1, i2]、MBT の食い違い a/f1）"), "stdout:\n{stdout}");
+  assert!(stdout.contains("拒否できた: m2（違反 [i1]、MBT の食い違い a/parse）"), "stdout:\n{stdout}");
 }
