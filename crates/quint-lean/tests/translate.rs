@@ -182,3 +182,90 @@ fn a_parameter_named_like_its_predicate_does_not_hide_it_in_the_instance() {
   assert!(lean.contains("def x (x : Int) : Prop :=\n  x > (0 : Int)"), "{lean}");
   assert!(lean.contains("instance (x₀ : Int) : Decidable (x x₀) := by"), "{lean}");
 }
+
+const RECORDS_AND_LISTS_IR: &str = r##"{
+  "main": "m",
+  "modules": [{
+    "name": "m",
+    "declarations": [
+      {"kind":"typedef","id":1,"name":"Box","type":{"kind":"rec","fields":{"kind":"row","fields":[
+        {"fieldName":"items","fieldType":{"kind":"list","elem":{"kind":"int"}}},
+        {"fieldName":"ok","fieldType":{"kind":"bool"}}
+      ],"other":{"kind":"empty"}}}},
+      {"kind":"var","id":2,"name":"b","typeAnnotation":{"kind":"const","name":"Box"}},
+      {"kind":"def","id":3,"name":"init","qualifier":"action","expr":{"kind":"app","id":4,"opcode":"assign","args":[
+        {"kind":"name","id":5,"name":"b"},
+        {"kind":"app","id":6,"opcode":"Rec","args":[
+          {"kind":"str","id":7,"value":"items"},
+          {"kind":"app","id":8,"opcode":"List","args":[{"kind":"int","id":9,"value":1}]},
+          {"kind":"str","id":10,"value":"ok"},
+          {"kind":"bool","id":11,"value":true}
+        ]}
+      ]}},
+      {"kind":"def","id":12,"name":"step","qualifier":"action","expr":{"kind":"app","id":13,"opcode":"assign","args":[
+        {"kind":"name","id":14,"name":"b"},
+        {"kind":"name","id":15,"name":"b"}
+      ]}},
+      {"kind":"def","id":16,"name":"inv","qualifier":"val","expr":{"kind":"app","id":17,"opcode":"and","args":[
+        {"kind":"app","id":18,"opcode":"in","args":[
+          {"kind":"app","id":19,"opcode":"length","args":[{"kind":"app","id":20,"opcode":"field","args":[{"kind":"name","id":21,"name":"b"},{"kind":"str","id":22,"value":"items"}]}]},
+          {"kind":"app","id":23,"opcode":"to","args":[{"kind":"int","id":24,"value":0},{"kind":"int","id":25,"value":5}]}
+        ]},
+        {"kind":"app","id":26,"opcode":"eq","args":[
+          {"kind":"app","id":27,"opcode":"foldl","args":[
+            {"kind":"app","id":28,"opcode":"concat","args":[
+              {"kind":"app","id":29,"opcode":"field","args":[{"kind":"name","id":30,"name":"b"},{"kind":"str","id":31,"value":"items"}]},
+              {"kind":"app","id":32,"opcode":"List","args":[]}
+            ]},
+            {"kind":"int","id":33,"value":0},
+            {"kind":"lambda","id":34,"params":[{"id":35,"name":"acc"},{"id":36,"name":"x"}],"expr":{"kind":"app","id":37,"opcode":"iadd","args":[{"kind":"name","id":38,"name":"acc"},{"kind":"name","id":39,"name":"x"}]}}
+          ]},
+          {"kind":"app","id":40,"opcode":"nth","args":[
+            {"kind":"app","id":41,"opcode":"field","args":[{"kind":"name","id":42,"name":"b"},{"kind":"str","id":43,"value":"items"}]},
+            {"kind":"int","id":44,"value":0}
+          ]}
+        ]}
+      ]}}
+    ]
+  }],
+  "types": {
+    "3":{"type":{"kind":"bool"}},
+    "6":{"type":{"kind":"const","name":"Box"}},
+    "8":{"type":{"kind":"list","elem":{"kind":"int"}}},
+    "12":{"type":{"kind":"bool"}},
+    "16":{"type":{"kind":"bool"}},
+    "19":{"type":{"kind":"int"}},
+    "20":{"type":{"kind":"list","elem":{"kind":"int"}}},
+    "21":{"type":{"kind":"const","name":"Box"}},
+    "23":{"type":{"kind":"set","elem":{"kind":"int"}}},
+    "27":{"type":{"kind":"int"}},
+    "28":{"type":{"kind":"list","elem":{"kind":"int"}}},
+    "29":{"type":{"kind":"list","elem":{"kind":"int"}}},
+    "30":{"type":{"kind":"const","name":"Box"}},
+    "32":{"type":{"kind":"list","elem":{"kind":"int"}}},
+    "40":{"type":{"kind":"int"}},
+    "41":{"type":{"kind":"list","elem":{"kind":"int"}}},
+    "42":{"type":{"kind":"const","name":"Box"}}
+  }
+}"##;
+
+#[test]
+fn records_lists_ranges_and_itf_values_translate() {
+  let model = Model::read(RECORDS_AND_LISTS_IR, "{}", target()).expect("valid IR");
+  let lean = model.definitions().expect("records, lists, and ranges are supported");
+  assert!(
+    lean.contains("structure Box where\n  items : List Int\n  ok : Bool\n  deriving DecidableEq, Inhabited"),
+    "{lean}"
+  );
+  assert!(lean.contains("QInt.range (0 : Int) (5 : Int)"), "{lean}");
+  assert!(lean.contains("List.foldl (fun acc x => acc + x) (0 : Int)"), "{lean}");
+  assert!(lean.contains("QList.nth σ.b.items (0 : Int)"), "{lean}");
+  assert!(lean.contains("def inv_defined (σ : State) : Prop :="), "{lean}");
+  let trace = Trace {
+    label: "種 1".to_string(),
+    itf: r##"{"#meta":{},"vars":["b","lean_probe_inv"],"states":[{"#meta":{"index":0},"b":{"items":[{"#bigint":"1"}],"ok":true},"lean_probe_inv":false}]}"##.to_string(),
+    invariants_hold_at_end: true,
+  };
+  let checks = model.itf_checks(&[trace]).expect("ITF supports records and lists");
+  assert!(checks.contains("b := ({ items := ([(1 : Int)] : List Int), ok := true } : Box)"), "{checks}");
+}

@@ -1,6 +1,7 @@
 //! The translation of actions: `all`, `any`, assignments, `nondet`, and calls of other actions.
 
 use alloc::{
+  collections::BTreeSet,
   format,
   string::{String, ToString},
   vec,
@@ -10,19 +11,48 @@ use alloc::{
 use super::{collect_names, Mode, Scope, Signature, Translated, Translator};
 use crate::{
   ir::{Expr, ExprKind},
-  term::{conjunction, disjunction, ident, wrap, Kind, Term},
+  term::{conjunction, disjunction, ident, wrap, Kind},
 };
+
+struct ActionClause {
+  text: String,
+  free: BTreeSet<String>,
+}
+
+fn free_locals(e: &Expr, scope: &Scope) -> BTreeSet<String> {
+  let mut names = Vec::new();
+  collect_names(e, &mut names);
+  names.into_iter().filter_map(|name| scope.find(&name).map(|local| local.lean.clone())).collect()
+}
+
+fn join_clauses(clauses: &[ActionClause]) -> String {
+  let texts: Vec<String> = clauses.iter().map(|clause| clause.text.clone()).collect();
+  conjunction(&texts)
+}
 
 impl Translator<'_> {
   pub(super) fn action(&mut self, e: &Expr, scope: &Scope) -> Translated<String> {
+    if let ExprKind::App(opcode, args) = &e.kind {
+      if opcode == "actionAny" {
+        let parts = args.iter().map(|arg| self.action(arg, scope)).collect::<Translated<Vec<_>>>()?;
+        return Ok(disjunction(&parts));
+      }
+    }
+    let clauses = self.action_clauses(e, scope)?;
+    Ok(join_clauses(&clauses))
+  }
+
+  fn action_clauses(&mut self, e: &Expr, scope: &Scope) -> Translated<Vec<ActionClause>> {
     match &e.kind {
       | ExprKind::App(opcode, args) if opcode == "actionAll" => {
-        let parts = args.iter().map(|arg| self.action(arg, scope)).collect::<Translated<Vec<_>>>()?;
-        Ok(conjunction(&parts))
+        let mut out = Vec::new();
+        for arg in args {
+          out.extend(self.action_clauses(arg, scope)?);
+        }
+        Ok(out)
       },
-      | ExprKind::App(opcode, args) if opcode == "actionAny" => {
-        let parts = args.iter().map(|arg| self.action(arg, scope)).collect::<Translated<Vec<_>>>()?;
-        Ok(disjunction(&parts))
+      | ExprKind::App(opcode, _) if opcode == "actionAny" => {
+        Ok(vec![ActionClause { text: self.action(e, scope)?, free: free_locals(e, scope) }])
       },
       | ExprKind::App(opcode, args) if opcode == "assign" => {
         let [target, value] = args.as_slice() else { return Err(self.at(e.id, "引数の数が違う代入")) };
@@ -32,10 +62,12 @@ impl Translator<'_> {
         if !self.vars.iter().any(|(name, _)| name == var) {
           return Err(self.at(e.id, "状態変数でないものへの代入"));
         }
+        let free = free_locals(value, scope);
         let value = self.expr(value, scope)?.into_value();
-        let mut parts = value.defined;
-        parts.push(format!("σ'.{} = {}", ident(var), wrap(&value.text)));
-        Ok(conjunction(&parts))
+        let mut out: Vec<ActionClause> =
+          value.defined.into_iter().map(|text| ActionClause { text, free: free.clone() }).collect();
+        out.push(ActionClause { text: format!("σ'.{} = {}", ident(var), wrap(&value.text)), free });
+        Ok(out)
       },
       | ExprKind::App(opcode, args) if opcode == "ite" => {
         let [condition, then, otherwise] = args.as_slice() else {
@@ -50,17 +82,22 @@ impl Translator<'_> {
         let mut negative = condition.defined;
         negative.push(format!("¬{}", wrap(&condition.text)));
         negative.push(otherwise);
-        Ok(disjunction(&[conjunction(&positive), conjunction(&negative)]))
+        Ok(vec![ActionClause {
+          text: disjunction(&[conjunction(&positive), conjunction(&negative)]),
+          free: free_locals(e, scope),
+        }])
       },
       | ExprKind::App(opcode, args) if matches!(self.signatures.get(opcode.as_str()), Some(s) if s.mode == Mode::Step || s.mode == Mode::Init) =>
       {
         let signature = self.signatures[opcode.as_str()].clone();
-        self.action_call(e, opcode, &signature, args, scope)
+        let text = self.action_call(e, opcode, &signature, args, scope)?;
+        Ok(vec![ActionClause { text, free: free_locals(e, scope) }])
       },
       | ExprKind::Name(name) if matches!(self.signatures.get(name.as_str()), Some(s) if s.mode == Mode::Step || s.mode == Mode::Init) =>
       {
         let signature = self.signatures[name.as_str()].clone();
-        self.action_call(e, name, &signature, &[], scope)
+        let text = self.action_call(e, name, &signature, &[], scope)?;
+        Ok(vec![ActionClause { text, free: free_locals(e, scope) }])
       },
       | ExprKind::App(opcode, _)
         if matches!(opcode.as_str(), "then" | "reps" | "expect" | "fail" | "assert" | "next") =>
@@ -73,21 +110,62 @@ impl Translator<'_> {
         if opcode != "oneOf" {
           return Err(self.at(def.id, "oneOf でない nondet"));
         }
-        let mut outside = Vec::new();
-        collect_names(set, &mut outside);
+        let mut outside_names = Vec::new();
+        collect_names(set, &mut outside_names);
+        let set_free = free_locals(set, scope);
         let set = self.expr(set, scope)?.into_value();
-        let (inner, binder) = scope.bind(&def.name, Kind::Value, &outside);
-        let body = self.action(body, &inner)?;
-        let mut parts = set.defined;
-        parts.push(format!("∃ {binder} ∈ {}, {body}", wrap(&set.text)));
-        Ok(conjunction(&parts))
+        let (inner, binder) = scope.bind(&def.name, Kind::Value, &outside_names);
+        let body_clauses = self.action_clauses(body, &inner)?;
+        let (inside, outside): (Vec<_>, Vec<_>) =
+          body_clauses.into_iter().partition(|clause| clause.free.contains(&binder));
+        let mut out: Vec<ActionClause> =
+          set.defined.into_iter().map(|text| ActionClause { text, free: set_free.clone() }).collect();
+        out.extend(outside);
+        let mut exists_free = set_free;
+        for clause in &inside {
+          exists_free.extend(clause.free.iter().filter(|name| *name != &binder).cloned());
+        }
+        out.push(ActionClause {
+          text: format!("∃ {binder} ∈ {}, {}", wrap(&set.text), join_clauses(&inside)),
+          free: exists_free,
+        });
+        Ok(out)
       },
-      | ExprKind::Let(def, body) => {
-        let term =
-          self.let_in(e, def, body, scope, |translator, body, scope| translator.action(body, scope).map(Term::prop))?;
-        Ok(term.holds())
+      | ExprKind::Let(def, body) => match def.qualifier.as_str() {
+        | "val" | "pureval" => {
+          let bound_free = free_locals(&def.expr, scope);
+          let bound = self.expr(&def.expr, scope)?;
+          let (inner, binder) = scope.with(&def.name, bound.kind);
+          let body_clauses = self.action_clauses(body, &inner)?;
+          let (inside, outside): (Vec<_>, Vec<_>) =
+            body_clauses.into_iter().partition(|clause| clause.free.contains(&binder));
+          let (pure_on_x, rest): (Vec<_>, Vec<_>) = inside
+            .into_iter()
+            .partition(|clause| clause.free.iter().all(|name| name == &binder || bound_free.contains(name)));
+          let mut out: Vec<ActionClause> =
+            bound.defined.into_iter().map(|text| ActionClause { text, free: bound_free.clone() }).collect();
+          out.extend(outside);
+          if !pure_on_x.is_empty() {
+            out.push(ActionClause {
+              text: format!("let {binder} := {}; {}", bound.text, join_clauses(&pure_on_x)),
+              free: bound_free.clone(),
+            });
+          }
+          if !rest.is_empty() {
+            let mut rest_free = bound_free;
+            for clause in &rest {
+              rest_free.extend(clause.free.iter().filter(|name| *name != &binder).cloned());
+            }
+            out.push(ActionClause {
+              text: format!("let {binder} := {}; {}", bound.text, join_clauses(&rest)),
+              free: rest_free,
+            });
+          }
+          Ok(out)
+        },
+        | _ => Err(self.at(e.id, "let で定義する演算子")),
       },
-      | _ => Ok(self.expr(e, scope)?.holds()),
+      | _ => Ok(vec![ActionClause { text: self.expr(e, scope)?.holds(), free: free_locals(e, scope) }]),
     }
   }
 

@@ -84,7 +84,7 @@ impl Model {
     out.push_str(PRELUDE_IMPORTS);
     // 生成した定義は、状態を読まない不変条件にも状態を引数で渡すので、使わない変数の警告を止める。
     out.push_str(&format!(
-      "\n@[expose] public section\n\nset_option linter.unusedVariables false\n\nnamespace {namespace}\n\n{PRELUDE}\n"
+      "\n@[expose] public section\n\nset_option linter.unusedVariables false\nset_option linter.dupNamespace false\nset_option synthInstance.maxSize 512\n\nnamespace {namespace}\n\n{PRELUDE}\n"
     ));
     for block in translator.types()? {
       out.push_str(&format!("\n{block}\n"));
@@ -228,7 +228,63 @@ def QMap.get {K V : Type} [DecidableEq K] [Inhabited V] (m : QMap K V) (k : K) :
 
 /-- `m.put(k, v)` と `m.set(k, v)`。`set` は鍵があることを `_defined` の条件で付ける。 -/
 def QMap.put {K V : Type} [DecidableEq K] (m : QMap K V) (k : K) (v : V) : QMap K V :=
-  Finmap.insert k v m";
+  Finmap.insert k v m
+
+/-- `l[i]`。範囲外のときの値は使わない。使う式には `0 ≤ i ∧ i < (l.length : Int)` を `_defined` の条件で付ける。 -/
+def QList.nth {α : Type} [Inhabited α] (l : List α) (i : Int) : α :=
+  l.getD i.toNat default
+
+/-- `l.indices()`。`0` から `l.length - 1` までの整数の集合。 -/
+def QList.indices {α : Type} (l : List α) : Finset Int :=
+  ((List.range l.length).map fun n : Nat => (n : Int)).toFinset
+
+/-- `l.foldl(init, f)` の各要素で定義条件 `p acc x` が成り立つこと。 -/
+def QList.foldlDefined {α β : Type} (l : List α) (init : β) (f : β → α → β) (p : β → α → Prop) : Prop :=
+  match l with
+  | [] => True
+  | x :: xs => p init x ∧ QList.foldlDefined xs (f init x) f p
+
+instance {α β : Type} (l : List α) (init : β) (f : β → α → β) (p : β → α → Prop)
+    [∀ acc x, Decidable (p acc x)] : Decidable (QList.foldlDefined l init f p) := by
+  induction l generalizing init with
+  | nil => unfold QList.foldlDefined; infer_instance
+  | cons x xs ih => unfold QList.foldlDefined; infer_instance
+
+/-- `a.to(b)`。`a` 以上 `b` 以下の整数の集合。 -/
+def QInt.range (a b : Int) : Finset Int :=
+  if a ≤ b then ((List.range ((b - a).toNat + 1)).map fun n : Nat => a + (n : Int)).toFinset else ∅
+
+theorem QInt.mem_range {x a b : Int} : x ∈ QInt.range a b ↔ a ≤ x ∧ x ≤ b := by
+  unfold QInt.range
+  split
+  · rename_i hab
+    rw [List.mem_toFinset, List.mem_map]
+    constructor
+    · rintro ⟨n, hn, rfl⟩
+      rw [List.mem_range] at hn
+      have hsub : (0 : Int) ≤ b - a := Int.sub_nonneg.mpr hab
+      have hle : (n : Int) ≤ b - a := by
+        have h1 : n ≤ (b - a).toNat := Nat.le_of_lt_succ hn
+        have h2 : (n : Int) ≤ ((b - a).toNat : Int) := Int.ofNat_le.mpr h1
+        rw [Int.toNat_of_nonneg hsub] at h2
+        exact h2
+      exact ⟨Int.le_add_of_nonneg_right (Int.natCast_nonneg n), Int.add_le_of_le_sub_left hle⟩
+    · rintro ⟨hax, hxb⟩
+      refine ⟨(x - a).toNat, ?_, ?_⟩
+      · rw [List.mem_range]
+        have h1 : x - a ≤ b - a := Int.sub_le_sub_right hxb a
+        have h2 : (x - a).toNat ≤ (b - a).toNat := Int.toNat_le_toNat h1
+        exact Nat.lt_succ_of_le h2
+      · rw [Int.toNat_of_nonneg (Int.sub_nonneg.mpr hax), Int.add_comm, Int.sub_add_cancel]
+  · rename_i hab
+    constructor
+    · intro hx
+      exact False.elim (Finset.notMem_empty x hx)
+    · rintro ⟨hax, hxb⟩
+      exact False.elim (hab (Int.le_trans hax hxb))
+
+instance (x a b : Int) : Decidable (x ∈ QInt.range a b) :=
+  decidable_of_iff (a ≤ x ∧ x ≤ b) QInt.mem_range.symm";
 
 const TRANSITIONS: &str = "
 /-- 初期状態（Quint の `init`）。 -/

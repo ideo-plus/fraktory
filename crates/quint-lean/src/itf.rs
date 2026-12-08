@@ -97,6 +97,12 @@ fn lean_value(translator: &Translator<'_>, value: &Json, ty: &Ty) -> Result<Stri
       let ty = data_ty(&Ty::Set(elem.clone()))?;
       Ok(if members.is_empty() { format!("(∅ : {ty})") } else { format!("({{{}}} : {ty})", members.join(", ")) })
     },
+    | Ty::List(elem) => {
+      let members = value.as_array().ok_or_else(|| "リストでない値".to_string())?;
+      let members = members.iter().map(|member| lean_value(translator, member, elem)).collect::<Result<Vec<_>, _>>()?;
+      let ty = data_ty(&Ty::List(elem.clone()))?;
+      Ok(format!("([{}] : {ty})", members.join(", ")))
+    },
     | Ty::Map(key, item) => {
       let pairs = value.get("#map").and_then(Json::as_array).ok_or_else(|| "写像でない値".to_string())?;
       let pairs = pairs
@@ -117,15 +123,26 @@ fn lean_value(translator: &Translator<'_>, value: &Json, ty: &Ty) -> Result<Stri
         values.iter().zip(members).map(|(v, ty)| lean_value(translator, v, ty)).collect::<Result<Vec<_>, _>>()?;
       Ok(format!("({})", values.join(", ")))
     },
-    | resolved @ (Ty::Named(_) | Ty::Sum(_)) => {
-      let sum = translator.sum_name(resolved).ok_or_else(|| "和型でない値".to_string())?;
-      let tag = value.get("tag").and_then(Json::as_str).ok_or_else(|| "tag のない和型の値".to_string())?;
-      let payload_ty = translator.variant_payload(&sum, tag).ok_or_else(|| format!("型 {sum} にない構成子 {tag}"))?;
-      if payload_ty == Ty::Tuple(Vec::new()) {
-        Ok(format!("{}.{}", ident(&sum), ident(tag)))
+    | resolved @ (Ty::Named(_) | Ty::Sum(_) | Ty::Record(_)) => {
+      if let Some(sum) = translator.sum_name(resolved) {
+        let tag = value.get("tag").and_then(Json::as_str).ok_or_else(|| "tag のない和型の値".to_string())?;
+        let payload_ty = translator.variant_payload(&sum, tag).ok_or_else(|| format!("型 {sum} にない構成子 {tag}"))?;
+        if payload_ty == Ty::Tuple(Vec::new()) {
+          Ok(format!("{}.{}", ident(&sum), ident(tag)))
+        } else {
+          let payload = value.get("value").ok_or_else(|| "value のない和型の値".to_string())?;
+          Ok(format!("({}.{} {})", ident(&sum), ident(tag), lean_value(translator, payload, &payload_ty)?))
+        }
+      } else if let Some((record_name, fields)) = translator.record_fields(resolved) {
+        let mut rendered = Vec::new();
+        for (field_name, field_ty) in &fields {
+          let field_value =
+            value.get(field_name).ok_or_else(|| format!("レコード {record_name} に欄 {field_name} がない"))?;
+          rendered.push(format!("{} := {}", ident(field_name), lean_value(translator, field_value, field_ty)?));
+        }
+        Ok(format!("({{ {} }} : {})", rendered.join(", "), ident(&record_name)))
       } else {
-        let payload = value.get("value").ok_or_else(|| "value のない和型の値".to_string())?;
-        Ok(format!("({}.{} {})", ident(&sum), ident(tag), lean_value(translator, payload, &payload_ty)?))
+        Err("和型でもレコードでもない値".to_string())
       }
     },
     | _ => data_ty(ty).map(|_| String::new()).and(Err("対応しない型の値".to_string())),

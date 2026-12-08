@@ -37,18 +37,18 @@ fn a_set_fold_is_named_with_its_place() {
 }
 
 #[test]
-fn a_record_is_named_with_its_place() {
+fn a_record_update_is_named_with_its_place() {
   let model = Model::read(
     include_str!("fixtures/unsupported_record.ir.json"),
     include_str!("fixtures/unsupported_record.map.json"),
     target("unsupported_record.qnt"),
   )
   .expect("the fixture is the IR of quint compile");
-  let Error::Unsupported { construct, location } = model.definitions().expect_err("records are outside the table")
+  let Error::Unsupported { construct, location } = model.definitions().expect_err("record update is outside the table")
   else {
     panic!("not an unsupported construct");
   };
-  assert_eq!(construct, "レコード");
+  assert_eq!(construct, "レコードの更新（with）・fieldNames");
   assert!(location.starts_with("crates/quint-lean/tests/fixtures/unsupported_record.qnt:"), "{location}");
 }
 
@@ -100,9 +100,11 @@ fn an_unsupported_payload_type_is_named_at_its_type_declaration() {
     target("unsupported_payload.qnt"),
   )
   .expect("the fixture is the IR of quint compile");
-  let Error::Unsupported { construct, location } = model.definitions().expect_err("lists are outside the table") else {
+  let Error::Unsupported { construct, location } =
+    model.definitions().expect_err("undeclared records are outside the table")
+  else {
     panic!("not an unsupported construct");
   };
-  assert_eq!(construct, "リスト（List）");
+  assert_eq!(construct, "型の宣言のないレコード");
   assert!(location.starts_with("crates/quint-lean/tests/fixtures/unsupported_payload.qnt:3:"), "{location}");
 }
