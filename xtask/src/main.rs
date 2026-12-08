@@ -9,6 +9,7 @@ use std::{env, process::ExitCode};
 mod check;
 mod ci;
 mod command;
+mod evidence;
 mod gate;
 mod merge_pr;
 mod mutate_model;
@@ -18,7 +19,9 @@ mod trivy;
 mod weekly;
 mod workflow_triggers;
 
-const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] | merge-pr [--dry-run] [<PR 番号>] | \
+const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] [--pre-push | --phase1 | --all] | \
+                     formal-evidence [--base <ref>] [--pr-body-file <path>] | check-qnt-reserved [<dir>] | \
+                     merge-pr [--dry-run] [<PR 番号>] | \
                      gate <red|rust|quint|qnt-mutants|lean|mutants> | \
                      mutate-model <変異の定義の JSON>... | mutate-model-changes <イベント名> [<base>] | \
                      quint-lean <命令> | verify-model | quint-verify <quint verify の引数...> | workflow-triggers | \
@@ -34,6 +37,8 @@ fn main() -> ExitCode {
   let mut args = env::args().skip(1);
   match args.next().as_deref() {
     | Some("check") => check::run(&args.collect::<Vec<_>>()),
+    | Some("formal-evidence") => evidence::run_evidence(&args.collect::<Vec<_>>()),
+    | Some("check-qnt-reserved") => evidence::run_check_reserved(&args.collect::<Vec<_>>()),
     | Some("merge-pr") => merge_pr::run(&args.collect::<Vec<_>>()),
     | Some("gate") => gate::run(&args.collect::<Vec<_>>()),
     | Some("mutate-model") => mutate_model::run(&args.collect::<Vec<_>>()),

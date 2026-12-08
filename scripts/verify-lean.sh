@@ -68,6 +68,16 @@ tool_decision_start_from=(
   "fraktory_tool_decision::workflow::weekly::log::explored_states"
   "fraktory_tool_decision::workflow::weekly::log::explore_ms"
   "fraktory_tool_decision::workflow::weekly::log::starts_checker"
+  "fraktory_tool_decision::local_gate::plan::decide::decide"
+  "fraktory_tool_decision::local_gate::plan::decide::is_prod_rust"
+  "fraktory_tool_decision::local_gate::plan::decide::is_quint_relevant"
+  "fraktory_tool_decision::local_gate::plan::decide::is_lean_relevant"
+  "fraktory_tool_decision::local_gate::plan::decide::is_veil_relevant"
+  "fraktory_tool_decision::local_gate::plan::flags::Plan::needs_formal_tools"
+  "fraktory_tool_decision::local_gate::mode::decide::decide"
+  "fraktory_tool_decision::local_gate::evidence::decide::decide"
+  "fraktory_tool_decision::local_gate::evidence::parse::parse_exemption_line"
+  "fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant"
 )
 
 check_lean_version() {
@@ -161,17 +171,31 @@ find_heavy_queue() {
 }
 
 enter_lean_slot() {
-  if [[ -n "${CI:-}" && "${CI:-}" != "false" && "${CI:-}" != "0" ]]; then
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     return 0
   fi
+  if [[ -n "${CI:-}" && "${CI:-}" != "false" && "${CI:-}" != "0" ]]; then
+    printf 'verify-lean.sh: GITHUB_ACTIONS=true が未設定のまま CI=%s が指定されています。ローカルで CI 迂回はできません。\n' "$CI" >&2
+    exit 2
+  fi
+  if [[ -n "${FRAKTORY_HEAVY_QUEUE+x}" && -z "${FRAKTORY_HEAVY_QUEUE}" ]]; then
+    printf 'verify-lean.sh: FRAKTORY_HEAVY_QUEUE が空に設定されています。heavy-queue を迂回できません。\n' >&2
+    exit 2
+  fi
   if [[ -n "${FRAKTORY_LEAN_SLOT:-}" ]]; then
+    if [[ -z "${HEAVY_QUEUE_HELD:-}" ]]; then
+      printf 'verify-lean.sh: HEAVY_QUEUE_HELD が無い状態で FRAKTORY_LEAN_SLOT が設定されています。札の外で迂回はできません。\n' >&2
+      exit 2
+    fi
     return 0
   fi
   local hq
   hq=$(find_heavy_queue)
-  if [[ -n "$hq" ]]; then
-    FRAKTORY_LEAN_SLOT=1 exec "$hq" run --kind lean -- "$0" "$@"
+  if [[ -z "$hq" ]]; then
+    printf 'verify-lean.sh: heavy-queue が見つかりません。ローカル実行では heavy-queue --kind lean が必須です。\n' >&2
+    exit 2
   fi
+  FRAKTORY_LEAN_SLOT=1 exec "$hq" run --kind lean -- "$0" "$@"
 }
 
 case "${1:-all}" in

@@ -1765,6 +1765,2106 @@ def gate.translate_dir.TranslateDir.readable
       let o1 ← gate.translate_dir.TranslateDir.find script first.next
       ok (core.option.Option.is_some o1)
 
+/-- [fraktory_tool_decision::local_gate::evidence::outcome::EvidenceOutcome]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/outcome.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.evidence.outcome.EvidenceOutcome where
+| NotRequired : local_gate.evidence.outcome.EvidenceOutcome
+| Passed : local_gate.evidence.outcome.EvidenceOutcome
+| RejectedInvalidExemption : local_gate.evidence.outcome.EvidenceOutcome
+| RejectedUncovered : local_gate.evidence.outcome.EvidenceOutcome
+
+/-- [fraktory_tool_decision::local_gate::evidence::input::EvidenceInput]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/input.rs', lines 5:0-14:1
+    Visibility: public -/
+structure local_gate.evidence.input.EvidenceInput where
+  prod_rust_changed : Bool
+  covered_by_verification : Bool
+  has_valid_exemption : Bool
+  has_invalid_exemption : Bool
+
+/-- [fraktory_tool_decision::local_gate::evidence::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/decide.rs', lines 7:0-18:1
+    Visibility: public -/
+def local_gate.evidence.decide.decide
+  (input : local_gate.evidence.input.EvidenceInput) :
+  Result local_gate.evidence.outcome.EvidenceOutcome
+  := do
+  if input.has_invalid_exemption
+  then ok local_gate.evidence.outcome.EvidenceOutcome.RejectedInvalidExemption
+  else
+    if input.prod_rust_changed
+    then
+      if input.covered_by_verification
+      then ok local_gate.evidence.outcome.EvidenceOutcome.Passed
+      else
+        if input.has_valid_exemption
+        then ok local_gate.evidence.outcome.EvidenceOutcome.Passed
+        else ok local_gate.evidence.outcome.EvidenceOutcome.RejectedUncovered
+    else ok local_gate.evidence.outcome.EvidenceOutcome.NotRequired
+
+/-- [fraktory_tool_decision::local_gate::evidence::exemption_kind::ExemptionKind]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/exemption_kind.rs', lines 8:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.evidence.exemption_kind.ExemptionKind where
+| ConcurrencyAsync : local_gate.evidence.exemption_kind.ExemptionKind
+| FfiUnsafeIo : local_gate.evidence.exemption_kind.ExemptionKind
+| CiDocsNonDecider : local_gate.evidence.exemption_kind.ExemptionKind
+| ThinDelegationOnly : local_gate.evidence.exemption_kind.ExemptionKind
+
+/-- [fraktory_tool_decision::local_gate::evidence::exemption_record::ExemptionRecord]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/exemption_record.rs', lines 7:0-18:1
+    Visibility: public -/
+structure local_gate.evidence.exemption_record.ExemptionRecord where
+  kind : local_gate.evidence.exemption_kind.ExemptionKind
+  path_start : Std.Usize
+  path_end : Std.Usize
+  alt_start : Std.Usize
+  alt_end : Std.Usize
+
+/-- [fraktory_tool_decision::local_gate::evidence::exemption_parse::ExemptionParse]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/exemption_parse.rs', lines 7:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.evidence.exemption_parse.ExemptionParse where
+| NotDeclaration : local_gate.evidence.exemption_parse.ExemptionParse
+| Valid :
+  local_gate.evidence.exemption_record.ExemptionRecord →
+  local_gate.evidence.exemption_parse.ExemptionParse
+| RejectedAeneasUnsupported :
+  local_gate.evidence.exemption_parse.ExemptionParse
+| InvalidCategory : local_gate.evidence.exemption_parse.ExemptionParse
+| InvalidLocation : local_gate.evidence.exemption_parse.ExemptionParse
+| EmptyReason : local_gate.evidence.exemption_parse.ExemptionParse
+| InvalidAltVerification : local_gate.evidence.exemption_parse.ExemptionParse
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::PREFIX]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 6:0-6:114 -/
+@[global_simps, irreducible]
+def local_gate.evidence.parse.PREFIX : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 15#usize [
+      76#u8, 101#u8, 97#u8, 110#u8, 32#u8, 229#u8, 175#u8, 190#u8, 232#u8,
+      177#u8, 161#u8, 229#u8, 164#u8, 150#u8, 58#u8
+      ])
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::ALT_PREFIX]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 7:0-7:106 -/
+@[global_simps, irreducible]
+def local_gate.evidence.parse.ALT_PREFIX : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 13#usize [
+      228#u8, 187#u8, 163#u8, 230#u8, 155#u8, 191#u8, 230#u8, 164#u8, 156#u8,
+      232#u8, 168#u8, 188#u8, 58#u8
+      ])
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::NASHI]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 8:0-8:59 -/
+@[global_simps, irreducible]
+def local_gate.evidence.parse.NASHI : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 227#u8, 129#u8, 170#u8, 227#u8, 129#u8, 151#u8 ])
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::is_space]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 10:0-12:1 -/
+def local_gate.evidence.parse.is_space (byte : Std.U8) : Result Bool := do
+  if byte = 32#u8
+  then ok true
+  else if byte = 9#u8
+       then ok true
+       else ok (byte = 13#u8)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::trim]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 15:2-17:3 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.trim_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if start < «end»
+  then
+    let i ← Slice.index_usize bytes start
+    let b ← local_gate.evidence.parse.is_space i
+    if b
+    then let start1 ← start + 1#usize
+         ok (cont start1)
+    else ok (done start)
+  else ok (done start)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::trim]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 15:2-17:3 -/
+@[rust_loop]
+def local_gate.evidence.parse.trim_loop0
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun start1 => local_gate.evidence.parse.trim_loop0.body bytes «end»
+      start1)
+    start
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::trim]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 18:2-20:3 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.trim_loop1.body
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if «end» > start
+  then
+    let i ← «end» - 1#usize
+    let i1 ← Slice.index_usize bytes i
+    let b ← local_gate.evidence.parse.is_space i1
+    if b
+    then ok (cont i)
+    else ok (done «end»)
+  else ok (done «end»)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::trim]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 18:2-20:3 -/
+@[rust_loop]
+def local_gate.evidence.parse.trim_loop1
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun end1 => local_gate.evidence.parse.trim_loop1.body bytes start end1)
+    «end»
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::trim]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 14:0-22:1 -/
+def local_gate.evidence.parse.trim
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  let start1 ← local_gate.evidence.parse.trim_loop0 bytes start «end»
+  let end1 ← local_gate.evidence.parse.trim_loop1 bytes start1 «end»
+  ok (start1, end1)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::strip_backticks]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 24:0-31:1 -/
+def local_gate.evidence.parse.strip_backticks
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Std.Usize × Std.Usize)
+  := do
+  let (s, e) ← local_gate.evidence.parse.trim bytes start «end»
+  let i ← e - s
+  if i >= 2#usize
+  then
+    let i1 ← Slice.index_usize bytes s
+    if i1 = 96#u8
+    then
+      let i2 ← e - 1#usize
+      let i3 ← Slice.index_usize bytes i2
+      if i3 = 96#u8
+      then let i4 ← s + 1#usize
+           local_gate.evidence.parse.trim bytes i4 i2
+      else ok (s, e)
+    else ok (s, e)
+  else ok (s, e)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_eq]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 38:2-45:1 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.slice_eq_loop.body
+  (bytes : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len expected
+  if i < i1
+  then
+    let i2 ← start + i
+    let i3 ← Slice.index_usize bytes i2
+    let i4 ← Slice.index_usize expected i
+    if i3 != i4
+    then ok (done false)
+    else let i5 ← i + 1#usize
+         ok (cont i5)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_eq]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 38:2-45:1 -/
+@[rust_loop]
+def local_gate.evidence.parse.slice_eq_loop
+  (bytes : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => local_gate.evidence.parse.slice_eq_loop.body bytes start
+      expected i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_eq]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 33:0-45:1 -/
+def local_gate.evidence.parse.slice_eq
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (expected : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok false
+    else
+      let i1 ← «end» - start
+      let i2 := Slice.len expected
+      if i1 != i2
+      then ok false
+      else local_gate.evidence.parse.slice_eq_loop bytes start expected 0#usize
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_starts_with]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 52:2-59:1 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.slice_starts_with_loop.body
+  (bytes : Slice Std.U8) (start : Std.Usize) («prefix» : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len «prefix»
+  if i < i1
+  then
+    let i2 ← start + i
+    let i3 ← Slice.index_usize bytes i2
+    let i4 ← Slice.index_usize «prefix» i
+    if i3 != i4
+    then ok (done false)
+    else let i5 ← i + 1#usize
+         ok (cont i5)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_starts_with]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 52:2-59:1 -/
+@[rust_loop]
+def local_gate.evidence.parse.slice_starts_with_loop
+  (bytes : Slice Std.U8) (start : Std.Usize) («prefix» : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => local_gate.evidence.parse.slice_starts_with_loop.body bytes
+      start «prefix» i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_starts_with]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 47:0-59:1 -/
+def local_gate.evidence.parse.slice_starts_with
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  («prefix» : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok false
+    else
+      let i1 ← «end» - start
+      let i2 := Slice.len «prefix»
+      if i1 < i2
+      then ok false
+      else
+        local_gate.evidence.parse.slice_starts_with_loop bytes start «prefix»
+          0#usize
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_ends_with]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 67:2-74:1 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.slice_ends_with_loop.body
+  (bytes : Slice Std.U8) (suffix : Slice Std.U8) (base : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len suffix
+  if i < i1
+  then
+    let i2 ← base + i
+    let i3 ← Slice.index_usize bytes i2
+    let i4 ← Slice.index_usize suffix i
+    if i3 != i4
+    then ok (done false)
+    else let i5 ← i + 1#usize
+         ok (cont i5)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_ends_with]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 67:2-74:1 -/
+@[rust_loop]
+def local_gate.evidence.parse.slice_ends_with_loop
+  (bytes : Slice Std.U8) (suffix : Slice Std.U8) (base : Std.Usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => local_gate.evidence.parse.slice_ends_with_loop.body bytes suffix
+      base i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_ends_with]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 61:0-74:1 -/
+def local_gate.evidence.parse.slice_ends_with
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (suffix : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok false
+    else
+      let i1 ← «end» - start
+      let i2 := Slice.len suffix
+      if i1 < i2
+      then ok false
+      else
+        let i3 := Slice.len suffix
+        let base ← «end» - i3
+        local_gate.evidence.parse.slice_ends_with_loop bytes suffix base
+          0#usize
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_contains]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 81:2-88:1 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.slice_contains_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (needle : Slice Std.U8)
+  (pos : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i ← «end» - pos
+  let i1 := Slice.len needle
+  if i >= i1
+  then
+    let b ←
+      local_gate.evidence.parse.slice_starts_with bytes pos «end» needle
+    if b
+    then ok (done true)
+    else let pos1 ← pos + 1#usize
+         ok (cont pos1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_contains]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 81:2-88:1 -/
+@[rust_loop]
+def local_gate.evidence.parse.slice_contains_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (needle : Slice Std.U8)
+  (pos : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun pos1 => local_gate.evidence.parse.slice_contains_loop.body bytes
+      «end» needle pos1)
+    pos
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::slice_contains]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 76:0-88:1 -/
+def local_gate.evidence.parse.slice_contains
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (needle : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok false
+    else
+      let b ← core.slice.Slice.is_empty needle
+      if b
+      then ok false
+      else
+        let i1 ← «end» - start
+        let i2 := Slice.len needle
+        if i1 < i2
+        then ok false
+        else
+          local_gate.evidence.parse.slice_contains_loop bytes «end» needle
+            start
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::find_byte]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 92:2-99:1 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.find_byte_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (target : Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    if i1 = target
+    then ok (done (some i))
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::find_byte]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 92:2-99:1 -/
+@[rust_loop]
+def local_gate.evidence.parse.find_byte_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (target : Std.U8)
+  (i : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun i1 => local_gate.evidence.parse.find_byte_loop.body bytes «end»
+      target i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::find_byte]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 90:0-99:1 -/
+@[reducible]
+def local_gate.evidence.parse.find_byte
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (target : Std.U8) :
+  Result (Option Std.Usize)
+  := do
+  local_gate.evidence.parse.find_byte_loop bytes «end» target start
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::rfind_byte]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 103:2-110:1 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.rfind_byte_loop.body
+  (bytes : Slice Std.U8) (start : Std.Usize) (target : Std.U8) (i : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  if i > start
+  then
+    let i1 ← i - 1#usize
+    let i2 ← Slice.index_usize bytes i1
+    if i2 = target
+    then ok (done (some i1))
+    else ok (cont i1)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::rfind_byte]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 103:2-110:1 -/
+@[rust_loop]
+def local_gate.evidence.parse.rfind_byte_loop
+  (bytes : Slice Std.U8) (start : Std.Usize) (target : Std.U8) (i : Std.Usize)
+  :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun i1 => local_gate.evidence.parse.rfind_byte_loop.body bytes start
+      target i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::rfind_byte]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 101:0-110:1 -/
+@[reducible]
+def local_gate.evidence.parse.rfind_byte
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (target : Std.U8) :
+  Result (Option Std.Usize)
+  := do
+  local_gate.evidence.parse.rfind_byte_loop bytes start target «end»
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::has_valid_rel_path_bytes]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 114:2-124:1 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.has_valid_rel_path_bytes_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    let b ← local_gate.evidence.parse.is_space i1
+    if b
+    then ok (done false)
+    else
+      let i2 ← i + 1#usize
+      if i2 < «end»
+      then
+        if i1 = 46#u8
+        then
+          let i3 ← Slice.index_usize bytes i2
+          if i3 = 46#u8
+          then ok (done false)
+          else ok (cont i2)
+        else ok (cont i2)
+      else ok (cont i2)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::has_valid_rel_path_bytes]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 114:2-124:1 -/
+@[rust_loop]
+def local_gate.evidence.parse.has_valid_rel_path_bytes_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => local_gate.evidence.parse.has_valid_rel_path_bytes_loop.body
+      bytes «end» i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::has_valid_rel_path_bytes]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 112:0-124:1 -/
+@[reducible]
+def local_gate.evidence.parse.has_valid_rel_path_bytes
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  local_gate.evidence.parse.has_valid_rel_path_bytes_loop bytes «end» start
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::is_valid_rel_path]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 126:0-134:1 -/
+def local_gate.evidence.parse.is_valid_rel_path
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start >= «end»
+  then ok false
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok false
+    else
+      let i1 ← Slice.index_usize bytes start
+      if i1 = 47#u8
+      then ok false
+      else
+        let s ← lift (Array.to_slice (Array.make 1#usize [ 45#u8 ]))
+        let b ← local_gate.evidence.parse.slice_eq bytes start «end» s
+        if b
+        then ok false
+        else
+          let b1 ←
+            local_gate.evidence.parse.slice_eq bytes start «end»
+              local_gate.evidence.parse.NASHI
+          if b1
+          then ok false
+          else
+            local_gate.evidence.parse.has_valid_rel_path_bytes bytes start
+              «end»
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::is_positive_line_number]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 142:2-153:1 -/
+@[rust_loop_body]
+def local_gate.evidence.parse.is_positive_line_number_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (has_non_zero : Bool)
+  (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if i < «end»
+  then
+    let b ← Slice.index_usize bytes i
+    if b < 48#u8
+    then ok (done false)
+    else
+      if b > 57#u8
+      then ok (done false)
+      else
+        let has_non_zero1 ← if b != 48#u8
+                              then ok true
+                              else ok has_non_zero
+        let i1 ← i + 1#usize
+        ok (cont (has_non_zero1, i1))
+  else ok (done has_non_zero)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::is_positive_line_number]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 142:2-153:1 -/
+@[rust_loop]
+def local_gate.evidence.parse.is_positive_line_number_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (has_non_zero : Bool)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (has_non_zero1, i1) =>
+      local_gate.evidence.parse.is_positive_line_number_loop.body bytes «end»
+      has_non_zero1 i1)
+    (has_non_zero, i)
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::is_positive_line_number]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 136:0-153:1 -/
+def local_gate.evidence.parse.is_positive_line_number
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start >= «end»
+  then ok false
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok false
+    else
+      local_gate.evidence.parse.is_positive_line_number_loop bytes «end»
+        false start
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::is_placeholder_reason]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 155:0-163:1 -/
+def local_gate.evidence.parse.is_placeholder_reason
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start >= «end»
+  then ok true
+  else
+    let b ←
+      local_gate.evidence.parse.slice_eq bytes start «end»
+        local_gate.evidence.parse.NASHI
+    if b
+    then ok true
+    else
+      let s ← lift (Array.to_slice (Array.make 1#usize [ 45#u8 ]))
+      let b1 ← local_gate.evidence.parse.slice_eq bytes start «end» s
+      if b1
+      then ok true
+      else
+        let s1 ←
+          lift (Array.to_slice (Array.make 3#usize [ 78#u8, 47#u8, 65#u8 ]))
+        let b2 ← local_gate.evidence.parse.slice_eq bytes start «end» s1
+        if b2
+        then ok true
+        else
+          let s2 ←
+            lift (Array.to_slice (Array.make 3#usize [ 110#u8, 47#u8, 97#u8 ]))
+          let b3 ← local_gate.evidence.parse.slice_eq bytes start «end» s2
+          if b3
+          then ok true
+          else
+            let s3 ←
+              lift (Array.to_slice
+                (Array.make 4#usize [ 110#u8, 111#u8, 110#u8, 101#u8 ]))
+            let b4 ←
+              local_gate.evidence.parse.slice_eq bytes start «end» s3
+            if b4
+            then ok true
+            else
+              let s4 ←
+                lift (Array.to_slice
+                  (Array.make 4#usize [ 78#u8, 111#u8, 110#u8, 101#u8 ]))
+              local_gate.evidence.parse.slice_eq bytes start «end» s4
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::strip_bullet]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 165:0-172:1 -/
+def local_gate.evidence.parse.strip_bullet
+  (line : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i ← «end» - start
+  if i >= 2#usize
+  then
+    let i1 ← Slice.index_usize line start
+    if i1 = 45#u8
+    then
+      let i2 ← start + 1#usize
+      let i3 ← Slice.index_usize line i2
+      if i3 = 32#u8
+      then
+        let i4 ← start + 2#usize
+        let (s, _) ← local_gate.evidence.parse.trim line i4 «end»
+        ok s
+      else ok start
+    else
+      if i1 = 42#u8
+      then
+        let i2 ← start + 1#usize
+        let i3 ← Slice.index_usize line i2
+        if i3 = 32#u8
+        then
+          let i4 ← start + 2#usize
+          let (s, _) ← local_gate.evidence.parse.trim line i4 «end»
+          ok s
+        else ok start
+      else ok start
+  else ok start
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::parse_category]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 174:0-186:1 -/
+def local_gate.evidence.parse.parse_category
+  (line : Slice Std.U8) (cat_s : Std.Usize) (cat_e : Std.Usize) :
+  Result (Option local_gate.evidence.exemption_kind.ExemptionKind)
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 17#usize [
+        99#u8, 111#u8, 110#u8, 99#u8, 117#u8, 114#u8, 114#u8, 101#u8, 110#u8,
+        99#u8, 121#u8, 45#u8, 97#u8, 115#u8, 121#u8, 110#u8, 99#u8
+        ]))
+  let b ← local_gate.evidence.parse.slice_eq line cat_s cat_e s
+  if b
+  then
+    ok (some local_gate.evidence.exemption_kind.ExemptionKind.ConcurrencyAsync)
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 13#usize [
+          102#u8, 102#u8, 105#u8, 45#u8, 117#u8, 110#u8, 115#u8, 97#u8, 102#u8,
+          101#u8, 45#u8, 105#u8, 111#u8
+          ]))
+    let b1 ← local_gate.evidence.parse.slice_eq line cat_s cat_e s1
+    if b1
+    then ok (some local_gate.evidence.exemption_kind.ExemptionKind.FfiUnsafeIo)
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 19#usize [
+            99#u8, 105#u8, 45#u8, 100#u8, 111#u8, 99#u8, 115#u8, 45#u8, 110#u8,
+            111#u8, 110#u8, 45#u8, 100#u8, 101#u8, 99#u8, 105#u8, 100#u8,
+            101#u8, 114#u8
+            ]))
+      let b2 ← local_gate.evidence.parse.slice_eq line cat_s cat_e s2
+      if b2
+      then
+        ok (some
+          local_gate.evidence.exemption_kind.ExemptionKind.CiDocsNonDecider)
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 20#usize [
+              116#u8, 104#u8, 105#u8, 110#u8, 45#u8, 100#u8, 101#u8, 108#u8,
+              101#u8, 103#u8, 97#u8, 116#u8, 105#u8, 111#u8, 110#u8, 45#u8,
+              111#u8, 110#u8, 108#u8, 121#u8
+              ]))
+        let b3 ← local_gate.evidence.parse.slice_eq line cat_s cat_e s3
+        if b3
+        then
+          ok (some
+            local_gate.evidence.exemption_kind.ExemptionKind.ThinDelegationOnly)
+        else ok none
+
+/-- [fraktory_tool_decision::local_gate::evidence::parse::parse_exemption_line]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/parse.rs', lines 192:0-251:1
+    Visibility: public -/
+def local_gate.evidence.parse.parse_exemption_line
+  (line : Slice Std.U8) :
+  Result local_gate.evidence.exemption_parse.ExemptionParse
+  := do
+  let i := Slice.len line
+  let (trimmed_start, «end») ←
+    local_gate.evidence.parse.trim line 0#usize i
+  let start ←
+    local_gate.evidence.parse.strip_bullet line trimmed_start «end»
+  let b ←
+    local_gate.evidence.parse.slice_starts_with line start «end»
+      local_gate.evidence.parse.PREFIX
+  if b
+  then
+    let i1 := Slice.len local_gate.evidence.parse.PREFIX
+    let body_start ← start + i1
+    let o ←
+      local_gate.evidence.parse.find_byte line body_start «end» 124#u8
+    match o with
+    | none =>
+      let (cat_s, cat_e) ←
+        local_gate.evidence.parse.trim line body_start «end»
+      let s ←
+        lift (Array.to_slice
+          (Array.make 18#usize [
+            97#u8, 101#u8, 110#u8, 101#u8, 97#u8, 115#u8, 45#u8, 117#u8,
+            110#u8, 115#u8, 117#u8, 112#u8, 112#u8, 111#u8, 114#u8, 116#u8,
+            101#u8, 100#u8
+            ]))
+      let b1 ← local_gate.evidence.parse.slice_eq line cat_s cat_e s
+      if b1
+      then
+        ok
+          local_gate.evidence.exemption_parse.ExemptionParse.RejectedAeneasUnsupported
+      else
+        ok local_gate.evidence.exemption_parse.ExemptionParse.InvalidCategory
+    | some bar1 =>
+      let (cat_s, cat_e) ←
+        local_gate.evidence.parse.trim line body_start bar1
+      let o1 ← local_gate.evidence.parse.parse_category line cat_s cat_e
+      match o1 with
+      | none =>
+        let s ←
+          lift (Array.to_slice
+            (Array.make 18#usize [
+              97#u8, 101#u8, 110#u8, 101#u8, 97#u8, 115#u8, 45#u8, 117#u8,
+              110#u8, 115#u8, 117#u8, 112#u8, 112#u8, 111#u8, 114#u8, 116#u8,
+              101#u8, 100#u8
+              ]))
+        let b1 ← local_gate.evidence.parse.slice_eq line cat_s cat_e s
+        if b1
+        then
+          ok
+            local_gate.evidence.exemption_parse.ExemptionParse.RejectedAeneasUnsupported
+        else
+          ok local_gate.evidence.exemption_parse.ExemptionParse.InvalidCategory
+      | some kind =>
+        let i2 ← bar1 + 1#usize
+        let o2 ← local_gate.evidence.parse.find_byte line i2 «end» 124#u8
+        match o2 with
+        | none =>
+          ok local_gate.evidence.exemption_parse.ExemptionParse.InvalidLocation
+        | some bar2 =>
+          let (loc_s, loc_e) ←
+            local_gate.evidence.parse.strip_backticks line i2 bar2
+          let o3 ←
+            local_gate.evidence.parse.rfind_byte line loc_s loc_e 58#u8
+          match o3 with
+          | none =>
+            ok
+              local_gate.evidence.exemption_parse.ExemptionParse.InvalidLocation
+          | some colon =>
+            let b1 ←
+              local_gate.evidence.parse.is_valid_rel_path line loc_s colon
+            if b1
+            then
+              let i3 ← colon + 1#usize
+              let b2 ←
+                local_gate.evidence.parse.is_positive_line_number line i3 loc_e
+              if b2
+              then
+                let i4 ← bar2 + 1#usize
+                let o4 ←
+                  local_gate.evidence.parse.find_byte line i4 «end» 124#u8
+                match o4 with
+                | none =>
+                  ok
+                    local_gate.evidence.exemption_parse.ExemptionParse.EmptyReason
+                | some bar3 =>
+                  let (reason_s, reason_e) ←
+                    local_gate.evidence.parse.trim line i4 bar3
+                  let b3 ←
+                    local_gate.evidence.parse.is_placeholder_reason line
+                      reason_s reason_e
+                  if b3
+                  then
+                    ok
+                      local_gate.evidence.exemption_parse.ExemptionParse.EmptyReason
+                  else
+                    let i5 ← bar3 + 1#usize
+                    let (alt_field_s, alt_field_e) ←
+                      local_gate.evidence.parse.trim line i5 «end»
+                    let b4 ←
+                      local_gate.evidence.parse.slice_starts_with line
+                        alt_field_s alt_field_e
+                        local_gate.evidence.parse.ALT_PREFIX
+                    if b4
+                    then
+                      let i6 := Slice.len local_gate.evidence.parse.ALT_PREFIX
+                      let i7 ← alt_field_s + i6
+                      let (alt_s, alt_e) ←
+                        local_gate.evidence.parse.strip_backticks line i7
+                          alt_field_e
+                      let b5 ←
+                        local_gate.evidence.parse.is_valid_rel_path line alt_s
+                          alt_e
+                      if b5
+                      then
+                        match kind with
+                        |
+                          local_gate.evidence.exemption_kind.ExemptionKind.ConcurrencyAsync
+                          =>
+                          let s ←
+                            lift (Array.to_slice
+                              (Array.make 4#usize [
+                                46#u8, 113#u8, 110#u8, 116#u8
+                                ]))
+                          let b6 ←
+                            local_gate.evidence.parse.slice_ends_with line
+                              alt_s alt_e s
+                          if b6
+                          then
+                            ok
+                              (local_gate.evidence.exemption_parse.ExemptionParse.Valid
+                              {
+                                kind :=
+                                  local_gate.evidence.exemption_kind.ExemptionKind.ConcurrencyAsync,
+                                path_start := loc_s,
+                                path_end := colon,
+                                alt_start := alt_s,
+                                alt_end := alt_e
+                              })
+                          else
+                            let s1 ←
+                              lift (Array.to_slice
+                                (Array.make 7#usize [
+                                  95#u8, 109#u8, 98#u8, 116#u8, 46#u8, 114#u8,
+                                  115#u8
+                                  ]))
+                            let b7 ←
+                              local_gate.evidence.parse.slice_ends_with line
+                                alt_s alt_e s1
+                            if b7
+                            then
+                              ok
+                                (local_gate.evidence.exemption_parse.ExemptionParse.Valid
+                                {
+                                  kind :=
+                                    local_gate.evidence.exemption_kind.ExemptionKind.ConcurrencyAsync,
+                                  path_start := loc_s,
+                                  path_end := colon,
+                                  alt_start := alt_s,
+                                  alt_end := alt_e
+                                })
+                            else
+                              let s2 ←
+                                lift (Array.to_slice
+                                  (Array.make 7#usize [
+                                    47#u8, 116#u8, 101#u8, 115#u8, 116#u8,
+                                    115#u8, 47#u8
+                                    ]))
+                              let b8 ←
+                                local_gate.evidence.parse.slice_contains line
+                                  alt_s alt_e s2
+                              if b8
+                              then
+                                ok
+                                  (local_gate.evidence.exemption_parse.ExemptionParse.Valid
+                                  {
+                                    kind :=
+                                      local_gate.evidence.exemption_kind.ExemptionKind.ConcurrencyAsync,
+                                    path_start := loc_s,
+                                    path_end := colon,
+                                    alt_start := alt_s,
+                                    alt_end := alt_e
+                                  })
+                              else
+                                ok
+                                  local_gate.evidence.exemption_parse.ExemptionParse.InvalidAltVerification
+                        |
+                          local_gate.evidence.exemption_kind.ExemptionKind.FfiUnsafeIo
+                          =>
+                          ok
+                            (local_gate.evidence.exemption_parse.ExemptionParse.Valid
+                            {
+                              kind :=
+                                local_gate.evidence.exemption_kind.ExemptionKind.FfiUnsafeIo,
+                              path_start := loc_s,
+                              path_end := colon,
+                              alt_start := alt_s,
+                              alt_end := alt_e
+                            })
+                        |
+                          local_gate.evidence.exemption_kind.ExemptionKind.CiDocsNonDecider
+                          =>
+                          ok
+                            (local_gate.evidence.exemption_parse.ExemptionParse.Valid
+                            {
+                              kind :=
+                                local_gate.evidence.exemption_kind.ExemptionKind.CiDocsNonDecider,
+                              path_start := loc_s,
+                              path_end := colon,
+                              alt_start := alt_s,
+                              alt_end := alt_e
+                            })
+                        |
+                          local_gate.evidence.exemption_kind.ExemptionKind.ThinDelegationOnly
+                          =>
+                          ok
+                            (local_gate.evidence.exemption_parse.ExemptionParse.Valid
+                            {
+                              kind :=
+                                local_gate.evidence.exemption_kind.ExemptionKind.ThinDelegationOnly,
+                              path_start := loc_s,
+                              path_end := colon,
+                              alt_start := alt_s,
+                              alt_end := alt_e
+                            })
+                      else
+                        ok
+                          local_gate.evidence.exemption_parse.ExemptionParse.InvalidAltVerification
+                    else
+                      ok
+                        local_gate.evidence.exemption_parse.ExemptionParse.InvalidAltVerification
+              else
+                ok
+                  local_gate.evidence.exemption_parse.ExemptionParse.InvalidLocation
+            else
+              ok
+                local_gate.evidence.exemption_parse.ExemptionParse.InvalidLocation
+  else ok local_gate.evidence.exemption_parse.ExemptionParse.NotDeclaration
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::is_ident_byte]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 3:0-5:1 -/
+def local_gate.evidence.reserved.is_ident_byte
+  (byte : Std.U8) : Result Bool := do
+  if byte >= 48#u8
+  then
+    if byte <= 57#u8
+    then ok true
+    else
+      if byte >= 97#u8
+      then
+        if byte <= 122#u8
+        then ok true
+        else
+          if byte >= 65#u8
+          then if byte <= 90#u8
+               then ok true
+               else ok (byte = 95#u8)
+          else ok (byte = 95#u8)
+      else
+        if byte >= 65#u8
+        then if byte <= 90#u8
+             then ok true
+             else ok (byte = 95#u8)
+        else ok (byte = 95#u8)
+  else
+    if byte >= 97#u8
+    then
+      if byte <= 122#u8
+      then ok true
+      else
+        if byte >= 65#u8
+        then if byte <= 90#u8
+             then ok true
+             else ok (byte = 95#u8)
+        else ok (byte = 95#u8)
+    else
+      if byte >= 65#u8
+      then if byte <= 90#u8
+           then ok true
+           else ok (byte = 95#u8)
+      else ok (byte = 95#u8)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::is_space]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 7:0-9:1 -/
+def local_gate.evidence.reserved.is_space (byte : Std.U8) : Result Bool := do
+  if byte = 32#u8
+  then ok true
+  else if byte = 9#u8
+       then ok true
+       else ok (byte = 13#u8)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::match_word]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 16:2-23:1 -/
+@[rust_loop_body]
+def local_gate.evidence.reserved.match_word_loop.body
+  (bytes : Slice Std.U8) (start : Std.Usize) (word : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len word
+  if i < i1
+  then
+    let i2 ← start + i
+    let i3 ← Slice.index_usize bytes i2
+    let i4 ← Slice.index_usize word i
+    if i3 != i4
+    then ok (done false)
+    else let i5 ← i + 1#usize
+         ok (cont i5)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::match_word]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 16:2-23:1 -/
+@[rust_loop]
+def local_gate.evidence.reserved.match_word_loop
+  (bytes : Slice Std.U8) (start : Std.Usize) (word : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => local_gate.evidence.reserved.match_word_loop.body bytes start
+      word i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::match_word]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 11:0-23:1 -/
+def local_gate.evidence.reserved.match_word
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (word : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok false
+    else
+      let i1 ← «end» - start
+      let i2 := Slice.len word
+      if i1 < i2
+      then ok false
+      else
+        local_gate.evidence.reserved.match_word_loop bytes start word 0#usize
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::is_boundary_before]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 25:0-33:1 -/
+def local_gate.evidence.reserved.is_boundary_before
+  (bytes : Slice Std.U8) (start : Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  if i = start
+  then ok true
+  else
+    let i1 ← i - 1#usize
+    let i2 ← Slice.index_usize bytes i1
+    let b ← local_gate.evidence.reserved.is_ident_byte i2
+    if b
+    then ok false
+    else ok true
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 38:2-43:3 -/
+@[rust_loop_body]
+def local_gate.evidence.reserved.line_has_val_invariant_loop0.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (code_end : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if code_end < «end»
+  then
+    let i ← code_end + 1#usize
+    if i < «end»
+    then
+      let i1 ← Slice.index_usize bytes code_end
+      if i1 = 47#u8
+      then
+        let i2 ← Slice.index_usize bytes i
+        if i2 = 47#u8
+        then ok (done code_end)
+        else ok (cont i)
+      else ok (cont i)
+    else ok (cont i)
+  else ok (done code_end)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 38:2-43:3 -/
+@[rust_loop]
+def local_gate.evidence.reserved.line_has_val_invariant_loop0
+  (bytes : Slice Std.U8) («end» : Std.Usize) (code_end : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun code_end1 =>
+      local_gate.evidence.reserved.line_has_val_invariant_loop0.body bytes
+      «end» code_end1)
+    code_end
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop body 2:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 50:8-52:9 -/
+@[rust_loop_body]
+def local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0.body
+  (bytes : Slice Std.U8) (code_end : Std.Usize) (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if j < code_end
+  then
+    let i ← Slice.index_usize bytes j
+    let b ← local_gate.evidence.reserved.is_space i
+    if b
+    then let j1 ← j + 1#usize
+         ok (cont j1)
+    else ok (done j)
+  else ok (done j)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop 2:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 50:8-52:9 -/
+@[rust_loop]
+def local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0
+  (bytes : Slice Std.U8) (code_end : Std.Usize) (j : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun j1 =>
+      local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0.body
+      bytes code_end j1)
+    j
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 46:2-64:1 -/
+@[rust_loop_body]
+def local_gate.evidence.reserved.line_has_val_invariant_loop1.body
+  (bytes : Slice Std.U8) (start : Std.Usize) (code_end : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 ← code_end - i
+  if i1 >= 3#usize
+  then
+    let b ← local_gate.evidence.reserved.is_boundary_before bytes start i
+    if b
+    then
+      let s ←
+        lift (Array.to_slice (Array.make 3#usize [ 118#u8, 97#u8, 108#u8 ]))
+      let b1 ← local_gate.evidence.reserved.match_word bytes i code_end s
+      if b1
+      then
+        let j ← i + 3#usize
+        if j < code_end
+        then
+          let i2 ← Slice.index_usize bytes j
+          let b2 ← local_gate.evidence.reserved.is_space i2
+          if b2
+          then
+            let j1 ←
+              local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0
+                bytes code_end j
+            let s1 ←
+              lift (Array.to_slice
+                (Array.make 9#usize [
+                  105#u8, 110#u8, 118#u8, 97#u8, 114#u8, 105#u8, 97#u8, 110#u8,
+                  116#u8
+                  ]))
+            let b3 ←
+              local_gate.evidence.reserved.match_word bytes j1 code_end s1
+            if b3
+            then
+              let after ← j1 + 9#usize
+              if after = code_end
+              then ok (done true)
+              else
+                let i3 ← Slice.index_usize bytes after
+                let b4 ← local_gate.evidence.reserved.is_ident_byte i3
+                if b4
+                then let i4 ← i + 1#usize
+                     ok (cont i4)
+                else ok (done true)
+            else let i3 ← i + 1#usize
+                 ok (cont i3)
+          else let i3 ← i + 1#usize
+               ok (cont i3)
+        else let i2 ← i + 1#usize
+             ok (cont i2)
+      else let i2 ← i + 1#usize
+           ok (cont i2)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 46:2-64:1 -/
+@[rust_loop]
+def local_gate.evidence.reserved.line_has_val_invariant_loop1
+  (bytes : Slice Std.U8) (start : Std.Usize) (code_end : Std.Usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => local_gate.evidence.reserved.line_has_val_invariant_loop1.body
+      bytes start code_end i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 35:0-64:1 -/
+def local_gate.evidence.reserved.line_has_val_invariant
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let code_end ←
+    local_gate.evidence.reserved.line_has_val_invariant_loop0 bytes «end»
+      start
+  local_gate.evidence.reserved.line_has_val_invariant_loop1 bytes start
+    code_end start
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 73:4-75:5
+    Visibility: public -/
+@[rust_loop_body]
+def local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0.body
+  (source : Slice Std.U8) («end» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len source
+  if «end» < i
+  then
+    let i1 ← Slice.index_usize source «end»
+    if i1 != 10#u8
+    then let end1 ← «end» + 1#usize
+         ok (cont end1)
+    else ok (done «end»)
+  else ok (done «end»)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 73:4-75:5
+    Visibility: public -/
+@[rust_loop]
+def local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0
+  (source : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun end1 =>
+      local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0.body
+      source end1)
+    «end»
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 71:2-85:1
+    Visibility: public -/
+@[rust_loop_body]
+def local_gate.evidence.reserved.has_reserved_val_invariant_loop0.body
+  (source : Slice Std.U8) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len source
+  if start < i
+  then
+    let «end» ←
+      local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0
+        source start
+    let b ←
+      local_gate.evidence.reserved.line_has_val_invariant source start «end»
+    if b
+    then ok (done true)
+    else
+      let i1 := Slice.len source
+      if «end» >= i1
+      then ok (done false)
+      else let start1 ← «end» + 1#usize
+           ok (cont start1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 71:2-85:1
+    Visibility: public -/
+@[rust_loop]
+def local_gate.evidence.reserved.has_reserved_val_invariant_loop0
+  (source : Slice Std.U8) (start : Std.Usize) : Result Bool := do
+  loop
+    (fun start1 =>
+      local_gate.evidence.reserved.has_reserved_val_invariant_loop0.body source
+      start1)
+    start
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 69:0-85:1
+    Visibility: public -/
+@[reducible]
+def local_gate.evidence.reserved.has_reserved_val_invariant
+  (source : Slice Std.U8) : Result Bool := do
+  local_gate.evidence.reserved.has_reserved_val_invariant_loop0 source 0#usize
+
+/-- [fraktory_tool_decision::local_gate::mode::reject_reason::RejectReason]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/reject_reason.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.mode.reject_reason.RejectReason where
+| SpoofedCi : local_gate.mode.reject_reason.RejectReason
+| SpoofedGuardEnv : local_gate.mode.reject_reason.RejectReason
+| NestedHeavyQueue : local_gate.mode.reject_reason.RejectReason
+| MissingHeavyQueue : local_gate.mode.reject_reason.RejectReason
+| MissingFormalTools : local_gate.mode.reject_reason.RejectReason
+
+/-- [fraktory_tool_decision::local_gate::mode::input::ModeInput]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/input.rs', lines 5:0-26:1
+    Visibility: public -/
+structure local_gate.mode.input.ModeInput where
+  github_actions : Bool
+  ci_env_set : Bool
+  guard_env_spoofed : Bool
+  hqrc_local : Bool
+  phase1_only : Bool
+  heavy_queue_held : Bool
+  has_remote_check : Bool
+  has_heavy_queue : Bool
+  needs_formal_tools : Bool
+  has_required_tools : Bool
+
+/-- [fraktory_tool_decision::local_gate::mode::execution_mode::ExecutionMode]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/execution_mode.rs', lines 7:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive local_gate.mode.execution_mode.ExecutionMode where
+| DirectCi : local_gate.mode.execution_mode.ExecutionMode
+| Phase1Direct : local_gate.mode.execution_mode.ExecutionMode
+| Phase1HeavyQueue : local_gate.mode.execution_mode.ExecutionMode
+| HostOrchestrateSpark : local_gate.mode.execution_mode.ExecutionMode
+| HostOrchestrateLocal : local_gate.mode.execution_mode.ExecutionMode
+| Reject :
+  local_gate.mode.reject_reason.RejectReason →
+  local_gate.mode.execution_mode.ExecutionMode
+
+/-- [fraktory_tool_decision::local_gate::mode::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/decide.rs', lines 7:0-45:1
+    Visibility: public -/
+def local_gate.mode.decide.decide
+  (input : local_gate.mode.input.ModeInput) :
+  Result local_gate.mode.execution_mode.ExecutionMode
+  := do
+  if input.github_actions
+  then
+    if input.phase1_only
+    then ok local_gate.mode.execution_mode.ExecutionMode.DirectCi
+    else
+      if input.needs_formal_tools
+      then
+        if input.has_required_tools
+        then ok local_gate.mode.execution_mode.ExecutionMode.DirectCi
+        else
+          ok (local_gate.mode.execution_mode.ExecutionMode.Reject
+            local_gate.mode.reject_reason.RejectReason.MissingFormalTools)
+      else ok local_gate.mode.execution_mode.ExecutionMode.DirectCi
+  else
+    if input.ci_env_set
+    then
+      ok (local_gate.mode.execution_mode.ExecutionMode.Reject
+        local_gate.mode.reject_reason.RejectReason.SpoofedCi)
+    else
+      if input.guard_env_spoofed
+      then
+        ok (local_gate.mode.execution_mode.ExecutionMode.Reject
+          local_gate.mode.reject_reason.RejectReason.SpoofedGuardEnv)
+      else
+        if input.phase1_only
+        then
+          if input.heavy_queue_held
+          then ok local_gate.mode.execution_mode.ExecutionMode.Phase1Direct
+          else
+            if input.hqrc_local
+            then
+              if input.has_heavy_queue
+              then
+                if input.has_heavy_queue
+                then
+                  ok
+                    local_gate.mode.execution_mode.ExecutionMode.Phase1HeavyQueue
+                else
+                  ok (local_gate.mode.execution_mode.ExecutionMode.Reject
+                    local_gate.mode.reject_reason.RejectReason.MissingHeavyQueue)
+              else ok local_gate.mode.execution_mode.ExecutionMode.Phase1Direct
+            else
+              if input.has_heavy_queue
+              then
+                ok
+                  local_gate.mode.execution_mode.ExecutionMode.Phase1HeavyQueue
+              else
+                ok (local_gate.mode.execution_mode.ExecutionMode.Reject
+                  local_gate.mode.reject_reason.RejectReason.MissingHeavyQueue)
+        else
+          if input.heavy_queue_held
+          then
+            ok (local_gate.mode.execution_mode.ExecutionMode.Reject
+              local_gate.mode.reject_reason.RejectReason.NestedHeavyQueue)
+          else
+            if input.has_heavy_queue
+            then
+              if input.needs_formal_tools
+              then
+                if input.has_required_tools
+                then
+                  if input.hqrc_local
+                  then
+                    ok
+                      local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateLocal
+                  else
+                    if input.has_remote_check
+                    then
+                      ok
+                        local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateSpark
+                    else
+                      ok
+                        local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateLocal
+                else
+                  ok (local_gate.mode.execution_mode.ExecutionMode.Reject
+                    local_gate.mode.reject_reason.RejectReason.MissingFormalTools)
+              else
+                if input.hqrc_local
+                then
+                  ok
+                    local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateLocal
+                else
+                  if input.has_remote_check
+                  then
+                    ok
+                      local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateSpark
+                  else
+                    ok
+                      local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateLocal
+            else
+              ok (local_gate.mode.execution_mode.ExecutionMode.Reject
+                local_gate.mode.reject_reason.RejectReason.MissingHeavyQueue)
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::starts_with]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 12:2-19:1 -/
+@[rust_loop_body]
+def local_gate.plan.decide.starts_with_loop.body
+  (path : Slice Std.U8) (start : Std.Usize) («prefix» : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len «prefix»
+  if i < i1
+  then
+    let i2 ← start + i
+    let i3 ← Slice.index_usize path i2
+    let i4 ← Slice.index_usize «prefix» i
+    if i3 != i4
+    then ok (done false)
+    else let i5 ← i + 1#usize
+         ok (cont i5)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::starts_with]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 12:2-19:1 -/
+@[rust_loop]
+def local_gate.plan.decide.starts_with_loop
+  (path : Slice Std.U8) (start : Std.Usize) («prefix» : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => local_gate.plan.decide.starts_with_loop.body path start
+      «prefix» i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::starts_with]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 7:0-19:1 -/
+def local_gate.plan.decide.starts_with
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  («prefix» : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len path
+    if «end» > i
+    then ok false
+    else
+      let i1 ← «end» - start
+      let i2 := Slice.len «prefix»
+      if i1 < i2
+      then ok false
+      else
+        local_gate.plan.decide.starts_with_loop path start «prefix» 0#usize
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::under]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 70:0-75:1 -/
+def mutate_model.changes.relevant.under
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  («prefix» : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i ← «end» - start
+    let i1 := Slice.len «prefix»
+    if i < i1
+    then ok false
+    else
+      let b ← gate.bytes.holds_at path start «prefix»
+      if b
+      then
+        let i2 := Slice.len «prefix»
+        if i = i2
+        then ok true
+        else
+          let i3 := Slice.len «prefix»
+          let i4 ← start + i3
+          let i5 := Slice.len path
+          if i4 < i5
+          then
+            let i6 := Slice.len «prefix»
+            let i7 ← start + i6
+            let i8 ← Slice.index_usize path i7
+            ok (i8 = 47#u8)
+          else ok false
+      else ok false
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 35:2-37:3
+    Visibility: public -/
+@[rust_loop_body]
+def local_gate.plan.decide.is_prod_rust_loop0.body
+  (path : Slice Std.U8) («end» : Std.Usize) (slash : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if slash < «end»
+  then
+    let i ← Slice.index_usize path slash
+    if i != 47#u8
+    then let slash1 ← slash + 1#usize
+         ok (cont slash1)
+    else ok (done slash)
+  else ok (done slash)
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 35:2-37:3
+    Visibility: public -/
+@[rust_loop]
+def local_gate.plan.decide.is_prod_rust_loop0
+  (path : Slice Std.U8) («end» : Std.Usize) (slash : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun slash1 => local_gate.plan.decide.is_prod_rust_loop0.body path «end»
+      slash1)
+    slash
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 35:2-37:3
+    Visibility: public -/
+@[rust_loop_body]
+def local_gate.plan.decide.is_prod_rust_loop1.body
+  (path : Slice Std.U8) («end» : Std.Usize) (slash : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if slash < «end»
+  then
+    let i ← Slice.index_usize path slash
+    if i != 47#u8
+    then let slash1 ← slash + 1#usize
+         ok (cont slash1)
+    else ok (done slash)
+  else ok (done slash)
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 35:2-37:3
+    Visibility: public -/
+@[rust_loop]
+def local_gate.plan.decide.is_prod_rust_loop1
+  (path : Slice Std.U8) («end» : Std.Usize) (slash : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun slash1 => local_gate.plan.decide.is_prod_rust_loop1.body path «end»
+      slash1)
+    slash
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 23:0-43:1
+    Visibility: public -/
+def local_gate.plan.decide.is_prod_rust
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len path
+    if «end» > i
+    then ok false
+    else
+      let s ←
+        lift (Array.to_slice
+          (Array.make 7#usize [
+            99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8
+            ]))
+      let b ← local_gate.plan.decide.starts_with path start «end» s
+      if b
+      then
+        let after_root ← start + 7#usize
+        let slash ←
+          local_gate.plan.decide.is_prod_rust_loop0 path «end» after_root
+        if slash = after_root
+        then ok false
+        else
+          if slash >= «end»
+          then ok false
+          else
+            let after_pkg ← slash + 1#usize
+            let s1 ←
+              lift (Array.to_slice
+                (Array.make 3#usize [ 115#u8, 114#u8, 99#u8 ]))
+            mutate_model.changes.relevant.under path after_pkg «end» s1
+      else
+        let s1 ←
+          lift (Array.to_slice
+            (Array.make 6#usize [
+              116#u8, 111#u8, 111#u8, 108#u8, 115#u8, 47#u8
+              ]))
+        let b1 ← local_gate.plan.decide.starts_with path start «end» s1
+        if b1
+        then
+          let after_root ← start + 6#usize
+          let slash ←
+            local_gate.plan.decide.is_prod_rust_loop1 path «end» after_root
+          if slash = after_root
+          then ok false
+          else
+            if slash >= «end»
+            then ok false
+            else
+              let after_pkg ← slash + 1#usize
+              let s2 ←
+                lift (Array.to_slice
+                  (Array.make 3#usize [ 115#u8, 114#u8, 99#u8 ]))
+              mutate_model.changes.relevant.under path after_pkg «end» s2
+        else ok false
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::is_quint_relevant]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 47:0-56:1
+    Visibility: public -/
+def local_gate.plan.decide.is_quint_relevant
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len path
+    if «end» > i
+    then ok false
+    else
+      let s ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
+            ]))
+      let b ← mutate_model.changes.relevant.under path start «end» s
+      if b
+      then ok true
+      else
+        let b1 ← local_gate.plan.decide.is_prod_rust path start «end»
+        if b1
+        then ok true
+        else
+          let s1 ←
+            lift (Array.to_slice
+              (Array.make 28#usize [
+                99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
+                114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
+                100#u8, 111#u8, 109#u8, 97#u8, 105#u8, 110#u8, 47#u8, 116#u8,
+                101#u8, 115#u8, 116#u8, 115#u8
+                ]))
+          let b2 ← mutate_model.changes.relevant.under path start «end» s1
+          if b2
+          then ok true
+          else
+            let s2 ←
+              lift (Array.to_slice
+                (Array.make 35#usize [
+                  99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
+                  114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
+                  116#u8, 111#u8, 111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
+                  105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8, 116#u8,
+                  101#u8, 115#u8, 116#u8, 115#u8
+                  ]))
+            let b3 ←
+              mutate_model.changes.relevant.under path start «end» s2
+            if b3
+            then ok true
+            else
+              let s3 ←
+                lift (Array.to_slice
+                  (Array.make 9#usize [
+                    109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8, 111#u8,
+                    109#u8, 108#u8
+                    ]))
+              mutate_model.changes.relevant.under path start «end» s3
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::is_lean_relevant]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 60:0-73:1
+    Visibility: public -/
+def local_gate.plan.decide.is_lean_relevant
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len path
+    if «end» > i
+    then ok false
+    else
+      let b ← local_gate.plan.decide.is_prod_rust path start «end»
+      if b
+      then ok true
+      else
+        let s ←
+          lift (Array.to_slice
+            (Array.make 33#usize [
+              99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
+              114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
+              100#u8, 111#u8, 109#u8, 97#u8, 105#u8, 110#u8, 47#u8, 67#u8,
+              97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8, 109#u8,
+              108#u8
+              ]))
+        let b1 ← mutate_model.changes.relevant.under path start «end» s
+        if b1
+        then ok true
+        else
+          let s1 ←
+            lift (Array.to_slice
+              (Array.make 40#usize [
+                99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
+                114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
+                116#u8, 111#u8, 111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
+                105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8, 67#u8, 97#u8,
+                114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8, 109#u8, 108#u8
+                ]))
+          let b2 ← mutate_model.changes.relevant.under path start «end» s1
+          if b2
+          then ok true
+          else
+            let s2 ←
+              lift (Array.to_slice
+                (Array.make 17#usize [
+                  118#u8, 101#u8, 114#u8, 105#u8, 102#u8, 105#u8, 99#u8, 97#u8,
+                  116#u8, 105#u8, 111#u8, 110#u8, 47#u8, 108#u8, 101#u8, 97#u8,
+                  110#u8
+                  ]))
+            let b3 ←
+              mutate_model.changes.relevant.under path start «end» s2
+            if b3
+            then ok true
+            else
+              let s3 ←
+                lift (Array.to_slice
+                  (Array.make 6#usize [
+                    109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
+                    ]))
+              let b4 ←
+                mutate_model.changes.relevant.under path start «end» s3
+              if b4
+              then ok true
+              else
+                let s4 ←
+                  lift (Array.to_slice
+                    (Array.make 17#usize [
+                      99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8,
+                      113#u8, 117#u8, 105#u8, 110#u8, 116#u8, 45#u8, 108#u8,
+                      101#u8, 97#u8, 110#u8
+                      ]))
+                let b5 ←
+                  mutate_model.changes.relevant.under path start «end» s4
+                if b5
+                then ok true
+                else
+                  let s5 ←
+                    lift (Array.to_slice
+                      (Array.make 5#usize [
+                        120#u8, 116#u8, 97#u8, 115#u8, 107#u8
+                        ]))
+                  let b6 ←
+                    mutate_model.changes.relevant.under path start «end» s5
+                  if b6
+                  then ok true
+                  else
+                    let s6 ←
+                      lift (Array.to_slice
+                        (Array.make 22#usize [
+                          115#u8, 99#u8, 114#u8, 105#u8, 112#u8, 116#u8,
+                          115#u8, 47#u8, 118#u8, 101#u8, 114#u8, 105#u8,
+                          102#u8, 121#u8, 45#u8, 108#u8, 101#u8, 97#u8, 110#u8,
+                          46#u8, 115#u8, 104#u8
+                          ]))
+                    let b7 ←
+                      mutate_model.changes.relevant.under path start «end» s6
+                    if b7
+                    then ok true
+                    else
+                      let s7 ←
+                        lift (Array.to_slice
+                          (Array.make 9#usize [
+                            109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8,
+                            111#u8, 109#u8, 108#u8
+                            ]))
+                      mutate_model.changes.relevant.under path start «end» s7
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::is_veil_relevant]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 77:0-84:1
+    Visibility: public -/
+def local_gate.plan.decide.is_veil_relevant
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len path
+    if «end» > i
+    then ok false
+    else
+      let s ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
+            ]))
+      let b ← mutate_model.changes.relevant.under path start «end» s
+      if b
+      then ok true
+      else
+        let s1 ←
+          lift (Array.to_slice
+            (Array.make 22#usize [
+              118#u8, 101#u8, 114#u8, 105#u8, 102#u8, 105#u8, 99#u8, 97#u8,
+              116#u8, 105#u8, 111#u8, 110#u8, 47#u8, 108#u8, 101#u8, 97#u8,
+              110#u8, 45#u8, 118#u8, 101#u8, 105#u8, 108#u8
+              ]))
+        let b1 ← mutate_model.changes.relevant.under path start «end» s1
+        if b1
+        then ok true
+        else
+          let s2 ←
+            lift (Array.to_slice
+              (Array.make 9#usize [
+                109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8, 111#u8, 109#u8,
+                108#u8
+                ]))
+          mutate_model.changes.relevant.under path start «end» s2
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
+@[rust_loop_body]
+def mutate_model.changes.relevant.path_end_loop.body
+  (changed : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len changed
+  if index < i
+  then
+    let i1 ← Slice.index_usize changed index
+    if i1 = 0#u8
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else let index1 := Slice.len changed
+       ok (done index1)
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
+@[rust_loop]
+def mutate_model.changes.relevant.path_end_loop
+  (changed : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun index1 => mutate_model.changes.relevant.path_end_loop.body changed
+      index1)
+    index
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 58:0-67:1 -/
+@[reducible]
+def mutate_model.changes.relevant.path_end
+  (changed : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  mutate_model.changes.relevant.path_end_loop changed start
+
+/-- [fraktory_tool_decision::local_gate::plan::flags::Plan]
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/flags.rs', lines 5:0-22:1
+    Visibility: public -/
+structure local_gate.plan.flags.Plan where
+  rust_fast : Bool
+  quint_check : Bool
+  mbt : Bool
+  quint_verify : Bool
+  lean_check_generated : Bool
+  lean_build : Bool
+  veil : Bool
+  formal_evidence : Bool
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::decide]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 95:2-113:3
+    Visibility: public -/
+@[rust_loop_body]
+def local_gate.plan.decide.decide_loop.body
+  (changed : Slice Std.U8) (quint_rel : Bool) (lean_rel : Bool)
+  (veil_rel : Bool) (prod_rust : Bool) (start : Std.Usize) :
+  Result (ControlFlow (Bool × Bool × Bool × Bool × Std.Usize) (Bool × Bool
+    × Bool × Bool))
+  := do
+  let i := Slice.len changed
+  if start < i
+  then
+    let «end» ← mutate_model.changes.relevant.path_end changed start
+    let b ← local_gate.plan.decide.is_quint_relevant changed start «end»
+    let quint_rel1 ← if b
+                       then ok true
+                       else ok quint_rel
+    let b1 ← local_gate.plan.decide.is_lean_relevant changed start «end»
+    let lean_rel1 ← if b1
+                      then ok true
+                      else ok lean_rel
+    let b2 ← local_gate.plan.decide.is_veil_relevant changed start «end»
+    let veil_rel1 ← if b2
+                      then ok true
+                      else ok veil_rel
+    let b3 ← local_gate.plan.decide.is_prod_rust changed start «end»
+    let prod_rust1 ← if b3
+                       then ok true
+                       else ok prod_rust
+    let i1 := Slice.len changed
+    if «end» >= i1
+    then ok (done (quint_rel1, lean_rel1, veil_rel1, prod_rust1))
+    else
+      let start1 ← «end» + 1#usize
+      ok (cont (quint_rel1, lean_rel1, veil_rel1, prod_rust1, start1))
+  else ok (done (quint_rel, lean_rel, veil_rel, prod_rust))
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::decide]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 95:2-113:3
+    Visibility: public -/
+@[rust_loop]
+def local_gate.plan.decide.decide_loop
+  (changed : Slice Std.U8) (quint_rel : Bool) (lean_rel : Bool)
+  (veil_rel : Bool) (prod_rust : Bool) (start : Std.Usize) :
+  Result (Bool × Bool × Bool × Bool)
+  := do
+  loop
+    (fun (quint_rel1, lean_rel1, veil_rel1, prod_rust1, start1) =>
+      local_gate.plan.decide.decide_loop.body changed quint_rel1 lean_rel1
+      veil_rel1 prod_rust1 start1)
+    (quint_rel, lean_rel, veil_rel, prod_rust, start)
+
+/-- [fraktory_tool_decision::local_gate::plan::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 88:0-125:1
+    Visibility: public -/
+def local_gate.plan.decide.decide
+  (changed : Slice Std.U8) (run_all : Bool) (pre_push : Bool) :
+  Result local_gate.plan.flags.Plan
+  := do
+  let (quint_rel, lean_rel, veil_rel, prod_rust) ←
+    local_gate.plan.decide.decide_loop changed false false false false 0#usize
+  let b ← if run_all
+            then ok true
+            else ok quint_rel
+  let b1 ← if pre_push
+             then ok false
+             else ok b
+  let b2 ← if run_all
+             then ok true
+             else ok lean_rel
+  let b3 ← if pre_push
+             then ok false
+             else ok b2
+  let b4 ←
+    if pre_push
+    then ok false
+    else if run_all
+         then ok true
+         else ok veil_rel
+  if run_all
+  then
+    ok
+      {
+        rust_fast := (¬ pre_push),
+        quint_check := b,
+        mbt := b,
+        quint_verify := b1,
+        lean_check_generated := b2,
+        lean_build := b3,
+        veil := b4,
+        formal_evidence := true
+      }
+  else
+    ok
+      {
+        rust_fast := (¬ pre_push),
+        quint_check := b,
+        mbt := b,
+        quint_verify := b1,
+        lean_check_generated := b2,
+        lean_build := b3,
+        veil := b4,
+        formal_evidence := prod_rust
+      }
+
+/-- [fraktory_tool_decision::local_gate::plan::flags::{fraktory_tool_decision::local_gate::plan::flags::Plan}::needs_formal_tools]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/flags.rs', lines 27:2-29:3
+    Visibility: public -/
+def local_gate.plan.flags.Plan.needs_formal_tools
+  (self : local_gate.plan.flags.Plan) : Result Bool := do
+  if self.quint_check
+  then ok true
+  else
+    if self.mbt
+    then ok true
+    else
+      if self.quint_verify
+      then ok true
+      else
+        if self.lean_check_generated
+        then ok true
+        else if self.lean_build
+             then ok true
+             else ok self.veil
+
 /-- [fraktory_tool_decision::merge_pr::activity_source::ActivitySource]
     Source: 'crates/fraktory-tool-decision/src/merge_pr/activity_source.rs', lines 5:0-12:1
     Visibility: public -/
@@ -3263,40 +5363,6 @@ def mutate_model.changes.relevant.mutants_json
     else ok false
   else ok false
 
-/-- [fraktory_tool_decision::mutate_model::changes::relevant::under]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 70:0-75:1 -/
-def mutate_model.changes.relevant.under
-  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
-  («prefix» : Slice Std.U8) :
-  Result Bool
-  := do
-  if start > «end»
-  then ok false
-  else
-    let i ← «end» - start
-    let i1 := Slice.len «prefix»
-    if i < i1
-    then ok false
-    else
-      let b ← gate.bytes.holds_at path start «prefix»
-      if b
-      then
-        let i2 := Slice.len «prefix»
-        if i = i2
-        then ok true
-        else
-          let i3 := Slice.len «prefix»
-          let i4 ← start + i3
-          let i5 := Slice.len path
-          if i4 < i5
-          then
-            let i6 := Slice.len «prefix»
-            let i7 ← start + i6
-            let i8 ← Slice.index_usize path i7
-            ok (i8 = 47#u8)
-          else ok false
-      else ok false
-
 /-- [fraktory_tool_decision::mutate_model::changes::relevant::relevant]:
     Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 13:0-37:1
     Visibility: public -/
@@ -3587,41 +5653,6 @@ def mutate_model.changes.relevant.relevant
                                                 ]))
                                           mutate_model.changes.relevant.under
                                             path start «end» s17
-
-/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
-@[rust_loop_body]
-def mutate_model.changes.relevant.path_end_loop.body
-  (changed : Slice Std.U8) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  let i := Slice.len changed
-  if index < i
-  then
-    let i1 ← Slice.index_usize changed index
-    if i1 = 0#u8
-    then ok (done index)
-    else let index1 ← index + 1#usize
-         ok (cont index1)
-  else let index1 := Slice.len changed
-       ok (done index1)
-
-/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
-@[rust_loop]
-def mutate_model.changes.relevant.path_end_loop
-  (changed : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
-  loop
-    (fun index1 => mutate_model.changes.relevant.path_end_loop.body changed
-      index1)
-    index
-
-/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 58:0-67:1 -/
-@[reducible]
-def mutate_model.changes.relevant.path_end
-  (changed : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
-  mutate_model.changes.relevant.path_end_loop changed start
 
 /-- [fraktory_tool_decision::mutate_model::changes::relevant::any_relevant]: loop body 0:
     Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 44:2-55:1

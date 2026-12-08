@@ -122,7 +122,7 @@ fn local_run_wraps_with_heavy_queue_kind_apalache_and_timeout() {
 fn ci_skips_heavy_queue_and_runs_quint_directly() {
   let box_ = Sandbox::new("ci");
   let mut cmd = box_.cmd(&["quint-verify", "--inductive-invariant", "inv", "m.qnt"]);
-  cmd.env("CI", "true").env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue());
+  cmd.env("CI", "true").env("GITHUB_ACTIONS", "true").env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue());
   let out = run(cmd);
   assert_eq!(out.status.code(), Some(0));
   assert_eq!(box_.read_log(), "quint:verify --inductive-invariant inv m.qnt\n");
@@ -136,7 +136,7 @@ fn forwards_exit_codes_from_heavy_queue_and_quint() {
   assert_eq!(run(hq_fail).status.code(), Some(2));
 
   let mut quint_fail = box_.cmd(&["quint-verify", "m.qnt"]);
-  quint_fail.env("FRAKTORY_HEAVY_QUEUE", "").env("STUB_QUINT_EXIT", "1");
+  quint_fail.env("GITHUB_ACTIONS", "true").env("STUB_QUINT_EXIT", "1");
   assert_eq!(run(quint_fail).status.code(), Some(1));
 }
 
@@ -152,10 +152,10 @@ fn timeout_exit_code_124_prints_reason_to_stderr() {
 }
 
 #[test]
-fn verify_model_acquires_a_single_apalache_ticket_for_all_seven_checks() {
+fn verify_model_acquires_a_single_apalache_ticket_for_all_eight_checks() {
   let box_ = Sandbox::new("verify-model");
   let mut cmd = box_.cmd(&["verify-model"]);
-  cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue());
+  cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue()).env("FRAKTORY_QUINT_VERIFY_REMOTE", "");
   let out = run(cmd);
   assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
   let log = box_.read_log();
@@ -163,8 +163,8 @@ fn verify_model_acquires_a_single_apalache_ticket_for_all_seven_checks() {
   let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
   let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
   assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
-  assert_eq!(held_tickets, 7, "expected 7 nested in-slot calls:\n{log}");
-  assert_eq!(quint_calls, 7, "expected 7 quint verify calls:\n{log}");
+  assert_eq!(held_tickets, 8, "expected 8 nested in-slot calls:\n{log}");
+  assert_eq!(quint_calls, 8, "expected 8 quint verify calls:\n{log}");
   assert!(
     log.contains("--max-steps 1 --invariant workflowInvariant models/tooling/workflow.qnt"),
     "expected the check of workflow.qnt:\n{log}"
@@ -172,6 +172,10 @@ fn verify_model_acquires_a_single_apalache_ticket_for_all_seven_checks() {
   assert!(
     log.contains("--max-steps 1 --invariant securityWeeklyInvariant models/tooling/security_weekly.qnt"),
     "expected the check of security_weekly.qnt:\n{log}"
+  );
+  assert!(
+    log.contains("--max-steps 1 --invariant localGateInvariant models/tooling/local_gate.qnt"),
+    "expected the check of local_gate.qnt:\n{log}"
   );
 }
 
@@ -213,6 +217,7 @@ fn quint_lean_itf_acquires_lean_slot_when_local_and_skips_in_ci() {
   let _ = fs::remove_file(box_.log_file());
   let mut ci = box_.cmd(&["quint-lean", "itf"]);
   ci.env("CI", "true")
+    .env("GITHUB_ACTIONS", "true")
     .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
     .env("STUB_HQ_EXIT", "42")
     .env_remove("FRAKTORY_LEAN_SLOT");

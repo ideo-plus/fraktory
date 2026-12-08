@@ -113,7 +113,8 @@ impl Repo {
       .args(args)
       .current_dir(&self.dir)
       .env("PATH", path)
-      .env("FRAKTORY_HEAVY_QUEUE", "")
+      .env("GITHUB_ACTIONS", "true")
+      .env_remove("FRAKTORY_HEAVY_QUEUE")
       .output()
       .expect("xtask runs")
   }

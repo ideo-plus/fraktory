@@ -205,6 +205,12 @@ mise run verify-model
 
 どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、`workflow.qnt` と同じく、1手で到達できる状態を全部確かめれば足ります。必須の CI（`cargo xtask verify-model`）では `quint verify --max-steps 1 --invariant securityWeeklyInvariant` で検査します（手元で Apalache が約5秒）。
 
+### ローカル形式検証ゲートの判断
+
+`models/tooling/local_gate.qnt` は、`cargo xtask check` と `.githooks/pre-push` のフェーズ選択（`local_gate::plan`）、Fail Closed 実行モード判定（`local_gate::mode`）、`Lean 対象外` の厳格 4 類と証拠判定（`local_gate::evidence`）の参照モデルです。15 の不変条件の論理積 `localGateInvariant` を `cargo xtask verify-model` の `--max-steps 1` で Apalache 検査し、`crates/fraktory-tool-decision/tests/local_gate_mbt.rs` で Quint Connect による MBT（`local_gate_matches_model`）を、`xtask/tests/local_gate.rs` で 6 件の負の対照（壊した `.qnt`、`sorry` 混入 `.lean`、道具不在、偽 `CI=1` / ガード環境変数迂回、`Lean 対象外` 不正宣言と `aeneas-unsupported` 自己申告拒否、`val invariant` 予約語衝突）を検査します。
+
+なお、Quint 0.35.0 の Veil `--proofs` で構文衝突を起こす `val invariant` 宣言は、`cargo xtask check-qnt-reserved` および `cargo xtask verify-model` で機械的に拒否します。
+
 ## モデルの変異検査
 
 `mise run mutate-model` は、`models/attractor/value_rules.mutants.json` と `models/tooling/gate.mutants.json` に定義した変異を参照モデルの写しに1つずつ当て、モデル検査と照合のテストで捕まえられるかを確かめます。定義の `package` は照合のテストを持つ crate で、省略すると `fraktory-domain` です。値の規則の変異は CI で約25分、検査ゲートの変異は手元で約4分かかるので、必須の CI では `Quint model mutations` のジョブで、関係するファイルが変わったときだけ実行します。関係するファイルは、`models/`、変異の定義（`*.mutants.json`）、変異検査の判断（`crates/fraktory-tool-decision/src/mutate_model`）と命令（`xtask/src/mutate_model`、`xtask/src/quint_lean.rs`、`xtask/src/main.rs`、`crates/quint-lean/src/json.rs`）、MBT の driver（`crates/fraktory-domain/tests/value_rules_mbt.rs` と `crates/fraktory-tool-decision/tests/gate_mbt.rs`）、照合する値オブジェクト（`crates/fraktory-domain/src/attractor`）とゲートの判断（`crates/fraktory-tool-decision/src/gate`）、`ci.yml`、Quint の評価器の準備、`mise.toml` と、判定の入口の `scripts/mutate-model-changes.sh` です。関係するパスの一覧は `mutate_model::changes` の `RELEVANT` にあります。main への push と週1回の検査では、変更に関係なく実行します。判定は `mise run test-mutate-model-changes` で確かめられます。

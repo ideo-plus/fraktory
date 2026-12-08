@@ -1,11 +1,12 @@
 //! `cargo xtask quint-verify <quint verify の引数...>` and `cargo xtask verify-model`:
-//! runs `quint verify`, wrapping it in `heavy-queue run --kind apalache -- timeout <secs>` on local
-//! machines that have `heavy-queue`.
+//! runs `quint verify`, wrapping it in `heavy-queue run --kind apalache -- timeout <secs>` (or
+//! `heavy-queue-quint-verify` when outside a slot) on local machines.
 //!
-//! GitHub Actions (`CI`) and machines without `heavy-queue` invoke `quint verify` directly. When
-//! `HEAVY_QUEUE_HELD` is already set, `heavy-queue` itself decides nesting: it runs immediately
-//! inside `--kind apalache` or `--exclusive`, and exits with code 2 inside a plain or other-kind
-//! ticket so Apalache never runs outside the one-at-a-time limit.
+//! Fail Closed:
+//! - Only genuine GitHub Actions (`GITHUB_ACTIONS=true`) runs directly without `heavy-queue`.
+//! - Spoofed `CI=1` without `GITHUB_ACTIONS=true`, empty `FRAKTORY_HEAVY_QUEUE=""`, or manual
+//!   slot guard env vars without `HEAVY_QUEUE_HELD` are rejected with exit code 2.
+//! - Missing `heavy-queue` on a non-CI local machine exits with code 2 (no direct fallback).
 
 #[cfg(unix)]
 use std::os::unix::{fs::PermissionsExt, process::ExitStatusExt};
@@ -17,10 +18,15 @@ use std::{
   process::{Command, ExitCode},
 };
 
+use crate::{evidence, quint_lean};
+
 const USAGE: &str = "使い方: cargo xtask quint-verify <quint verify の引数...>";
 const HEAVY_QUEUE_ENV: &str = "FRAKTORY_HEAVY_QUEUE";
+const QUINT_VERIFY_REMOTE_ENV: &str = "FRAKTORY_QUINT_VERIFY_REMOTE";
 const APALACHE_SLOT_ENV: &str = "FRAKTORY_APALACHE_SLOT";
 const LEAN_SLOT_ENV: &str = "FRAKTORY_LEAN_SLOT";
+const CHECK_QUEUED_ENV: &str = "FRAKTORY_CHECK_QUEUED";
+const HEAVY_QUEUE_HELD_ENV: &str = "HEAVY_QUEUE_HELD";
 const TIMEOUT_ENV: &str = "QUINT_VERIFY_TIMEOUT_SECS";
 const DEFAULT_TIMEOUT_SECONDS: &str = "300";
 const DEFAULT_MAX_STEPS: &str = "5";
@@ -29,6 +35,13 @@ const DEFAULT_MAX_STEPS: &str = "5";
 pub(crate) const TIMEOUT_EXIT_CODE: i32 = 124;
 
 /// How `quint verify` is invoked.
+#[derive(Debug, PartialEq, Eq)]
+enum Plan {
+  Run(Invocation),
+  Reject(&'static str),
+}
+
+/// Concrete command to run for `quint verify`.
 #[derive(Debug, PartialEq, Eq)]
 struct Invocation {
   program: OsString,
@@ -45,23 +58,92 @@ pub(crate) fn timeout_seconds() -> String {
     .unwrap_or_else(|| DEFAULT_TIMEOUT_SECONDS.to_owned())
 }
 
+/// Genuine GitHub Actions environment check (`GITHUB_ACTIONS=true`).
+pub(crate) fn is_github_actions() -> bool {
+  env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true")
+}
+
+/// Whether `CI` environment variable is set to a truthy value.
+pub(crate) fn is_ci_env_set() -> bool {
+  env::var_os("CI").is_some_and(|value| !value.is_empty() && value != "false" && value != "0")
+}
+
+/// Whether `HEAVY_QUEUE_HELD` is set to a non-empty value.
+pub(crate) fn is_heavy_queue_held() -> bool {
+  env::var_os(HEAVY_QUEUE_HELD_ENV).is_some_and(|value| !value.is_empty())
+}
+
+/// Whether `FRAKTORY_HEAVY_QUEUE` was explicitly set to an empty string to bypass `heavy-queue`.
+pub(crate) fn is_heavy_queue_disabled_by_env() -> bool {
+  env::var_os(HEAVY_QUEUE_ENV).is_some_and(|value| value.is_empty())
+}
+
+/// Whether an internal guard/bypass environment variable was spoofed on a non-CI host.
+pub(crate) fn is_guard_env_spoofed(allowed_slot_env: Option<&str>) -> bool {
+  if is_github_actions() {
+    return false;
+  }
+  if is_heavy_queue_disabled_by_env() {
+    return true;
+  }
+  let held = is_heavy_queue_held();
+  for var in [CHECK_QUEUED_ENV, APALACHE_SLOT_ENV, LEAN_SLOT_ENV] {
+    if env::var_os(var).is_some() {
+      let permitted = held && allowed_slot_env == Some(var);
+      if !permitted {
+        return true;
+      }
+    }
+  }
+  false
+}
+
+/// Rejects spoofed `CI` or internal guard env vars on non-CI machines with exit code 2.
+pub(crate) fn enforce_no_local_bypass(allowed_slot_env: Option<&str>) -> Result<(), ExitCode> {
+  if is_github_actions() {
+    return Ok(());
+  }
+  if is_ci_env_set() {
+    eprintln!(
+      "Fail Closed: GITHUB_ACTIONS=true が未設定のまま CI 環境変数が指定されています。ローカルで CI 迂回はできません。"
+    );
+    return Err(ExitCode::from(2));
+  }
+  if is_guard_env_spoofed(allowed_slot_env) {
+    eprintln!(
+      "Fail Closed: 内部ガード環境変数（FRAKTORY_CHECK_QUEUED / FRAKTORY_APALACHE_SLOT / FRAKTORY_LEAN_SLOT / 空の FRAKTORY_HEAVY_QUEUE）によるローカル迂回は禁止されています。"
+    );
+    return Err(ExitCode::from(2));
+  }
+  Ok(())
+}
+
 /// Ensures an `xtask` subcommand that runs multiple `quint verify` calls acquires a single
-/// `--kind apalache` ticket up front on local machines with `heavy-queue`.
+/// `--kind apalache` ticket up front on local machines (Fail Closed if `heavy-queue` is missing).
 pub(crate) fn enter_apalache_slot(subcommand: &str, args: &[String]) -> Option<ExitCode> {
   enter_kind_slot("apalache", APALACHE_SLOT_ENV, subcommand, args)
 }
 
 /// Ensures an `xtask` subcommand that runs Lean acquires a single `--kind lean` ticket up front on
-/// local machines with `heavy-queue`.
+/// local machines (Fail Closed if `heavy-queue` is missing).
 pub(crate) fn enter_lean_slot(subcommand: &str, args: &[String]) -> Option<ExitCode> {
   enter_kind_slot("lean", LEAN_SLOT_ENV, subcommand, args)
 }
 
 fn enter_kind_slot(kind: &str, guard_env: &str, subcommand: &str, args: &[String]) -> Option<ExitCode> {
-  if is_ci() || env::var_os(guard_env).is_some() {
+  if let Err(code) = enforce_no_local_bypass(Some(guard_env)) {
+    return Some(code);
+  }
+  if is_github_actions() {
     return None;
   }
-  let hq = find_heavy_queue()?;
+  if env::var_os(guard_env).is_some() && is_heavy_queue_held() {
+    return None;
+  }
+  let Some(hq) = find_heavy_queue() else {
+    eprintln!("Fail Closed: heavy-queue が見つかりません。ローカル実行では heavy-queue --kind {kind} が必須です。");
+    return Some(ExitCode::from(2));
+  };
   let exe = match env::current_exe() {
     | Ok(path) => path,
     | Err(error) => {
@@ -84,16 +166,29 @@ fn enter_kind_slot(kind: &str, guard_env: &str, subcommand: &str, args: &[String
   }
 }
 
-/// Runs all `verify-model` checks under a single `--kind apalache` ticket on local machines.
+/// Runs all `verify-model` checks under a single `--kind apalache` ticket (or `heavy-queue-quint-verify`
+/// when invoked outside a slot) on local machines.
 pub(crate) fn run_verify_model() -> ExitCode {
-  if let Some(code) = enter_apalache_slot("verify-model", &[]) {
+  if let Err(code) = enforce_no_local_bypass(Some(APALACHE_SLOT_ENV)) {
     return code;
+  }
+  if let Ok(root) = quint_lean::repository_root() {
+    if let Err(message) = evidence::check_reserved_in_dir(&root.join("models")) {
+      eprintln!("{message}");
+      return ExitCode::from(2);
+    }
+  }
+  let use_remote_quint = !is_github_actions() && !is_heavy_queue_held() && find_quint_verify_remote().is_some();
+  if !use_remote_quint {
+    if let Some(code) = enter_apalache_slot("verify-model", &[]) {
+      return code;
+    }
   }
   let max_steps = env::var("QUINT_VERIFY_MAX_STEPS")
     .ok()
     .filter(|value| !value.is_empty())
     .unwrap_or_else(|| DEFAULT_MAX_STEPS.to_owned());
-  let checks: [Vec<String>; 7] = [
+  let checks: [Vec<String>; 8] = [
     vec![
       "--max-steps".into(),
       max_steps.clone(),
@@ -133,9 +228,17 @@ pub(crate) fn run_verify_model() -> ExitCode {
       "securityWeeklyInvariant".into(),
       "models/tooling/security_weekly.qnt".into(),
     ],
+    // local_gate.qnt の手も直前の状態を読まないので、同じく1手で足りる。
+    vec![
+      "--max-steps".into(),
+      "1".into(),
+      "--invariant".into(),
+      "localGateInvariant".into(),
+      "models/tooling/local_gate.qnt".into(),
+    ],
   ];
   for args in &checks {
-    let code = run(args);
+    let code = if use_remote_quint { run_with_remote_quint(args) } else { run(args) };
     if code != ExitCode::SUCCESS {
       return code;
     }
@@ -143,15 +246,40 @@ pub(crate) fn run_verify_model() -> ExitCode {
   ExitCode::SUCCESS
 }
 
-/// Runs `quint verify` with the given arguments, forwarding its exit code.
+fn run_with_remote_quint(args: &[String]) -> ExitCode {
+  let Some(bin) = find_quint_verify_remote() else {
+    return run(args);
+  };
+  let mut cmd = Command::new(&bin);
+  cmd.arg("--");
+  cmd.args(args);
+  match cmd.status() {
+    | Ok(status) => exit_code(status),
+    | Err(error) => {
+      eprintln!("heavy-queue-quint-verify を起動できない（{}）: {error}", bin.display());
+      ExitCode::from(2)
+    },
+  }
+}
+
+/// Runs `quint verify` with the given arguments, forwarding its exit code (Fail Closed on missing `heavy-queue`).
 pub(crate) fn run(args: &[String]) -> ExitCode {
   if args.is_empty() {
     eprintln!("{USAGE}");
     return ExitCode::from(2);
   }
+  if let Err(code) = enforce_no_local_bypass(Some(APALACHE_SLOT_ENV)) {
+    return code;
+  }
   let owned: Vec<OsString> = args.iter().map(OsString::from).collect();
   let timeout_secs = timeout_seconds();
-  let invocation = plan(&owned, is_ci(), find_heavy_queue(), find_on_path("timeout"), &timeout_secs);
+  let invocation = match plan(&owned, is_github_actions(), find_heavy_queue(), find_on_path("timeout"), &timeout_secs) {
+    | Plan::Run(inv) => inv,
+    | Plan::Reject(reason) => {
+      eprintln!("Fail Closed: {reason}");
+      return ExitCode::from(2);
+    },
+  };
   let mut cmd = Command::new(&invocation.program);
   cmd.args(&invocation.args);
   match cmd.status() {
@@ -166,13 +294,13 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     },
     | Err(error) => {
       eprintln!("quint verify を起動できない: {error}");
-      ExitCode::FAILURE
+      ExitCode::from(2)
     },
   }
 }
 
 /// Builds a `Command` that runs `quint verify` with `args`, wrapped in `heavy-queue run --kind apalache`
-/// when running outside CI on a machine with `heavy-queue`.
+/// when running outside GitHub Actions.
 pub(crate) fn command<I, S>(args: I) -> Command
 where
   I: IntoIterator<Item = S>,
@@ -180,24 +308,32 @@ where
 {
   let owned: Vec<OsString> = args.into_iter().map(|arg| arg.as_ref().to_os_string()).collect();
   let timeout_secs = timeout_seconds();
-  let invocation = plan(&owned, is_ci(), find_heavy_queue(), find_on_path("timeout"), &timeout_secs);
-  let mut cmd = Command::new(&invocation.program);
-  cmd.args(&invocation.args);
-  cmd
+  match plan(&owned, is_github_actions(), find_heavy_queue(), find_on_path("timeout"), &timeout_secs) {
+    | Plan::Run(invocation) => {
+      let mut cmd = Command::new(&invocation.program);
+      cmd.args(&invocation.args);
+      cmd
+    },
+    | Plan::Reject(_) => {
+      let mut cmd = Command::new("false");
+      cmd.arg("heavy-queue-missing");
+      cmd
+    },
+  }
 }
 
 fn plan(
   args: &[OsString],
-  ci: bool,
+  github_actions: bool,
   heavy_queue: Option<PathBuf>,
   timeout: Option<PathBuf>,
   timeout_secs: &str,
-) -> Invocation {
-  if ci {
-    return direct(args);
+) -> Plan {
+  if github_actions {
+    return Plan::Run(direct(args));
   }
   let Some(hq) = heavy_queue else {
-    return direct(args);
+    return Plan::Reject("heavy-queue が見つかりません。ローカル実行では heavy-queue --kind apalache が必須です。");
   };
   let mut wrapped = Vec::with_capacity(args.len() + 8);
   wrapped.push(OsString::from("run"));
@@ -214,7 +350,7 @@ fn plan(
   wrapped.push(OsString::from("quint"));
   wrapped.push(OsString::from("verify"));
   wrapped.extend(args.iter().cloned());
-  Invocation { program: hq.into_os_string(), args: wrapped, used_timeout }
+  Plan::Run(Invocation { program: hq.into_os_string(), args: wrapped, used_timeout })
 }
 
 fn direct(args: &[OsString]) -> Invocation {
@@ -222,10 +358,6 @@ fn direct(args: &[OsString]) -> Invocation {
   direct_args.push(OsString::from("verify"));
   direct_args.extend(args.iter().cloned());
   Invocation { program: OsString::from("quint"), args: direct_args, used_timeout: false }
-}
-
-pub(crate) fn is_ci() -> bool {
-  env::var_os("CI").is_some_and(|value| !value.is_empty() && value != "false" && value != "0")
 }
 
 pub(crate) fn absolutize(path: PathBuf) -> PathBuf {
@@ -250,6 +382,23 @@ pub(crate) fn find_heavy_queue() -> Option<PathBuf> {
     }
   }
   find_on_path("heavy-queue")
+}
+
+pub(crate) fn find_quint_verify_remote() -> Option<PathBuf> {
+  if let Some(explicit) = env::var_os(QUINT_VERIFY_REMOTE_ENV) {
+    if explicit.is_empty() {
+      return None;
+    }
+    let path = absolutize(PathBuf::from(explicit));
+    return is_executable(&path).then_some(path);
+  }
+  if let Some(home) = env::var_os("HOME") {
+    let local = absolutize(PathBuf::from(home).join(".local/bin/heavy-queue-quint-verify"));
+    if is_executable(&local) {
+      return Some(local);
+    }
+  }
+  find_on_path("heavy-queue-quint-verify")
 }
 
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
@@ -291,16 +440,16 @@ mod tests {
   }
 
   #[test]
-  fn ci_runs_quint_verify_directly() {
+  fn github_actions_runs_quint_verify_directly() {
     let args = os(&["--max-steps", "5", "m.qnt"]);
     let got = plan(&args, true, Some(PathBuf::from("/hq")), Some(PathBuf::from("/bin/timeout")), "300");
     assert_eq!(
       got,
-      Invocation {
+      Plan::Run(Invocation {
         program: OsString::from("quint"),
         args: os(&["verify", "--max-steps", "5", "m.qnt"]),
         used_timeout: false,
-      }
+      })
     );
   }
 
@@ -310,7 +459,7 @@ mod tests {
     let got = plan(&args, false, Some(PathBuf::from("/hq")), Some(PathBuf::from("/bin/timeout")), "300");
     assert_eq!(
       got,
-      Invocation {
+      Plan::Run(Invocation {
         program: OsString::from("/hq"),
         args: os(&[
           "run",
@@ -326,7 +475,7 @@ mod tests {
           "m.qnt",
         ]),
         used_timeout: true,
-      }
+      })
     );
   }
 
@@ -336,21 +485,18 @@ mod tests {
     let got = plan(&args, false, Some(PathBuf::from("/hq")), None, "300");
     assert_eq!(
       got,
-      Invocation {
+      Plan::Run(Invocation {
         program: OsString::from("/hq"),
         args: os(&["run", "--kind", "apalache", "--", "quint", "verify", "--inductive-invariant", "inv", "m.qnt"]),
         used_timeout: false,
-      }
+      })
     );
   }
 
   #[test]
-  fn local_without_heavy_queue_runs_quint_verify_directly() {
+  fn local_without_heavy_queue_fails_closed() {
     let args = os(&["m.qnt"]);
     let got = plan(&args, false, None, Some(PathBuf::from("/bin/timeout")), "300");
-    assert_eq!(
-      got,
-      Invocation { program: OsString::from("quint"), args: os(&["verify", "m.qnt"]), used_timeout: false }
-    );
+    assert!(matches!(got, Plan::Reject(_)));
   }
 }

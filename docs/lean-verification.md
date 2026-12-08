@@ -36,6 +36,9 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `workflow::trivy::Finding::new`、`workflow::trivy::occurrences`、`workflow::trivy::decide`、`workflow::trivy::Verdict::passes`（Trivy の結果を数えるか、ID ごとの件数、失敗にするか。中で呼ぶ `Finding::counted` と `any_counted` も辿られる）
 - `workflow::weekly::decide`、`workflow::weekly::Reason::runs`、`workflow::weekly::failed`（schedule で main が進んだか、issue に載せるジョブ）
 - `workflow::weekly::Durations::of`、`workflow::weekly::checker_ms`、`workflow::weekly::explored_states`、`workflow::weekly::explore_ms`、`workflow::weekly::starts_checker`（Veil の検査の所要時間の分け方と、ログから読む数。中で呼ぶ `last_number` も辿られる）
+- `local_gate::plan::decide`、`is_prod_rust`、`is_quint_relevant`、`is_lean_relevant`、`is_veil_relevant`、`Plan::needs_formal_tools`（ローカル形式検証ゲートのフェーズ選択）
+- `local_gate::mode::decide`（Fail Closed な実行モード判定）
+- `local_gate::evidence::decide`、`parse_exemption_line`、`has_reserved_val_invariant`（`Lean 対象外` 厳格 4 類パーサ、証拠判定、`val invariant` 予約語検査）
 
 `crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
 
@@ -47,7 +50,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
 - `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean` を置きます。
-- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に、workflow の判断の証明を `Workflow.lean` に、security と週1回の検証の判断の証明を `SecurityWeekly.lean` に置きます。`Gate.lean`、`MutateModel.lean`、`Workflow.lean`、`SecurityWeekly.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`、`models/tooling/workflow.qnt`、`models/tooling/security_weekly.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。`MergePr.lean` の定理は #46 からの名前を保ち、`models/tooling/merge_pr.qnt` の不変条件を各定理の説明の `Quint:` の行で指します。
+- `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に、workflow の判断の証明を `Workflow.lean` に、security と週1回の検証の判断の証明を `SecurityWeekly.lean` に、ローカル形式検証ゲートの判断の証明を `LocalGate.lean` に置きます。`Gate.lean`、`MutateModel.lean`、`Workflow.lean`、`SecurityWeekly.lean`、`LocalGate.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`、`models/tooling/workflow.qnt`、`models/tooling/security_weekly.qnt`、`models/tooling/local_gate.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。`MergePr.lean` の定理は #46 からの名前を保ち、`models/tooling/merge_pr.qnt` の不変条件を各定理の説明の `Quint:` の行で指します。
 - `verification/lean/FraktoryVerification/Quint/` は、Quint のモデルから生成した命題と、その証明です。Aeneas の生成物とは別の仕組みで、生成物は `Quint/Generated/` に置きます。翻訳の表と検査は [quint-lean.md](quint-lean.md) にあります。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
 
@@ -249,3 +252,9 @@ Aeneas の README は、次を現時点の制約として挙げています。
 - ジェネリックな型を可変参照で具体化すること（`fn id<T>(x: T) -> T` を `&mut` で呼ぶなど）は扱えません。
 
 標準ライブラリや外部の crate の関数のうち、Aeneas がモデルを持たないものは axiom になります。証明がそれらに依存する場合は、Lean 側でモデルを書く必要があります。
+
+## 「検査」と「証明」の書き分けと `Lean 対象外` の規則
+
+- **検査（モデル検査・MBT・PBT）**: `quint verify --backend veil` の `#model_check compiled` は有限モデルの全到達状態をたどる網羅検査であり、Lean カーネルによる証明ではありません。Apalache（`--max-steps` / `--inductive-invariant`）も SMT ソルバを信頼する検査です。
+- **証明（Lean カーネル証明）**: Charon＋Aeneas＋`lake build --wfail` による Rust 実装の証明、`crates/quint-lean`＋`#check_quint_proofs` による Quint 仕様の証明、および Veil `--proofs`（`--trust-smt` なし）が Lean 4 カーネルの検査した証明です。
+- **`Lean 対象外` の厳格 4 類と allowlist**: PR 本文・コミットで自己申告できるのは `concurrency-async`・`ffi-unsafe-io`・`ci-docs-non-decider`・`thin-delegation-only` の 4 類のみ（書式: `Lean 対象外: <分類> | \`<file:line>\` | <理由> | 代替検証: \`<パス>\``）です。`aeneas-unsupported` の自己申告は拒否し、既存の真のツールチェーン制約は [lean-allowlist.tsv](lean-allowlist.tsv) で追跡 issue と代替検証を明示して管理します。

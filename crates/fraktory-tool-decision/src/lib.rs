@@ -53,6 +53,7 @@
 #![no_std]
 
 pub mod gate;
+pub mod local_gate;
 pub mod merge_pr;
 pub mod mutate_model;
 pub mod workflow;

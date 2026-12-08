@@ -412,7 +412,7 @@ Veil の要約は、到達状態数 `3360`、終了コード `0`、文の形が�
 
 ## Spark での PR 前の Rust 検査（heavy-queue-remote-check）
 
-手元の Mac の `heavy-queue` の待ちを減らすため、PR 前の Rust の検査を `heavy-queue-remote-check` で DGX Spark の使い捨てコンテナに流せます。3つの層に従い、入口は `mise.toml` の `check` タスク（`run = "cargo xtask check"`）、実行は `xtask/src/check.rs`、Spark 側の設定は `.heavy-queue/remote-check.toml`（`command = "cargo xtask check"`、`image = "fraktor-rs"`）に置きます。
+手元の Mac の `heavy-queue` の待ちを減らすため、PR 前の Rust の検査（Phase 1）を `heavy-queue-remote-check` で DGX Spark の使い捨てコンテナに流せます。3つの層に従い、入口は `mise.toml` の `check` タスク（`run = "cargo xtask check"`）、実行は `xtask/src/check.rs`、判断は `crates/fraktory-tool-decision/src/local_gate/`、Spark 側の設定は `.heavy-queue/remote-check.toml`（`command = "cargo xtask check --phase1"`、`image = "fraktor-rs"`）に置きます。
 
 ### 流し方と動き
 
@@ -436,4 +436,14 @@ cargo xtask check [--priority <kind>:#<issue>]
 | Spark（`fraktor-rs` イメージ） | `mise run check`（`cargo xtask check`） | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、Quint を使わないワークスペースのテスト（`cargo test --workspace --locked -- --skip _match_model --skip _matches_model`）、要求の追跡と負の対照（`scripts/trace-requirements.sh`・`scripts/test-trace-requirements.sh`）、Attractor 仕様の節の照合（`scripts/attractor-spec-sections.sh`）、pre-push フック（`scripts/test-pre-push.sh`）、TAKT 生成物（`node scripts/takt-generate.mjs --check`）、`scripts/takt/test-merge-pr.sh`、`scripts/test-mutate-model-changes.sh`、`cargo xtask workflow-triggers` |
 | Mac（`heavy-queue run --`） | `mise run syn-check`・`test-syn-check`、`mise run test-model`、`mise run test-takt-gate-base`、`npm run check:aislop` | `syn-check`（イメージに未収録）、Quint を使う MBT テスト（イメージに `quint` が無い）、`mise` を呼ぶ `test-gate-base`、Aislop（Node 24 と `npm ci` が要る） |
 | Mac（`heavy-queue run --kind apalache --`） | `mise run verify-model`、`mise run mutate-model` | Apalache を使うモデル検査と変異検査 |
-| Mac（`heavy-queue run --kind lean --`） | `mise run verify-lean`、`mise run lean-build`、`mise run quint-lean` | Charon・Aeneas・Lean の変換と証明検査 |
+| Mac（`heavy-queue run --kind lean --`） | `mise run verify-lean`、`mise run lean-build`、`mise run quint-lean`、`cargo xtask veil-check` | Charon・Aeneas・Lean の変換と証明検査、`quint-lean` 照合、Veil 全状態検査（`elan` 実体ディレクトリを解決） |
+
+## ローカル形式検証ゲートと Fail Closed（#107 第 1 段）
+
+`cargo xtask check` と `.githooks/pre-push` の判断は、`models/tooling/local_gate.qnt` → `crates/fraktory-tool-decision/src/local_gate/`（`plan`・`mode`・`evidence`）→ `local_gate_mbt.rs` → `verification/lean/FraktoryVerification/Tooling/LocalGate.lean` の 3 層で構成します。
+
+- **ホスト側フェーズ分離オーケストレーション**: ホスト側（`heavy-queue` の札の外）から Phase 1（Spark の `heavy-queue-remote-check` または Mac `heavy-queue run --` の `--phase1`）→ Phase 2（`val invariant` 予約語検査、`check-model`、MBT、`heavy-queue-quint-verify` または `--kind apalache` の `verify-model`）→ Phase 3（`--kind lean` の `quint-lean check`、`verify-lean check-generated`、`lean-build`、`quint-lean itf`）→ Phase 4（`--kind lean` の `veil-check`）→ `formal-evidence` の順に実行します。
+- **Fail Closed**: 非 CI のローカル実行で `heavy-queue` や対象フェーズに必要な道具（`quint`・`lake`・`elan`）が不在の場合はスキップや直接実行へフォールバックせず、終了コード 2 で停止します。また `GITHUB_ACTIONS=true` が未設定のまま `CI=1` や内部ガード環境変数（`FRAKTORY_CHECK_QUEUED`・`FRAKTORY_APALACHE_SLOT`・`FRAKTORY_LEAN_SLOT`・空の `FRAKTORY_HEAVY_QUEUE`）を指定した迂回も終了コード 2 で拒否します。
+- **`.githooks/pre-push`（案 A）**: 既存の `refs/heads/main` 直接 push 禁止を維持しつつ、feature branch への push 時に `cargo xtask check --pre-push`（`check-model`＋MBT＋`quint-lean check`＋`verify-lean check-generated`＋`formal-evidence` の軽量差分ゲート）を自動実行します。`cargo xtask check` の冒頭でも `.githooks/pre-push` の導入有無を検査し、未導入時は導入ガイド付きで終了コード 2 を返します（GitHub Actions CI と Spark コンテナ内は対象外）。
+- **`veil-check` の保護**: `xtask/src/weekly.rs` の `veil-check` は `PATH` または `$HOME/.elan/bin` から `elan` の実体ディレクトリを解決し、ローカルでは `heavy-queue run --kind lean` で包んで実行します（`elan` や `heavy-queue` 不在時は終了コード 2）。
+- **`Lean 対象外` の厳格 4 類と明示 allowlist**: 本番 Rust（`crates/*/src/**`・`tools/*/src/**`）の変更に対する `formal-evidence` 検査で自己申告できる分類は `concurrency-async`・`ffi-unsafe-io`・`ci-docs-non-decider`・`thin-delegation-only` の 4 類のみです。`aeneas-unsupported` の自己申告は機械拒否され、真のツールチェーン制約は追跡 issue と代替検証付きで [lean-allowlist.tsv](lean-allowlist.tsv) に登録して管理します。

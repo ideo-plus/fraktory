@@ -1,0 +1,432 @@
+//! Formal verification evidence checks (`formal-evidence`) and Quint reserved-keyword checks (`check-qnt-reserved`).
+//!
+//! All pure decisions live in `fraktory_tool_decision::local_gate::evidence` and `local_gate::plan`.
+//! This module reads files, git diffs, `docs/lean-allowlist.tsv`, `scripts/verify-lean.sh`, and PR/commit text.
+
+use std::{
+  env, fs,
+  path::{Path, PathBuf},
+  process::{Command, ExitCode},
+};
+
+use fraktory_tool_decision::local_gate::{
+  evidence::{
+    self, has_reserved_val_invariant, parse_exemption_line, EvidenceInput, EvidenceOutcome, ExemptionParse,
+    ExemptionRecord,
+  },
+  plan::is_prod_rust,
+};
+
+use crate::quint_lean;
+
+const EVIDENCE_USAGE: &str = "使い方: cargo xtask formal-evidence [--base <ref>] [--pr-body-file <path>]";
+const RESERVED_USAGE: &str = "使い方: cargo xtask check-qnt-reserved [<ディレクトリ>]";
+const ALLOWLIST_REL: &str = "docs/lean-allowlist.tsv";
+const VERIFY_LEAN_REL: &str = "scripts/verify-lean.sh";
+
+struct AllowlistEntry {
+  path: String,
+  alt_verification: String,
+}
+
+/// Runs `cargo xtask formal-evidence`.
+pub(crate) fn run_evidence(args: &[String]) -> ExitCode {
+  let mut base: Option<String> = None;
+  let mut pr_body_file: Option<PathBuf> = env::var_os("PR_BODY_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
+  let mut i = 0;
+  while i < args.len() {
+    match args[i].as_str() {
+      | "--base" => {
+        if i + 1 >= args.len() || args[i + 1].is_empty() {
+          eprintln!("{EVIDENCE_USAGE}");
+          return ExitCode::from(2);
+        }
+        base = Some(args[i + 1].clone());
+        i += 2;
+      },
+      | "--pr-body-file" => {
+        if i + 1 >= args.len() || args[i + 1].is_empty() {
+          eprintln!("{EVIDENCE_USAGE}");
+          return ExitCode::from(2);
+        }
+        pr_body_file = Some(PathBuf::from(&args[i + 1]));
+        i += 2;
+      },
+      | _ => {
+        eprintln!("{EVIDENCE_USAGE}");
+        return ExitCode::from(2);
+      },
+    }
+  }
+  let root = match quint_lean::repository_root() {
+    | Ok(dir) => dir,
+    | Err(error) => {
+      eprintln!("{error}");
+      return ExitCode::from(2);
+    },
+  };
+  let changed = match collect_changed_files(&root, base.as_deref()) {
+    | Ok(files) => files,
+    | Err(error) => {
+      eprintln!("formal-evidence: 変更ファイル一覧を取得できない: {error}");
+      return ExitCode::from(2);
+    },
+  };
+  check_evidence_for_files(&root, &changed, pr_body_file.as_deref(), base.as_deref())
+}
+
+/// Runs `cargo xtask check-qnt-reserved`.
+pub(crate) fn run_check_reserved(args: &[String]) -> ExitCode {
+  let target = match args {
+    | [] => match quint_lean::repository_root() {
+      | Ok(root) => root.join("models"),
+      | Err(error) => {
+        eprintln!("{error}");
+        return ExitCode::from(2);
+      },
+    },
+    | [dir] => PathBuf::from(dir),
+    | _ => {
+      eprintln!("{RESERVED_USAGE}");
+      return ExitCode::from(2);
+    },
+  };
+  match check_reserved_in_dir(&target) {
+    | Ok(()) => ExitCode::SUCCESS,
+    | Err(message) => {
+      eprintln!("{message}");
+      ExitCode::from(2)
+    },
+  }
+}
+
+/// Checks all `.qnt` files under `dir` for the Veil-colliding `val invariant` declaration.
+pub(crate) fn check_reserved_in_dir(dir: &Path) -> Result<(), String> {
+  if !dir.exists() {
+    return Err(format!("check-qnt-reserved: ディレクトリが存在しません: {}", dir.display()));
+  }
+  let mut qnt_files = Vec::new();
+  collect_qnt_files(dir, &mut qnt_files)?;
+  let mut violations = Vec::new();
+  for file in qnt_files {
+    let bytes = fs::read(&file).map_err(|e| format!("{} を読めない: {e}", file.display()))?;
+    if has_reserved_val_invariant(&bytes) {
+      violations.push(file.display().to_string());
+    }
+  }
+  if !violations.is_empty() {
+    return Err(format!(
+      "Quint 0.35.0 Veil `--proofs` 予約語衝突を検知しました（`val invariant` は禁止です。モデル固有の不変条件名を使ってください）:\n  - {}",
+      violations.join("\n  - ")
+    ));
+  }
+  Ok(())
+}
+
+fn collect_qnt_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+  if dir.is_file() {
+    if dir.extension().is_some_and(|ext| ext == "qnt") {
+      out.push(dir.to_path_buf());
+    }
+    return Ok(());
+  }
+  let entries = fs::read_dir(dir).map_err(|e| format!("{} を読めない: {e}", dir.display()))?;
+  for entry in entries {
+    let entry = entry.map_err(|e| format!("ディレクトリ項目を読めない: {e}"))?;
+    let path = entry.path();
+    if path.is_dir() {
+      collect_qnt_files(&path, out)?;
+    } else if path.extension().is_some_and(|ext| ext == "qnt") {
+      out.push(path);
+    }
+  }
+  Ok(())
+}
+
+/// Collects changed files from `base...HEAD` plus staged, unstaged, and untracked files.
+pub(crate) fn collect_changed_files(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
+  let mut files = Vec::new();
+  let resolved_base = base.map(str::to_owned).or_else(|| resolve_default_base(root));
+
+  if let Some(base_ref) = resolved_base {
+    let diff = Command::new("git")
+      .args(["diff", "--name-only", "-z", &format!("{base_ref}...HEAD")])
+      .current_dir(root)
+      .output()
+      .map_err(|e| format!("git diff: {e}"))?;
+    if diff.status.success() {
+      append_nul_paths(&diff.stdout, &mut files);
+    }
+  }
+
+  for git_args in [
+    &["diff", "--name-only", "-z"][..],
+    &["diff", "--cached", "--name-only", "-z"][..],
+    &["ls-files", "--others", "--exclude-standard", "-z"][..],
+  ] {
+    let out =
+      Command::new("git").args(git_args).current_dir(root).output().map_err(|e| format!("git {:?}: {e}", git_args))?;
+    if out.status.success() {
+      append_nul_paths(&out.stdout, &mut files);
+    }
+  }
+
+  files.sort();
+  files.dedup();
+  Ok(files)
+}
+
+fn resolve_default_base(root: &Path) -> Option<String> {
+  for candidate in ["origin/main", "main"] {
+    let ok = Command::new("git")
+      .args(["rev-parse", "--verify", "-q", candidate])
+      .current_dir(root)
+      .output()
+      .is_ok_and(|out| out.status.success());
+    if ok {
+      return Some(candidate.to_owned());
+    }
+  }
+  None
+}
+
+fn append_nul_paths(bytes: &[u8], out: &mut Vec<String>) {
+  for slice in bytes.split(|b| *b == 0) {
+    if slice.is_empty() {
+      continue;
+    }
+    if let Ok(text) = std::str::from_utf8(slice) {
+      out.push(text.to_owned());
+    }
+  }
+}
+
+/// Validates formal verification evidence for `changed_files`.
+pub(crate) fn check_evidence_for_files(
+  root: &Path,
+  changed_files: &[String],
+  pr_body_file: Option<&Path>,
+  base: Option<&str>,
+) -> ExitCode {
+  let prod_files: Vec<&String> = changed_files.iter().filter(|p| is_prod_rust(p.as_bytes(), 0, p.len())).collect();
+  let prod_rust_changed = !prod_files.is_empty();
+
+  let allowlist = match load_allowlist(root) {
+    | Ok(entries) => entries,
+    | Err(error) => {
+      eprintln!("formal-evidence: {ALLOWLIST_REL} の検証に失敗しました: {error}");
+      return ExitCode::from(2);
+    },
+  };
+  let verified_prefixes = load_verify_lean_prefixes(root);
+
+  let declaration_text = match load_declaration_text(root, pr_body_file, base) {
+    | Ok(text) => text,
+    | Err(error) => {
+      eprintln!("formal-evidence: 宣言テキストを読めない: {error}");
+      return ExitCode::from(2);
+    },
+  };
+
+  let mut valid_exempt_paths: Vec<String> = Vec::new();
+  let mut invalid_reasons: Vec<String> = Vec::new();
+
+  for (idx, line) in declaration_text.lines().enumerate() {
+    match parse_exemption_line(line.as_bytes()) {
+      | ExemptionParse::NotDeclaration => {},
+      | ExemptionParse::RejectedAeneasUnsupported => {
+        invalid_reasons.push(format!(
+          "行 {}: `aeneas-unsupported` は自己申告できません。追跡 issue と代替検証付きで `{ALLOWLIST_REL}` に登録してください",
+          idx + 1
+        ));
+      },
+      | ExemptionParse::InvalidCategory => {
+        invalid_reasons.push(format!(
+          "行 {}: `Lean 対象外` の分類が不正です（許可: concurrency-async / ffi-unsafe-io / ci-docs-non-decider / thin-delegation-only）",
+          idx + 1
+        ));
+      },
+      | ExemptionParse::InvalidLocation => {
+        invalid_reasons.push(format!("行 {}: `<file:line>` の形式が不正です", idx + 1));
+      },
+      | ExemptionParse::EmptyReason => {
+        invalid_reasons.push(format!("行 {}: 理由が空またはプレースホルダです", idx + 1));
+      },
+      | ExemptionParse::InvalidAltVerification => {
+        invalid_reasons.push(format!("行 {}: 代替検証（`代替検証: <パス>`）が不正です", idx + 1));
+      },
+      | ExemptionParse::Valid(ExemptionRecord { path_start, path_end, alt_start, alt_end, .. }) => {
+        let rel_path = &line[path_start..path_end];
+        let alt_path = &line[alt_start..alt_end];
+        let full_path = root.join(rel_path);
+        let full_alt = root.join(alt_path);
+        if !full_path.is_file() {
+          invalid_reasons.push(format!("行 {}: 対象ファイルが存在しません: {rel_path}", idx + 1));
+        } else if !full_alt.exists() {
+          invalid_reasons.push(format!("行 {}: 代替検証パスが存在しません: {alt_path}", idx + 1));
+        } else {
+          valid_exempt_paths.push(rel_path.to_owned());
+        }
+      },
+    }
+  }
+
+  let has_invalid_exemption = !invalid_reasons.is_empty();
+  let mut uncovered_without_exemption = Vec::new();
+  let mut all_covered_by_verification = true;
+
+  for file in &prod_files {
+    let in_verify = is_covered_by_verification(file, &verified_prefixes, &allowlist);
+    if !in_verify {
+      all_covered_by_verification = false;
+      if !valid_exempt_paths.iter().any(|p| p == *file) {
+        uncovered_without_exemption.push((*file).clone());
+      }
+    }
+  }
+
+  let has_valid_exemption =
+    !prod_files.is_empty() && uncovered_without_exemption.is_empty() && !all_covered_by_verification;
+  let input = EvidenceInput {
+    prod_rust_changed,
+    covered_by_verification: all_covered_by_verification,
+    has_valid_exemption,
+    has_invalid_exemption,
+  };
+
+  match evidence::decide(&input) {
+    | EvidenceOutcome::NotRequired | EvidenceOutcome::Passed => ExitCode::SUCCESS,
+    | EvidenceOutcome::RejectedInvalidExemption => {
+      eprintln!("formal-evidence: 不正な `Lean 対象外` 宣言を拒否しました:");
+      for reason in &invalid_reasons {
+        eprintln!("  - {reason}");
+      }
+      ExitCode::from(2)
+    },
+    | EvidenceOutcome::RejectedUncovered => {
+      eprintln!(
+        "formal-evidence: 本番 Rust ファイルが Lean 検証対象・`{ALLOWLIST_REL}`・有効な `Lean 対象外` 宣言のいずれにも含まれていません:"
+      );
+      for file in &uncovered_without_exemption {
+        eprintln!("  - {file}");
+      }
+      eprintln!(
+        "対処: `scripts/verify-lean.sh` に変換起点を追加して Lean 証明を書くか、PR 本文/コミットに厳格 4 類の `Lean 対象外:` 宣言を記載してください。"
+      );
+      ExitCode::from(2)
+    },
+  }
+}
+
+fn load_allowlist(root: &Path) -> Result<Vec<AllowlistEntry>, String> {
+  let path = root.join(ALLOWLIST_REL);
+  if !path.is_file() {
+    return Ok(Vec::new());
+  }
+  let text = fs::read_to_string(&path).map_err(|e| format!("読めない: {e}"))?;
+  let mut entries = Vec::new();
+  for (idx, line) in text.lines().enumerate() {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') || (idx == 0 && trimmed.starts_with("path\t")) {
+      continue;
+    }
+    let cols: Vec<&str> = line.split('\t').collect();
+    if cols.len() != 4 || cols.iter().any(|c| c.trim().is_empty()) {
+      return Err(format!(
+        "行 {} は 4 列（path, issue, alt_verification, reason）の TSV である必要があります",
+        idx + 1
+      ));
+    }
+    let alt = cols[2].trim();
+    if !root.join(alt).exists() {
+      return Err(format!("行 {} の代替検証パスが存在しません: {alt}", idx + 1));
+    }
+    entries.push(AllowlistEntry { path: cols[0].trim().to_owned(), alt_verification: alt.to_owned() });
+  }
+  Ok(entries)
+}
+
+fn load_verify_lean_prefixes(root: &Path) -> Vec<String> {
+  let Ok(text) = fs::read_to_string(root.join(VERIFY_LEAN_REL)) else {
+    return Vec::new();
+  };
+  let mut prefixes = Vec::new();
+  for line in text.lines() {
+    let trimmed = line.trim();
+    let Some(quoted) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
+      continue;
+    };
+    let clean = quoted.trim_start_matches("{impl ").trim_end_matches('}');
+    let target = clean.rsplit(" for ").next().unwrap_or(clean);
+    let mut parts = target.split("::");
+    let Some(crate_name) = parts.next() else {
+      continue;
+    };
+    let crate_dir = crate_name.replace('_', "-");
+    let rest: Vec<&str> = parts.collect();
+    if rest.is_empty() {
+      continue;
+    }
+    // Map module segments (all lowercase segments before any type/fn or last segment) to file/dir prefixes.
+    let mut mod_segs = Vec::new();
+    for seg in &rest {
+      if seg.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+        break;
+      }
+      mod_segs.push(*seg);
+    }
+    // Register both the exact module file and parent module dir so sibling files in the same verified module match.
+    for len in (1..=mod_segs.len()).rev() {
+      let joined = mod_segs[..len].join("/");
+      prefixes.push(format!("crates/{crate_dir}/src/{joined}.rs"));
+      prefixes.push(format!("crates/{crate_dir}/src/{joined}/"));
+    }
+    prefixes.push(format!("crates/{crate_dir}/src/lib.rs"));
+  }
+  prefixes.sort();
+  prefixes.dedup();
+  prefixes
+}
+
+fn is_covered_by_verification(file: &str, verified_prefixes: &[String], allowlist: &[AllowlistEntry]) -> bool {
+  if verified_prefixes.iter().any(
+    |prefix| {
+      if prefix.ends_with('/') {
+        file.starts_with(prefix)
+      } else {
+        file == prefix
+      }
+    },
+  ) {
+    return true;
+  }
+  allowlist.iter().any(|entry| {
+    let _ = &entry.alt_verification;
+    if entry.path.ends_with('/') {
+      file.starts_with(&entry.path)
+    } else {
+      file == entry.path
+    }
+  })
+}
+
+fn load_declaration_text(root: &Path, pr_body_file: Option<&Path>, base: Option<&str>) -> Result<String, String> {
+  if let Some(path) = pr_body_file {
+    return fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
+  }
+  let resolved_base = base.map(str::to_owned).or_else(|| resolve_default_base(root));
+  let range = match resolved_base {
+    | Some(base_ref) => format!("{base_ref}..HEAD"),
+    | None => "HEAD~1..HEAD".to_owned(),
+  };
+  let out = Command::new("git")
+    .args(["log", "--format=%B", &range])
+    .current_dir(root)
+    .output()
+    .map_err(|e| format!("git log: {e}"))?;
+  if out.status.success() {
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+  } else {
+    Ok(String::new())
+  }
+}
