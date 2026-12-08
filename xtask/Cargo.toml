@@ -4,7 +4,18 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 license.workspace = true
+default-run = "xtask"
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+
+[[bin]]
+name = "merge-pr-gh-stub"
+path = "src/bin/merge_pr_gh_stub/main.rs"
 
 [dependencies]
 fraktory-tool-decision = { path = "../crates/fraktory-tool-decision" }
 quint-lean = { path = "../crates/quint-lean" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
