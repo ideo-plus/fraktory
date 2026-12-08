@@ -132,6 +132,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
         run: cargo xtask formal-evidence --merge-group-base "$MERGE_GROUP_BASE"
       - name: Check Quint mutant definitions
         run: mise run check-mutant-definitions

@@ -808,3 +808,73 @@ printf '%s' "$GH_STUB_BODY"
     .expect("merge-group valid pr");
   assert!(out_valid.status.success(), "valid merge_group PR declaration must pass:\n{}", combined_output(&out_valid));
 }
+
+#[test]
+fn merge_group_formal_evidence_falls_back_to_commit_subject_pr_and_fails_closed_when_unavailable() {
+  let repo = TempRepo::new("merge-group-fallback");
+  let base_sha =
+    String::from_utf8(git_cmd().args(["rev-parse", "HEAD"]).current_dir(&repo.dir).output().expect("rev-parse").stdout)
+      .expect("utf8")
+      .trim()
+      .to_owned();
+
+  run_ok(git_cmd().args(["checkout", "-q", "-b", "merge-group-squash"]).current_dir(&repo.dir), "checkout squash");
+  repo.write_file("crates/fraktory-demo/src/uncovered.rs", "pub fn mg_sq() -> u32 { 7 }\n");
+  run_ok(git_cmd().args(["add", "-A"]).current_dir(&repo.dir), "git add");
+  run_ok(
+    git_cmd()
+      .args(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "feat(demo): squash commit (#114)"])
+      .current_dir(&repo.dir),
+    "commit squash",
+  );
+
+  let bin_dir = repo.dir.join("bin");
+  fs::create_dir_all(&bin_dir).expect("mkdir bin");
+  let gh_stub = bin_dir.join("gh");
+  write_executable(
+    &gh_stub,
+    r#"#!/bin/sh
+endpoint=$2
+case "$endpoint" in
+  */commits/*/pulls)
+    printf '[]'
+    ;;
+  */pulls/114)
+    if [ -n "$GH_PR_FAIL" ]; then
+      echo "HTTP 500 Internal Server Error" >&2
+      exit 1
+    fi
+    printf '%s' "$GH_PR_BODY"
+    ;;
+  *)
+    echo "unexpected endpoint: $endpoint" >&2
+    exit 1
+    ;;
+esac
+"#,
+  );
+  let path_env = format!("{}:{}", bin_dir.display(), env::var("PATH").unwrap_or_default());
+
+  // 1. commits/{sha}/pulls returns [] -> falls back to subject (#114) -> pulls/114 succeeds and passes.
+  let valid_pr = r#"{"number": 114, "body": "Lean 対象外: thin-delegation-only | `crates/fraktory-demo/src/uncovered.rs:1` | thin wrapper only | 代替検証: `crates/fraktory-demo/tests/demo_mbt.rs`"}"#;
+  let out_ok = repo
+    .xtask_cmd(&["formal-evidence", "--merge-group-base", &base_sha])
+    .env("PATH", &path_env)
+    .env("GITHUB_REPOSITORY", "ideo-plus/fraktory")
+    .env("GH_PR_BODY", valid_pr)
+    .env_remove("MERGE_GROUP_HEAD_REF")
+    .output()
+    .expect("merge-group fallback ok");
+  assert!(out_ok.status.success(), "subject fallback to pulls/114 must pass:\n{}", combined_output(&out_ok));
+
+  // 2. Fallback pulls/114 API failure still fails closed with exit 2.
+  let out_api_fail = repo
+    .xtask_cmd(&["formal-evidence", "--merge-group-base", &base_sha])
+    .env("PATH", &path_env)
+    .env("GITHUB_REPOSITORY", "ideo-plus/fraktory")
+    .env("GH_PR_FAIL", "1")
+    .env_remove("MERGE_GROUP_HEAD_REF")
+    .output()
+    .expect("merge-group fallback api fail");
+  assert_eq!(out_api_fail.status.code(), Some(2), "fallback API error must fail closed with exit 2");
+}

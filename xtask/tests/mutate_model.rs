@@ -339,3 +339,35 @@ fn check_definitions_passes_valid_and_rejects_broken_from_or_typecheck() {
     text(&out_type.stderr)
   );
 }
+
+#[test]
+fn check_definitions_auto_discovers_all_mutants_json_and_fails_on_broken_or_empty() {
+  // 1. Empty models/ (no *.mutants.json) fails closed.
+  let empty_repo = Repo::new("check-def-empty", SPEC, &definition(&rejected_mutants()));
+  let out_empty = empty_repo.run(&["mutate-model", "--check-definitions"]);
+  assert_ne!(out_empty.status.code(), Some(0));
+  assert!(
+    text(&out_empty.stderr).contains("models/ 配下に *.mutants.json が見つからない"),
+    "expected fail-closed empty error, got: {}",
+    text(&out_empty.stderr)
+  );
+
+  // 2. Valid *.mutants.json under models/ is auto-discovered and passes.
+  let ok_repo = Repo::new("check-def-discover", SPEC, &definition(&rejected_mutants()));
+  fs::write(ok_repo.dir.join("models/m.mutants.json"), definition(&rejected_mutants())).expect("write m.mutants.json");
+  let out_ok = ok_repo.run(&["mutate-model", "--check-definitions"]);
+  assert_eq!(out_ok.status.code(), Some(0), "stderr: {}", text(&out_ok.stderr));
+  assert!(text(&out_ok.stdout).contains("定義整合 OK: models/m.mutants.json"));
+
+  // 3. A newly added broken *.mutants.json in a nested directory is auto-discovered and rejected.
+  fs::create_dir_all(ok_repo.dir.join("models/nested")).expect("mkdir nested");
+  let broken = definition(&[mutant(1, "TYPECHECK-FAIL", &["i1", "i2"], "a", "f1")]);
+  fs::write(ok_repo.dir.join("models/nested/new.mutants.json"), broken).expect("write broken");
+  let out_broken = ok_repo.run(&["mutate-model", "--check-definitions"]);
+  assert_ne!(out_broken.status.code(), Some(0));
+  assert!(
+    text(&out_broken.stderr).contains("変異の写しが型検査に通らない"),
+    "expected auto-discovered broken file to fail, got: {}",
+    text(&out_broken.stderr)
+  );
+}

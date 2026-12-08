@@ -659,8 +659,56 @@ fn workflow_yaml_files_have_no_duplicate_mapping_keys() {
   assert!(checked >= 4, "expected to check workflow files, got {checked}");
 }
 
+/// Returns true only when `lines` (a job body) declares an active, uncommented `pull-requests: read`
+/// entry inside its `permissions:` mapping.
+fn job_grants_pull_requests_read(lines: &[&str]) -> bool {
+  let mut perm_indent: Option<usize> = None;
+  for raw_line in lines {
+    let trimmed = raw_line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+      continue;
+    }
+    let indent = raw_line.bytes().take_while(|&b| b == b' ').count();
+    let without_comment = trimmed.split('#').next().unwrap_or("").trim();
+    if let Some(p_indent) = perm_indent {
+      if indent <= p_indent {
+        perm_indent = None;
+      } else if let Some((k, v)) = without_comment.split_once(':') {
+        if k.trim() == "pull-requests" && v.trim() == "read" {
+          return true;
+        }
+      }
+    }
+    if perm_indent.is_none() && without_comment == "permissions:" {
+      perm_indent = Some(indent);
+    }
+  }
+  false
+}
+
 #[test]
 fn all_callers_of_ci_reusable_workflow_grant_pull_requests_read() {
+  // Negative controls: commented-out lines or entries outside `permissions:` must be rejected.
+  assert!(!job_grants_pull_requests_read(&[
+    "    permissions:",
+    "      contents: read",
+    "      # pull-requests: read",
+    "    uses: ./.github/workflows/ci.yml",
+  ]));
+  assert!(!job_grants_pull_requests_read(&[
+    "    env:",
+    "      pull-requests: read",
+    "    permissions:",
+    "      contents: read",
+    "    uses: ./.github/workflows/ci.yml",
+  ]));
+  assert!(job_grants_pull_requests_read(&[
+    "    permissions:",
+    "      contents: read",
+    "      pull-requests: read # needed for merge_group",
+    "    uses: ./.github/workflows/ci.yml",
+  ]));
+
   let workflows_dir = root().join(".github/workflows");
   let mut callers = Vec::new();
 
@@ -676,10 +724,9 @@ fn all_callers_of_ci_reusable_workflow_grant_pull_requests_read() {
 
     let mut check_job = |job_name: &str, lines: &[&str]| {
       if lines.iter().any(|l| l.trim() == "uses: ./.github/workflows/ci.yml") {
-        let joined = lines.join("\n");
         assert!(
-          joined.contains("pull-requests: read"),
-          "{} job `{job_name}` calls ./.github/workflows/ci.yml without `pull-requests: read` permission",
+          job_grants_pull_requests_read(lines),
+          "{} job `{job_name}` calls ./.github/workflows/ci.yml without active `pull-requests: read` permission",
           path.display()
         );
         callers.push(format!("{}:{job_name}", path.file_name().unwrap().to_string_lossy()));

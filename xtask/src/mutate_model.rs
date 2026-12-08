@@ -36,12 +36,8 @@ use quint_lean::Json;
 
 use crate::{quint_lean::repository_root, quint_verify};
 
-const USAGE: &str = "使い方: cargo xtask mutate-model [--check-definitions] <変異の定義の JSON>...";
-const DEFAULT_DEFINITIONS: &[&str] = &[
-  "models/attractor/value_rules.mutants.json",
-  "models/tooling/gate.mutants.json",
-  "models/tooling/local_gate.mutants.json",
-];
+const USAGE: &str =
+  "使い方: cargo xtask mutate-model [--check-definitions [<変異の定義の JSON>...]] | <変異の定義の JSON>...";
 const PARSE_ITEM: &str = "parse";
 const DEFAULT_PACKAGE: &str = "fraktory-domain";
 const MBT_SEED: &str = "42";
@@ -65,7 +61,24 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
   if args[0] == "--check-definitions" {
     let owned: Vec<String>;
     let definitions: &[String] = if args.len() == 1 {
-      owned = DEFAULT_DEFINITIONS.iter().map(|s| (*s).to_owned()).collect();
+      let root = match repository_root() {
+        | Ok(dir) => dir,
+        | Err(message) => {
+          eprintln!("{message}");
+          return ExitCode::FAILURE;
+        },
+      };
+      owned = match discover_mutant_definitions(&root) {
+        | Ok(found) => found,
+        | Err(Stop::Definition(message)) => {
+          eprintln!("変異の定義の誤り: {message}");
+          return ExitCode::FAILURE;
+        },
+        | Err(Stop::Tool(message)) => {
+          eprintln!("{message}");
+          return ExitCode::FAILURE;
+        },
+      };
       &owned
     } else {
       &args[1..]
@@ -103,6 +116,37 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
   }
   ExitCode::SUCCESS
+}
+
+/// Recursively discovers all `*.mutants.json` files under `models/`, sorted lexicographically.
+fn discover_mutant_definitions(root: &Path) -> Result<Vec<String>, Stop> {
+  let models_dir = root.join("models");
+  if !models_dir.is_dir() {
+    return Err(Stop::Definition("models/ ディレクトリが存在しない".to_owned()));
+  }
+  let mut found = Vec::new();
+  collect_mutants_json(root, &models_dir, &mut found)?;
+  found.sort();
+  if found.is_empty() {
+    return Err(Stop::Definition("models/ 配下に *.mutants.json が見つからない".to_owned()));
+  }
+  Ok(found)
+}
+
+fn collect_mutants_json(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), Stop> {
+  let entries = fs::read_dir(dir).map_err(|e| Stop::Tool(format!("{}: {e}", dir.display())))?;
+  for entry in entries {
+    let entry = entry.map_err(|e| Stop::Tool(e.to_string()))?;
+    let path = entry.path();
+    if path.is_dir() {
+      collect_mutants_json(root, &path, out)?;
+    } else if path.file_name().and_then(|n| n.to_str()).is_some_and(|name| name.ends_with(".mutants.json")) {
+      let rel = path.strip_prefix(root).map_err(|e| Stop::Tool(e.to_string()))?;
+      let rel_str = rel.to_str().ok_or_else(|| Stop::Tool(format!("UTF-8 でないパス: {}", rel.display())))?;
+      out.push(rel_str.replace('\\', "/"));
+    }
+  }
+  Ok(())
 }
 
 /// Lightweight definition integrity check without Apalache or MBT.
