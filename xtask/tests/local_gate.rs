@@ -542,20 +542,36 @@ fn evidence_excludes_deleted_prod_rust_files_while_checking_existing_ones() {
   let empty_body = repo.dir.join("empty.md");
   fs::write(&empty_body, "cleanup\n").expect("write empty body");
 
-  // Deleting an unverified production Rust file alone must pass formal-evidence.
-  fs::remove_file(repo.dir.join("crates/fraktory-demo/src/lib.rs")).expect("remove lib.rs");
+  // Commit a truly uncovered production Rust file onto `main` first.
+  repo.write_file("crates/fraktory-demo/src/uncovered.rs", "pub fn old() -> u32 { 1 }\n");
+  run_ok(git_cmd().args(["add", "crates/fraktory-demo/src/uncovered.rs"]).current_dir(&repo.dir), "git add uncovered");
+  run_ok(
+    git_cmd()
+      .args(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "add uncovered on main"])
+      .current_dir(&repo.dir),
+    "commit uncovered on main",
+  );
+
+  // 1. Committed deletion of an uncovered production Rust file passes formal-evidence.
+  run_ok(git_cmd().args(["checkout", "-q", "-b", "feat-delete"]).current_dir(&repo.dir), "checkout feat-delete");
+  fs::remove_file(repo.dir.join("crates/fraktory-demo/src/uncovered.rs")).expect("remove uncovered.rs");
+  run_ok(git_cmd().args(["add", "-A", "crates/fraktory-demo/src/uncovered.rs"]).current_dir(&repo.dir), "stage delete");
+  run_ok(
+    git_cmd().args(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "delete uncovered"]).current_dir(&repo.dir),
+    "commit delete",
+  );
   let out_del_only = repo
     .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", empty_body.to_str().unwrap()])
     .output()
     .expect("formal-evidence deleted only");
   assert!(
     out_del_only.status.success(),
-    "deleting an unverified prod rust file must not fail:\n{}",
+    "committed deletion of uncovered prod rust file must pass:\n{}",
     combined_output(&out_del_only)
   );
 
-  // Adding an unverified production Rust file alongside the deletion must still fail.
-  repo.write_file("crates/fraktory-demo/src/unverified.rs", "pub fn added() -> u32 { 1 }\n");
+  // 2. Adding an uncovered production Rust file alongside the deletion still fails.
+  repo.write_file("crates/fraktory-demo/src/added_uncovered.rs", "pub fn added() -> u32 { 1 }\n");
   let out_del_and_add = repo
     .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", empty_body.to_str().unwrap()])
     .output()
@@ -563,7 +579,36 @@ fn evidence_excludes_deleted_prod_rust_files_while_checking_existing_ones() {
   assert_eq!(
     out_del_and_add.status.code(),
     Some(2),
-    "added unverified prod rust file must still fail:\n{}",
+    "added uncovered prod rust file must still fail:\n{}",
     combined_output(&out_del_and_add)
+  );
+
+  // 3. Committing a new uncovered file and then deleting it only in the working tree (uncommitted)
+  //    must NOT bypass evidence checks because HEAD still contains the uncovered file.
+  let repo_bypass = TempRepo::new("bypass-worktree-delete");
+  let bypass_body = repo_bypass.dir.join("empty.md");
+  fs::write(&bypass_body, "bypass attempt\n").expect("write empty body");
+  run_ok(git_cmd().args(["checkout", "-q", "-b", "feat-bypass"]).current_dir(&repo_bypass.dir), "checkout feat-bypass");
+  repo_bypass.write_file("crates/fraktory-demo/src/uncovered.rs", "pub fn sneaky() -> u32 { 1 }\n");
+  run_ok(
+    git_cmd().args(["add", "crates/fraktory-demo/src/uncovered.rs"]).current_dir(&repo_bypass.dir),
+    "git add sneaky",
+  );
+  run_ok(
+    git_cmd()
+      .args(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "commit uncovered"])
+      .current_dir(&repo_bypass.dir),
+    "commit sneaky",
+  );
+  fs::remove_file(repo_bypass.dir.join("crates/fraktory-demo/src/uncovered.rs")).expect("remove sneaky in worktree");
+  let out_bypass = repo_bypass
+    .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", bypass_body.to_str().unwrap()])
+    .output()
+    .expect("formal-evidence worktree delete bypass");
+  assert_eq!(
+    out_bypass.status.code(),
+    Some(2),
+    "uncommitted worktree deletion must not bypass HEAD evidence check:\n{}",
+    combined_output(&out_bypass)
   );
 }

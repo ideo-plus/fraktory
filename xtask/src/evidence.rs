@@ -145,6 +145,14 @@ fn collect_qnt_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
 
 /// Collects changed files from `base...HEAD` plus staged, unstaged, and untracked files.
 pub(crate) fn collect_changed_files(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
+  collect_git_changed_files(root, base, false)
+}
+
+fn collect_non_deleted_changed_files(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
+  collect_git_changed_files(root, base, true)
+}
+
+fn collect_git_changed_files(root: &Path, base: Option<&str>, exclude_deleted: bool) -> Result<Vec<String>, String> {
   let mut files = Vec::new();
   let base_ref = match base {
     | Some(explicit) => explicit.to_owned(),
@@ -152,21 +160,26 @@ pub(crate) fn collect_changed_files(root: &Path, base: Option<&str>) -> Result<V
       .ok_or_else(|| "比較基準（origin/main または main）を解決できない（--base で指定してください）".to_owned())?,
   };
 
-  let diff = Command::new("git")
-    .args(["diff", "--name-only", "-z", &format!("{base_ref}...HEAD")])
-    .current_dir(root)
-    .output()
-    .map_err(|e| format!("git diff: {e}"))?;
+  let range = format!("{base_ref}...HEAD");
+  let mut base_args = vec!["diff", "--name-only", "-z"];
+  if exclude_deleted {
+    base_args.push("--diff-filter=d");
+  }
+  base_args.push(&range);
+  let diff = Command::new("git").args(&base_args).current_dir(root).output().map_err(|e| format!("git diff: {e}"))?;
   if !diff.status.success() {
     return Err(format!("git diff {base_ref}...HEAD が失敗した: {}", String::from_utf8_lossy(&diff.stderr).trim()));
   }
   append_nul_paths(&diff.stdout, &mut files)?;
 
-  for git_args in [
-    &["diff", "--name-only", "-z"][..],
-    &["diff", "--cached", "--name-only", "-z"][..],
-    &["ls-files", "--others", "--exclude-standard", "-z"][..],
-  ] {
+  let wt_args: &[&str] =
+    if exclude_deleted { &["diff", "--name-only", "-z", "--diff-filter=d"] } else { &["diff", "--name-only", "-z"] };
+  let cached_args: &[&str] = if exclude_deleted {
+    &["diff", "--cached", "--name-only", "-z", "--diff-filter=d"]
+  } else {
+    &["diff", "--cached", "--name-only", "-z"]
+  };
+  for git_args in [wt_args, cached_args, &["ls-files", "--others", "--exclude-standard", "-z"][..]] {
     let out =
       Command::new("git").args(git_args).current_dir(root).output().map_err(|e| format!("git {:?}: {e}", git_args))?;
     if !out.status.success() {
@@ -212,8 +225,17 @@ pub(crate) fn check_evidence_for_files(
   pr_body_file: Option<&Path>,
   base: Option<&str>,
 ) -> ExitCode {
-  let prod_files: Vec<&String> =
-    changed_files.iter().filter(|p| is_prod_rust(p.as_bytes(), 0, p.len()) && root.join(p.as_str()).exists()).collect();
+  let non_deleted = match collect_non_deleted_changed_files(root, base) {
+    | Ok(files) => files,
+    | Err(error) => {
+      eprintln!("formal-evidence: 変更ファイル一覧を取得できない: {error}");
+      return ExitCode::from(2);
+    },
+  };
+  let prod_files: Vec<&String> = changed_files
+    .iter()
+    .filter(|p| is_prod_rust(p.as_bytes(), 0, p.len()) && non_deleted.binary_search(p).is_ok())
+    .collect();
   let prod_rust_changed = !prod_files.is_empty();
 
   let allowlist = match load_allowlist(root) {
