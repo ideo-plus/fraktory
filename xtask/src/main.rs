@@ -11,6 +11,7 @@ mod ci;
 mod command;
 mod evidence;
 mod gate;
+mod lean_audit;
 mod merge_pr;
 mod mutate_model;
 mod quint_lean;
@@ -20,10 +21,13 @@ mod weekly;
 mod workflow_triggers;
 
 const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] [--pre-push | --phase1 | --all] | \
-                     formal-evidence [--base <ref>] [--pr-body-file <path>] | check-qnt-reserved [<dir>] | \
+                     formal-evidence [--base <ref>] [--pr-body-file <path>] [--since <ts> --created-at <ts>] | \
+                     formal-evidence --merge-group-base <sha> | check-qnt-reserved [<dir>] | \
+                     lean-audit [--file <path> | --controls] | \
                      merge-pr [--dry-run] [<PR 番号>] | \
                      gate <red|rust|quint|qnt-mutants|lean|mutants> | \
-                     mutate-model <変異の定義の JSON>... | mutate-model-changes <イベント名> [<base>] | \
+                     mutate-model [--check-definitions] <変異の定義の JSON>... | \
+                     mutate-model-changes <イベント名> [<base>] | \
                      quint-lean <命令> | verify-model | quint-verify <quint verify の引数...> | workflow-triggers | \
                      ci-checkout <pull-request|merge-group> <base> <head> | \
                      lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット> | \
@@ -39,6 +43,7 @@ fn main() -> ExitCode {
     | Some("check") => check::run(&args.collect::<Vec<_>>()),
     | Some("formal-evidence") => evidence::run_evidence(&args.collect::<Vec<_>>()),
     | Some("check-qnt-reserved") => evidence::run_check_reserved(&args.collect::<Vec<_>>()),
+    | Some("lean-audit") => lean_audit::run(&args.collect::<Vec<_>>()),
     | Some("merge-pr") => merge_pr::run(&args.collect::<Vec<_>>()),
     | Some("gate") => gate::run(&args.collect::<Vec<_>>()),
     | Some("mutate-model") => mutate_model::run(&args.collect::<Vec<_>>()),

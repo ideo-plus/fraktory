@@ -36,7 +36,8 @@ use quint_lean::Json;
 
 use crate::{quint_lean::repository_root, quint_verify};
 
-const USAGE: &str = "使い方: cargo xtask mutate-model <変異の定義の JSON>...";
+const USAGE: &str =
+  "使い方: cargo xtask mutate-model [--check-definitions [<変異の定義の JSON>...]] | <変異の定義の JSON>...";
 const PARSE_ITEM: &str = "parse";
 const DEFAULT_PACKAGE: &str = "fraktory-domain";
 const MBT_SEED: &str = "42";
@@ -57,6 +58,46 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     eprintln!("{USAGE}");
     return ExitCode::from(2);
   }
+  if args[0] == "--check-definitions" {
+    let owned: Vec<String>;
+    let definitions: &[String] = if args.len() == 1 {
+      let root = match repository_root() {
+        | Ok(dir) => dir,
+        | Err(message) => {
+          eprintln!("{message}");
+          return ExitCode::FAILURE;
+        },
+      };
+      owned = match discover_mutant_definitions(&root) {
+        | Ok(found) => found,
+        | Err(Stop::Definition(message)) => {
+          eprintln!("変異の定義の誤り: {message}");
+          return ExitCode::FAILURE;
+        },
+        | Err(Stop::Tool(message)) => {
+          eprintln!("{message}");
+          return ExitCode::FAILURE;
+        },
+      };
+      &owned
+    } else {
+      &args[1..]
+    };
+    for definition in definitions {
+      match check_definition(definition) {
+        | Ok(()) => {},
+        | Err(Stop::Definition(message)) => {
+          eprintln!("変異の定義の誤り: {message}");
+          return ExitCode::FAILURE;
+        },
+        | Err(Stop::Tool(message)) => {
+          eprintln!("{message}");
+          return ExitCode::FAILURE;
+        },
+      }
+    }
+    return ExitCode::SUCCESS;
+  }
   if let Some(code) = quint_verify::enter_apalache_slot("mutate-model", args) {
     return code;
   }
@@ -75,6 +116,117 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
   }
   ExitCode::SUCCESS
+}
+
+/// Recursively discovers all `*.mutants.json` files under `models/`, sorted lexicographically.
+fn discover_mutant_definitions(root: &Path) -> Result<Vec<String>, Stop> {
+  let models_dir = root.join("models");
+  if !models_dir.is_dir() {
+    return Err(Stop::Definition("models/ ディレクトリが存在しない".to_owned()));
+  }
+  let mut found = Vec::new();
+  collect_mutants_json(root, &models_dir, &mut found)?;
+  found.sort();
+  if found.is_empty() {
+    return Err(Stop::Definition("models/ 配下に *.mutants.json が見つからない".to_owned()));
+  }
+  Ok(found)
+}
+
+fn collect_mutants_json(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), Stop> {
+  let entries = fs::read_dir(dir).map_err(|e| Stop::Tool(format!("{}: {e}", dir.display())))?;
+  for entry in entries {
+    let entry = entry.map_err(|e| Stop::Tool(e.to_string()))?;
+    let path = entry.path();
+    if path.is_dir() {
+      collect_mutants_json(root, &path, out)?;
+    } else if path.file_name().and_then(|n| n.to_str()).is_some_and(|name| name.ends_with(".mutants.json")) {
+      let rel = path.strip_prefix(root).map_err(|e| Stop::Tool(e.to_string()))?;
+      let rel_str = rel.to_str().ok_or_else(|| Stop::Tool(format!("UTF-8 でないパス: {}", rel.display())))?;
+      out.push(rel_str.replace('\\', "/"));
+    }
+  }
+  Ok(())
+}
+
+/// Lightweight definition integrity check without Apalache or MBT.
+/// Validates JSON schema, unguarded invariants, unique `replace.from` matches, and `quint typecheck` for every mutant.
+fn check_definition(definition_path: &str) -> Result<(), Stop> {
+  let root = repository_root().map_err(Stop::Tool)?;
+  let definition = load_definition(&root, definition_path)?;
+  let source = read(&root.join(&definition.spec))?;
+
+  let unguarded: Vec<&str> = definition
+    .invariants
+    .iter()
+    .filter(|name| !definition.mutants.iter().any(|mutant| mutant.violated_invariants.contains(name)))
+    .map(String::as_str)
+    .collect();
+  if !unguarded.is_empty() {
+    return Err(Stop::Definition(format!(
+      "どの変異にも違反を宣言されていない不変条件がある: {}",
+      unguarded.join(", ")
+    )));
+  }
+
+  let mut mutated_sources = Vec::with_capacity(definition.mutants.len());
+  for mutant in &definition.mutants {
+    mutated_sources.push(apply_replacement(&source, &mutant.from, &mutant.to)?);
+  }
+
+  let copy = copy_qnt_tree(&root, &definition.spec)?;
+  let base_typecheck = run_tool(Command::new("quint").args(["typecheck", &definition.spec]).current_dir(&copy.0))?;
+  if !base_typecheck.success {
+    return Err(Stop::Definition(format!(
+      "{}: 元のモデルが型検査に通らない:\n{}",
+      definition.spec, base_typecheck.output
+    )));
+  }
+
+  for (mutant, mutated) in definition.mutants.iter().zip(mutated_sources.iter()) {
+    write_mutant(&copy.0, &definition.spec, mutated)?;
+    let typecheck = run_tool(Command::new("quint").args(["typecheck", &definition.spec]).current_dir(&copy.0))?;
+    if !typecheck.success {
+      return Err(Stop::Definition(format!("{}: 変異の写しが型検査に通らない:\n{}", mutant.id, typecheck.output)));
+    }
+  }
+  println!("定義整合 OK: {definition_path}（変異 {} 件、quint typecheck 通過）", definition.mutants.len());
+  Ok(())
+}
+
+/// Copies the `.qnt` files needed for `quint typecheck` of `spec` into a temporary directory.
+fn copy_qnt_tree(root: &Path, spec: &str) -> Result<Scratch, Stop> {
+  let copy = Scratch::new("fraktory-check-def-")?;
+  let models_dir = root.join("models");
+  if models_dir.is_dir() {
+    copy_qnt_dir(root, &models_dir, &copy.0)?;
+  }
+  let spec_src = contained_path(root, spec)?;
+  if let Some(parent) = spec_src.parent() {
+    if !parent.starts_with(&models_dir) {
+      copy_qnt_dir(root, parent, &copy.0)?;
+    }
+  }
+  Ok(copy)
+}
+
+fn copy_qnt_dir(root: &Path, dir: &Path, dest_root: &Path) -> Result<(), Stop> {
+  let entries = fs::read_dir(dir).map_err(|e| Stop::Tool(format!("{}: {e}", dir.display())))?;
+  for entry in entries {
+    let entry = entry.map_err(|e| Stop::Tool(e.to_string()))?;
+    let path = entry.path();
+    if path.is_dir() {
+      copy_qnt_dir(root, &path, dest_root)?;
+    } else if path.extension().is_some_and(|ext| ext == "qnt") {
+      let rel = path.strip_prefix(root).map_err(|e| Stop::Tool(e.to_string()))?;
+      let target = dest_root.join(rel);
+      if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| Stop::Tool(format!("{}: {e}", parent.display())))?;
+      }
+      fs::copy(&path, &target).map_err(|e| Stop::Tool(format!("{}: {e}", rel.display())))?;
+    }
+  }
+  Ok(())
 }
 
 /// One mutant of the definition.
@@ -706,12 +858,12 @@ fn self_check(definition: &Definition, source: &str, observations: &[Observation
   }
 
   let absent = format!("{}\u{0}", first.from);
-  let repeated = "match";
   let count = |needle: &str| match Occurrence::of(source.as_bytes(), needle.as_bytes()) {
     | Occurrence::Once(_) => 1,
     | Occurrence::Times(count) => count,
     | Occurrence::EmptyNeedle => 0,
   };
+  let repeated = ["match", "pure", "val"].into_iter().find(|token| count(token) >= 2).unwrap_or("match");
   if count(&absent) != 0 || count(repeated) < 2 {
     failures.push("対照3: 0か所と2か所以上に当たる from を spec から作れない".to_owned());
   } else {

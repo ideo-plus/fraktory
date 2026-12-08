@@ -277,6 +277,16 @@ module workflow {
     "crates/fraktory-domain/Cargo.toml" -> ["crates", "fraktory-domain", "Cargo.toml"],
     "crates/fraktory-tool-decision/src/workflow.rs" -> ["crates", "fraktory-tool-decision", "src", "workflow.rs"],
     "crates/fraktory-tool-decision/tests/workflow.rs" -> ["crates", "fraktory-tool-decision", "tests", "workflow.rs"],
+    "crates/new-crate/src/lib.rs" -> ["crates", "new-crate", "src", "lib.rs"],
+    "crates/new-crate/Cargo.toml" -> ["crates", "new-crate", "Cargo.toml"],
+    "crates/new-crate/tests/it.rs" -> ["crates", "new-crate", "tests", "it.rs"],
+    "tools/req-trace/src/main.rs" -> ["tools", "req-trace", "src", "main.rs"],
+    "tools/req-trace/Cargo.toml" -> ["tools", "req-trace", "Cargo.toml"],
+    "tools/req-trace/tests/it.rs" -> ["tools", "req-trace", "tests", "it.rs"],
+    "Cargo.toml" -> ["Cargo.toml"],
+    "Cargo.lock" -> ["Cargo.lock"],
+    "rust-toolchain.toml" -> ["rust-toolchain.toml"],
+    "docs/lean-allowlist.tsv" -> ["docs", "lean-allowlist.tsv"],
     "verification/lean/FraktoryVerification.lean" -> ["verification", "lean", "FraktoryVerification.lean"],
     "verification/leanx/a.lean" -> ["verification", "leanx", "a.lean"],
     "mise.toml" -> ["mise.toml"],
@@ -293,12 +303,16 @@ module workflow {
     "docs/tooling.md" -> ["docs", "tooling.md"],
   )
 
+  // crates/<any>/src/**, crates/<any>/Cargo.toml, tools/<any>/src/**, tools/<any>/Cargo.toml に当たるか。
+  pure def isCrateOrToolRelevant(l: List[str]): bool =
+    l.length() >= 3 and (l[0] == "crates" or l[0] == "tools") and (l[2] == "src" or l[2] == "Cargo.toml")
+
   // Lean の検査に関係するパス。パスがこれと同じか、これの下にあれば関係する（git の pathspec と同じ）。
   pure val LEAN_RELEVANT: Set[List[str]] = Set(
-    ["crates", "fraktory-domain", "src"],
-    ["crates", "fraktory-domain", "Cargo.toml"],
-    ["crates", "fraktory-tool-decision", "src"],
-    ["crates", "fraktory-tool-decision", "Cargo.toml"],
+    ["Cargo.toml"],
+    ["Cargo.lock"],
+    ["rust-toolchain.toml"],
+    ["docs", "lean-allowlist.tsv"],
     ["verification", "lean"],
     ["mise.toml"],
     ["scripts", "verify-lean.sh"],
@@ -313,11 +327,20 @@ module workflow {
   pure val CHANGE_SETS: Set[Set[str]] = Set(
     Set(),
     Set("docs/tooling.md"),
-    Set("crates/fraktory-domain/tests/shape.rs", "verification/leanx/a.lean", "mise.toml.bak",
-      "scripts/mutate-model-changes.sh", ".github/workflows/security.yml", "crates/fraktory-tool-decision/tests/workflow.rs"),
+    Set("crates/fraktory-domain/tests/shape.rs", "crates/new-crate/tests/it.rs", "tools/req-trace/tests/it.rs",
+      "verification/leanx/a.lean", "mise.toml.bak", "scripts/mutate-model-changes.sh",
+      ".github/workflows/security.yml", "crates/fraktory-tool-decision/tests/workflow.rs"),
     Set("crates/fraktory-domain/src/attractor.rs"),
     Set("crates/fraktory-domain/Cargo.toml", "docs/tooling.md"),
     Set("crates/fraktory-tool-decision/src/workflow.rs"),
+    Set("crates/new-crate/src/lib.rs"),
+    Set("crates/new-crate/Cargo.toml"),
+    Set("tools/req-trace/src/main.rs"),
+    Set("tools/req-trace/Cargo.toml"),
+    Set("Cargo.toml"),
+    Set("Cargo.lock"),
+    Set("rust-toolchain.toml"),
+    Set("docs/lean-allowlist.tsv"),
     Set("verification/lean/FraktoryVerification.lean"),
     Set("mise.toml"),
     Set("scripts/verify-lean.sh"),
@@ -332,7 +355,10 @@ module workflow {
   pure def isPrefix(prefix: List[str], l: List[str]): bool =
     prefix.length() <= l.length() and prefix.indices().forall(i => prefix[i] == l[i])
 
-  pure def leanRelevant(path: str): bool = LEAN_RELEVANT.exists(r => isPrefix(r, PATHS.get(path)))
+  pure def leanRelevant(path: str): bool = {
+    val segs = PATHS.get(path)
+    isCrateOrToolRelevant(segs) or LEAN_RELEVANT.exists(r => isPrefix(r, segs))
+  }
 
   // 走らせるかと、その理由。理由の名前は Rust の workflow::lean_changes::Reason の名前と同じ。
   pure def leanDecision(base: str, baseIsCommit: bool, changed: Set[str]): (bool, str) =

@@ -36,6 +36,7 @@ jobs:
     name: Run CI
     permissions:
       contents: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
 
   # 判断は cargo xtask ci-gate にある。xtask を動かすので checkout し、読むために contents: read を持つ。

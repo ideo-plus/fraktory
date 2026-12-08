@@ -1,0 +1,65 @@
+{
+  "spec": "models/tooling/local_gate.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "local_gate_mbt",
+  "actions": ["init", "decidePlan", "checkMode", "checkExemption", "checkEvidence", "checkLeanAudit"],
+  "state_fields": [
+    "plan_quint_relevant",
+    "plan_lean_relevant",
+    "plan_veil_relevant",
+    "plan_prod_rust",
+    "plan_rust_fast",
+    "plan_quint_check",
+    "plan_mbt",
+    "plan_quint_verify",
+    "plan_lean_check_generated",
+    "plan_lean_build",
+    "plan_veil",
+    "plan_formal_evidence",
+    "mode_result",
+    "exemption_parse",
+    "evidence_outcome",
+    "audit_axiom_kind",
+    "audit_axiom_allowed",
+    "audit_outcome"
+  ],
+  "invariants": [
+    "sorryAndCompilerTrustNeverAllowed",
+    "leanAuditPassedRequiresCleanTheorems"
+  ],
+  "mutants": [
+    {
+      "id": "sorry-allowed-by-allowlist",
+      "replace": {
+        "from": "else if (kind == \"Custom\") allowlisted",
+        "to": "else if (kind == \"Custom\" or kind == \"Sorry\") allowlisted"
+      },
+      "expect": {
+        "violated_invariants": ["sorryAndCompilerTrustNeverAllowed"],
+        "mbt": { "action": "checkLeanAudit", "item": "audit_axiom_allowed" }
+      }
+    },
+    {
+      "id": "zero-theorems-passes-audit",
+      "replace": {
+        "from": "else if (checkedTheorems == 0) \"RejectedNoTheorems\"",
+        "to": "else if (checkedTheorems < 0) \"RejectedNoTheorems\""
+      },
+      "expect": {
+        "violated_invariants": ["leanAuditPassedRequiresCleanTheorems"],
+        "mbt": { "action": "checkLeanAudit", "item": "audit_outcome" }
+      }
+    },
+    {
+      "id": "negative-theorem-count-parse",
+      "replace": {
+        "from": "nondet checked_theorems = Set(0, 1, 10).oneOf()",
+        "to": "nondet checked_theorems = Set(-1, 1, 10).oneOf()"
+      },
+      "expect": {
+        "violated_invariants": ["leanAuditPassedRequiresCleanTheorems"],
+        "mbt": { "action": "checkLeanAudit", "item": "parse" }
+      }
+    }
+  ]
+}
