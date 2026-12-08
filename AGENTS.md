@@ -34,7 +34,16 @@ Lean は、ビルドを伴わない証明ファイル1つの検査（`lake env l
 ## PR の返信
 
 - PR の返信は、ボットの要約やトップレベルのコメントへの返事も含めて、`gh pr review <N> --comment --body` で書きます。
-- トップレベルで返してしまったときと、スレッドを解決した後は、`gh workflow run review-thread-resolution.yml -R ideo-plus/fraktory -f pr_number=<N>` を1回流します。トップレベルのコメントとスレッドの解決では、`Check unresolved comments` の評価が走らないためです。詳しくは [docs/takt/README.md](docs/takt/README.md) の「マージ（fraktory-merge）」にあります。
+- トップレベルで返してしまったときと、スレッドを解決した後は、PR がマージキュー外であることを確認してから `gh workflow run review-thread-resolution.yml -R ideo-plus/fraktory -f pr_number=<N>` を1回流します。トップレベルのコメントとスレッドの解決では、`Check unresolved comments` の評価が走らないためです。詳しくは [docs/takt/README.md](docs/takt/README.md) の「マージ（fraktory-merge）」と [docs/github/merge-queue.md](docs/github/merge-queue.md) にあります。
+
+## マージキューの運用
+
+- マージキューに入っている PR に対して、`gh workflow run review-thread-resolution.yml` を手動で実行しないでください（`merge_group` 評価と concurrency group で競合し、キュー全体を詰まらせます）。
+- `scripts/takt/merge-pr.sh <N>` はキュー外の PR に限って使います。内部で `isInMergeQueue` を確認する前に `review-thread-resolution.yml` を起動するため、実行前に `isInMergeQueue` が `false` であることを確認してください。
+- キュー内の PR を修正するときは、`mergeQueueEntry.state` の確認 → `dequeuePullRequest` でキューから外す → 修正を `push` して `headRefOid` を確認 → レビュー返信・スレッド解決 → キュー外で `review-thread-resolution.yml` を1回実行 → 必須チェックを確認して再投入、の順を守ります。
+- キュー内 PR の状態は `autoMergeRequest` や `mergeable` ではなく、`isInMergeQueue` と `mergeQueueEntry.state` で確認します。脱落・競合時は別ブランチを作らず元のブランチで直して再投入します。
+- PR の投入作業は `gh pr merge <N> --auto --squash` の設定までで区切り、CI やキューの完了待ちで実行枠を占有しません。同一ファイルを触る並行 PR は `git merge-tree --write-tree` 等で事前に競合を確認し、競合する場合は1本目のマージ後に2本目を追従させます。
+- 詳しいルールセット構成と手順は [docs/github/merge-queue.md](docs/github/merge-queue.md) にあります。
 
 ## TAKT の外でも従う規則
 
@@ -55,4 +64,5 @@ TAKT の工程に渡しているコーディングの規則と設計の知識は
 - [docs/lean-verification.md](docs/lean-verification.md): Charon と Aeneas で Lean に変換して証明する手順
 - [docs/testing.md](docs/testing.md): テストの方針と、Quint Connect を使ったテストの準備と実行
 - [docs/git-hooks.md](docs/git-hooks.md): `main` への直接 push を止める pre-push フック
+- [docs/github/merge-queue.md](docs/github/merge-queue.md): マージキューの運用規律、キュー内操作の禁止事項と修正手順
 - [docs/takt/README.md](docs/takt/README.md): TAKT の workflow の置き場所とマージの工程
