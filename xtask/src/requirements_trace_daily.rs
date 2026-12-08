@@ -156,10 +156,11 @@ fn run_mise_check(root: &Path, task: &'static str) -> CheckResult {
   }
 }
 
-/// Queries open `bug` issues in `repo` and returns the sorted issue numbers whose body contains
-/// [`MANAGED_ISSUE_MARKER`]. Pull requests and issues without the marker are strictly ignored.
+/// Queries open issues in `repo` (regardless of labels, so relabeling never causes duplicates or missed closes) and
+/// returns the sorted issue numbers whose body contains [`MANAGED_ISSUE_MARKER`]. Pull requests and issues without the
+/// marker are strictly ignored.
 fn fetch_managed_open_issues(repo: &str) -> Result<Vec<u64>, String> {
-  let endpoint = format!("repos/{repo}/issues?state=open&labels=bug&per_page=100");
+  let endpoint = format!("repos/{repo}/issues?state=open&per_page=100");
   let output = command::separate("gh", &["api", "--paginate", "--slurp", &endpoint]);
   if !output.success {
     let detail = first_nonempty(&output.error, &output.text);

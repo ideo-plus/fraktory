@@ -178,7 +178,12 @@ fn healthy_run_without_open_issue_creates_nothing_and_writes_summary() {
   );
   let calls = fx.gh_calls();
   assert_eq!(calls.len(), 1, "only gh api list should be called, got: {calls:?}");
-  assert!(calls[0].starts_with("api "), "unexpected call: {:?}", calls[0]);
+  assert!(
+    calls[0].contains("repos/ideo-plus/fraktory/issues?state=open&per_page=100"),
+    "expected open issues query without labels=bug filter, got: {:?}",
+    calls[0]
+  );
+  assert!(!calls[0].contains("labels=bug"), "must not filter by labels=bug: {:?}", calls[0]);
   assert!(!calls.iter().any(|c| c.starts_with("issue ")), "must not mutate issues when healthy: {calls:?}");
 
   let summary = fx.summary_text();
@@ -227,9 +232,10 @@ fn failure_without_managed_open_issue_creates_japanese_labeled_issue_with_marker
 
 #[test]
 fn failure_with_existing_managed_open_issue_comments_instead_of_opening_duplicate() {
+  // トリアージで bug ラベルが外された管理対象 issue（labels: []）でも重複起票せず更新すること。
   let api_json = r#"[[
-    {"number": 55, "state": "open", "title": "older managed", "body": "詳細\n<!-- fraktory:requirements-trace-daily -->"},
-    {"number": 88, "state": "open", "title": "newer managed", "body": "<!-- fraktory:requirements-trace-daily -->"}
+    {"number": 55, "state": "open", "title": "older managed without bug label", "labels": [], "body": "詳細\n<!-- fraktory:requirements-trace-daily -->"},
+    {"number": 88, "state": "open", "title": "newer managed", "labels": [{"name": "bug"}], "body": "<!-- fraktory:requirements-trace-daily -->"}
   ]]"#;
   let fx = Fixture::new("fail-update", MISE_TRACE_FAIL, &make_gh_stub(api_json));
   let output = fx.run(&[]);
@@ -248,8 +254,9 @@ fn failure_with_existing_managed_open_issue_comments_instead_of_opening_duplicat
 
 #[test]
 fn recovery_with_existing_managed_open_issue_closes_it_with_recovery_comment() {
+  // bug ラベルが外された管理対象 issue でも回復時に取りこぼさずクローズすること。
   let api_json = r#"[[
-    {"number": 61, "state": "open", "title": "managed", "body": "<!-- fraktory:requirements-trace-daily -->\nold"}
+    {"number": 61, "state": "open", "title": "managed without bug label", "labels": [], "body": "<!-- fraktory:requirements-trace-daily -->\nold"}
   ]]"#;
   let fx = Fixture::new("recovery-close", MISE_ALL_PASS, &make_gh_stub(api_json));
   let output = fx.run(&[]);
