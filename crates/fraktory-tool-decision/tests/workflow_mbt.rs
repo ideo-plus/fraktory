@@ -14,7 +14,9 @@ use fraktory_tool_decision::workflow::{
   all_succeeded,
   ignored_tests::{self, AuditVerdict, EntryInput, EntryVerdict, IssueState},
   lean_changes::{self, any_relevant, BaseSource, Need, Observations, Reason, Step},
-  merge_group_head, queue_pr_number, succeeded,
+  merge_group_head, queue_pr_number,
+  requirements_trace_daily::{self, DailyInput, IssueAction},
+  succeeded,
   sweep::{self, BranchStatus, Decision, RunMeta},
   test_merge,
   trigger::{decide, evaluate, subscribed, Node, Outcome, Value},
@@ -83,6 +85,10 @@ struct WorkflowState {
   sweep_decision: String,
   ignored_entry_verdict: String,
   ignored_audit_verdict: String,
+  daily_managed_issue: bool,
+  daily_action: String,
+  daily_mutates_issue: bool,
+  daily_exits_cleanly: bool,
 }
 
 #[derive(Default)]
@@ -102,6 +108,10 @@ struct WorkflowDriver {
   sweep_decision: String,
   ignored_entry_verdict: String,
   ignored_audit_verdict: String,
+  daily_managed_issue: bool,
+  daily_action: String,
+  daily_mutates_issue: bool,
+  daily_exits_cleanly: bool,
 }
 
 impl State<WorkflowDriver> for WorkflowState {
@@ -122,6 +132,10 @@ impl State<WorkflowDriver> for WorkflowState {
       sweep_decision: driver.sweep_decision.clone(),
       ignored_entry_verdict: driver.ignored_entry_verdict.clone(),
       ignored_audit_verdict: driver.ignored_audit_verdict.clone(),
+      daily_managed_issue: driver.daily_managed_issue,
+      daily_action: driver.daily_action.clone(),
+      daily_mutates_issue: driver.daily_mutates_issue,
+      daily_exits_cleanly: driver.daily_exits_cleanly,
     })
   }
 }
@@ -265,6 +279,16 @@ const fn audit_verdict_name(verdict: AuditVerdict) -> &'static str {
   }
 }
 
+const fn daily_action_name(action: IssueAction) -> &'static str {
+  match action {
+    | IssueAction::NoOp => "NoOp",
+    | IssueAction::OpenIssue => "OpenIssue",
+    | IssueAction::UpdateIssue => "UpdateIssue",
+    | IssueAction::CloseIssue => "CloseIssue",
+    | IssueAction::FailApiError => "FailApiError",
+  }
+}
+
 /// The five results of `gateResults` of the model: all `success`, all `success` but the one at `at`, or the picks.
 fn gate_results(shape: &str, at: i64, bad: &str, picks: [String; 5]) -> Result<[String; 5]> {
   Ok(match shape {
@@ -390,6 +414,22 @@ impl WorkflowDriver {
     self.ignored_audit_verdict = audit_verdict_name(audit_verdict).to_owned();
     Ok(())
   }
+
+  fn decide_requirements_trace_daily(
+    &mut self,
+    trace_ok: bool,
+    spec_sections_ok: bool,
+    has_matching_open_issue: bool,
+    api_failed: bool,
+    issue_body: &str,
+  ) {
+    let input = DailyInput::new(trace_ok, spec_sections_ok, has_matching_open_issue, api_failed);
+    let action = requirements_trace_daily::decide(input);
+    self.daily_managed_issue = requirements_trace_daily::is_managed_issue(issue_body.as_bytes());
+    self.daily_action = daily_action_name(action).to_owned();
+    self.daily_mutates_issue = action.mutates_issue();
+    self.daily_exits_cleanly = action.exits_cleanly();
+  }
 }
 
 impl Driver for WorkflowDriver {
@@ -479,6 +519,21 @@ impl Driver for WorkflowDriver {
           stale_allowlist,
           api_failed,
         )?;
+      },
+      decideRequirementsTraceDaily(
+        trace_ok: bool,
+        spec_sections_ok: bool,
+        has_matching_open_issue: bool,
+        api_failed: bool,
+        issue_body: String
+      ) => {
+        self.decide_requirements_trace_daily(
+          trace_ok,
+          spec_sections_ok,
+          has_matching_open_issue,
+          api_failed,
+          &issue_body,
+        );
       },
     })
   }

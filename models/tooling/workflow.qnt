@@ -507,6 +507,48 @@ module workflow {
   var ignored_api_failed: bool
   var ignored_audit_verdict: str
 
+  // ---------- requirements-trace-daily.yml の日次トレーサビリティ自動 issue 管理（#133） ----------
+
+  pure val DAILY_BODIES: str -> bool = Map(
+    "<!-- fraktory:requirements-trace-daily -->" -> true,
+    "日次検査が失敗しました\n\n<!-- fraktory:requirements-trace-daily -->" -> true,
+    "<!-- fraktory:requirements-trace-daily -->\n詳細" -> true,
+    "prefix <!-- fraktory:requirements-trace-daily --> suffix" -> true,
+    "日次の要求トレーサビリティ検査が破綻しています" -> false,
+    "<!-- fraktory:requirements-trace-daily" -> false,
+    "<!-- fraktory:other-workflow -->" -> false,
+    "" -> false,
+  )
+
+  pure def dailyAction(
+    traceOk: bool,
+    specSectionsOk: bool,
+    hasMatchingOpenIssue: bool,
+    apiFailed: bool,
+  ): str =
+    if (apiFailed) "FailApiError"
+    else if (traceOk and specSectionsOk) (
+      if (hasMatchingOpenIssue) "CloseIssue" else "NoOp"
+    )
+    else if (hasMatchingOpenIssue) "UpdateIssue"
+    else "OpenIssue"
+
+  pure def dailyMutatesIssue(act: str): bool =
+    act == "OpenIssue" or act == "UpdateIssue" or act == "CloseIssue"
+
+  pure def dailyExitsCleanly(act: str): bool =
+    act == "NoOp" or act == "CloseIssue"
+
+  var daily_trace_ok: bool
+  var daily_spec_sections_ok: bool
+  var daily_has_matching_open_issue: bool
+  var daily_api_failed: bool
+  var daily_issue_body: str
+  var daily_managed_issue: bool
+  var daily_action: str
+  var daily_mutates_issue: bool
+  var daily_exits_cleanly: bool
+
   // ---------- 手 ----------
 
   action init = all {
@@ -565,6 +607,15 @@ module workflow {
     ignored_stale_allowlist' = 0,
     ignored_api_failed' = false,
     ignored_audit_verdict' = "",
+    daily_trace_ok' = false,
+    daily_spec_sections_ok' = false,
+    daily_has_matching_open_issue' = false,
+    daily_api_failed' = false,
+    daily_issue_body' = "",
+    daily_managed_issue' = false,
+    daily_action' = "",
+    daily_mutates_issue' = false,
+    daily_exits_cleanly' = false,
   }
 
   action keepTrigger = all {
@@ -634,6 +685,17 @@ module workflow {
     ignored_api_failed' = ignored_api_failed,
     ignored_audit_verdict' = ignored_audit_verdict,
   }
+  action keepRequirementsTraceDaily = all {
+    daily_trace_ok' = daily_trace_ok,
+    daily_spec_sections_ok' = daily_spec_sections_ok,
+    daily_has_matching_open_issue' = daily_has_matching_open_issue,
+    daily_api_failed' = daily_api_failed,
+    daily_issue_body' = daily_issue_body,
+    daily_managed_issue' = daily_managed_issue,
+    daily_action' = daily_action,
+    daily_mutates_issue' = daily_mutates_issue,
+    daily_exits_cleanly' = daily_exits_cleanly,
+  }
 
   // イベントを1つ流す。式の形と葉の値、入口、購読を選ぶ。
   action fireTrigger = {
@@ -668,6 +730,7 @@ module workflow {
       keepQueue,
       keepSweep,
       keepIgnoredTests,
+      keepRequirementsTraceDaily,
     }
   }
 
@@ -690,6 +753,7 @@ module workflow {
       keepQueue,
       keepSweep,
       keepIgnoredTests,
+      keepRequirementsTraceDaily,
     }
   }
 
@@ -712,6 +776,7 @@ module workflow {
       keepQueue,
       keepSweep,
       keepIgnoredTests,
+      keepRequirementsTraceDaily,
     }
   }
 
@@ -738,6 +803,7 @@ module workflow {
       keepQueue,
       keepSweep,
       keepIgnoredTests,
+      keepRequirementsTraceDaily,
     }
   }
 
@@ -773,6 +839,7 @@ module workflow {
       keepQueue,
       keepSweep,
       keepIgnoredTests,
+      keepRequirementsTraceDaily,
     }
   }
 
@@ -791,6 +858,7 @@ module workflow {
       keepGate,
       keepSweep,
       keepIgnoredTests,
+      keepRequirementsTraceDaily,
     }
   }
 
@@ -827,6 +895,7 @@ module workflow {
       keepGate,
       keepQueue,
       keepIgnoredTests,
+      keepRequirementsTraceDaily,
     }
   }
 
@@ -855,12 +924,41 @@ module workflow {
       keepGate,
       keepQueue,
       keepSweep,
+      keepRequirementsTraceDaily,
+    }
+  }
+
+  action decideRequirementsTraceDaily = {
+    nondet trace_ok = Set(true, false).oneOf()
+    nondet spec_sections_ok = Set(true, false).oneOf()
+    nondet has_matching_open_issue = Set(true, false).oneOf()
+    nondet api_failed = Set(true, false).oneOf()
+    nondet issue_body = DAILY_BODIES.keys().oneOf()
+    val act = dailyAction(trace_ok, spec_sections_ok, has_matching_open_issue, api_failed)
+    all {
+      daily_trace_ok' = trace_ok,
+      daily_spec_sections_ok' = spec_sections_ok,
+      daily_has_matching_open_issue' = has_matching_open_issue,
+      daily_api_failed' = api_failed,
+      daily_issue_body' = issue_body,
+      daily_managed_issue' = DAILY_BODIES.get(issue_body),
+      daily_action' = act,
+      daily_mutates_issue' = dailyMutatesIssue(act),
+      daily_exits_cleanly' = dailyExitsCleanly(act),
+      keepTrigger,
+      keepRtr,
+      keepCheckout,
+      keepLean,
+      keepGate,
+      keepQueue,
+      keepSweep,
+      keepIgnoredTests,
     }
   }
 
   action step = any {
     fireTrigger, fireReviewThreadResolution, checkCheckout, decideLean, decideGate, readQueue, decideSweep,
-    decideIgnoredTests,
+    decideIgnoredTests, decideRequirementsTraceDaily,
   }
 
   // ---------- 不変条件 ----------
@@ -1039,6 +1137,32 @@ module workflow {
       (ignoredAuditPasses(ignored_audit_verdict) iff
         (not(ignored_api_failed) and ignored_rejected_entries == 0 and ignored_stale_allowlist == 0))
 
+  // 日次トレーサビリティ: GitHub API 失敗時は Fail Closed で issue を変更せず非 0 終了とする。
+  val dailyApiErrorFailsClosed =
+    (daily_action != "" and daily_api_failed) implies
+      (daily_action == "FailApiError" and not(daily_mutates_issue) and not(daily_exits_cleanly))
+
+  // 日次トレーサビリティ: 両検査成功かつ管理対象 open issue なしの正常時は NoOp（絶対に誤起票・更新・クローズしない）。
+  val dailyHealthyWithoutIssueIsNoOp =
+    (daily_action != "" and not(daily_api_failed) and daily_trace_ok and daily_spec_sections_ok and
+      not(daily_has_matching_open_issue)) implies
+      (daily_action == "NoOp" and not(daily_mutates_issue) and daily_exits_cleanly)
+
+  // 日次トレーサビリティ: 検査破綻時は既存の管理対象 open issue があれば UpdateIssue（重複起票禁止）、無ければ OpenIssue。
+  val dailyFailureAvoidsDuplicateIssue =
+    (daily_action != "" and not(daily_api_failed) and not(daily_trace_ok and daily_spec_sections_ok)) implies
+      (if (daily_has_matching_open_issue) daily_action == "UpdateIssue" else daily_action == "OpenIssue")
+
+  // 日次トレーサビリティ: 両検査成功かつ管理対象 open issue ありの回復時は CloseIssue で自動クローズし正常終了する。
+  val dailyRecoveryClosesExisting =
+    (daily_action != "" and not(daily_api_failed) and daily_trace_ok and daily_spec_sections_ok and
+      daily_has_matching_open_issue) implies
+      (daily_action == "CloseIssue" and daily_mutates_issue and daily_exits_cleanly)
+
+  // 日次トレーサビリティ: 固有マーカーを持たない無関係な issue は決して管理対象にならない。
+  val dailyUnrelatedIssueNeverManaged =
+    daily_action != "" implies (daily_managed_issue iff DAILY_BODIES.get(daily_issue_body))
+
   val workflowInvariant = and {
     unsubscribedNeverRuns,
     subscribedNeedsFilters,
@@ -1072,5 +1196,10 @@ module workflow {
     ignoredIssueRefRequiresOpen,
     ignoredFreeFormRequiresAllowlist,
     ignoredAuditPassesOnlyWhenClean,
+    dailyApiErrorFailsClosed,
+    dailyHealthyWithoutIssueIsNoOp,
+    dailyFailureAvoidsDuplicateIssue,
+    dailyRecoveryClosesExisting,
+    dailyUnrelatedIssueNeverManaged,
   }
 }

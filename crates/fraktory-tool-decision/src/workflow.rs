@@ -11,6 +11,8 @@
 //!   (`cargo xtask merge-group-sweep`).
 //! - [`ignored_tests`]: whether every `#[ignore]` test attribute has a valid reason and no allowlist entry is stale
 //!   (`cargo xtask check-ignored-tests`).
+//! - [`requirements_trace_daily`]: how daily requirements traceability checks manage automated GitHub issues
+//!   (`cargo xtask requirements-trace-daily`).
 //! - [`trivy`]: the summary of the Trivy scans of `security.yml` (`cargo xtask trivy-summary`).
 //! - [`weekly`]: whether `verification-weekly.yml` goes on, the summary of its Veil check, and the issue of a failed
 //!   scheduled run (`cargo xtask weekly-changes`, `cargo xtask veil-check`, `cargo xtask weekly-issue`).
@@ -20,6 +22,7 @@
 
 pub mod ignored_tests;
 pub mod lean_changes;
+pub mod requirements_trace_daily;
 pub mod sweep;
 pub mod trigger;
 pub mod trivy;

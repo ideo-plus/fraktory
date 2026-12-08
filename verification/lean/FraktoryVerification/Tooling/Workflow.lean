@@ -1101,4 +1101,194 @@ theorem ignoredAuditPassesOnlyWhenClean
         simp [hle_rej, hle_st, hrej_zero, hst_zero]
   · simp
 
+/-! ### `requirements-trace-daily.yml` の日次トレーサビリティ自動 issue 管理（#133） -/
+
+/-- `MANAGED_ISSUE_MARKER`（`<!-- fraktory:requirements-trace-daily -->`）のバイト列。 -/
+def ManagedIssueMarkerBytes : List Std.U8 :=
+  [60#u8, 33#u8, 45#u8, 45#u8, 32#u8, 102#u8, 114#u8, 97#u8, 107#u8, 116#u8,
+   111#u8, 114#u8, 121#u8, 58#u8, 114#u8, 101#u8, 113#u8, 117#u8, 105#u8,
+   114#u8, 101#u8, 109#u8, 101#u8, 110#u8, 116#u8, 115#u8, 45#u8, 116#u8,
+   114#u8, 97#u8, 99#u8, 101#u8, 45#u8, 100#u8, 97#u8, 105#u8, 108#u8,
+   121#u8, 32#u8, 45#u8, 45#u8, 62#u8]
+
+private theorem managed_issue_marker_bytes :
+    workflow.requirements_trace_daily.decide.MANAGED_ISSUE_MARKER.val = ManagedIssueMarkerBytes := by
+  unfold workflow.requirements_trace_daily.decide.MANAGED_ISSUE_MARKER ManagedIssueMarkerBytes
+  rfl
+
+@[step]
+theorem daily_input_new_spec
+    (trace_ok spec_sections_ok has_matching_open_issue api_failed : Bool) :
+    workflow.requirements_trace_daily.daily_input.DailyInput.new
+      trace_ok spec_sections_ok has_matching_open_issue api_failed ⦃ i =>
+      i = { trace_ok, spec_sections_ok, has_matching_open_issue, api_failed } ⦄ := by
+  simp [workflow.requirements_trace_daily.daily_input.DailyInput.new]
+
+@[step]
+theorem daily_action_mutates_issue_spec
+    (a : workflow.requirements_trace_daily.issue_action.IssueAction) :
+    workflow.requirements_trace_daily.issue_action.IssueAction.mutates_issue a ⦃ b =>
+      b = true ↔
+        a = workflow.requirements_trace_daily.issue_action.IssueAction.OpenIssue ∨
+        a = workflow.requirements_trace_daily.issue_action.IssueAction.UpdateIssue ∨
+        a = workflow.requirements_trace_daily.issue_action.IssueAction.CloseIssue ⦄ := by
+  cases a <;> simp [workflow.requirements_trace_daily.issue_action.IssueAction.mutates_issue]
+
+@[step]
+theorem daily_action_exits_cleanly_spec
+    (a : workflow.requirements_trace_daily.issue_action.IssueAction) :
+    workflow.requirements_trace_daily.issue_action.IssueAction.exits_cleanly a ⦃ b =>
+      b = true ↔
+        a = workflow.requirements_trace_daily.issue_action.IssueAction.NoOp ∨
+        a = workflow.requirements_trace_daily.issue_action.IssueAction.CloseIssue ⦄ := by
+  cases a <;> simp [workflow.requirements_trace_daily.issue_action.IssueAction.exits_cleanly]
+
+theorem contains_bytes_loop_spec
+    (body pattern : Slice Std.U8) (limit index : Std.Usize)
+    (hlim : limit.val = body.val.length - pattern.val.length + 1)
+    (hlen : pattern.val.length ≤ body.val.length)
+    (hidx : index.val ≤ limit.val)
+    (hpre : ∀ j, j < index.val → ¬ Gate.HoldsAt body.val j pattern.val) :
+    workflow.requirements_trace_daily.decide.contains_bytes_loop body pattern limit index ⦃ b =>
+      b = true ↔ ∃ pos, Gate.HoldsAt body.val pos pattern.val ⦄ := by
+  unfold workflow.requirements_trace_daily.decide.contains_bytes_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => limit.val - i.val)
+    (fun (i : Std.Usize) => i.val ≤ limit.val ∧ ∀ j, j < i.val → ¬ Gate.HoldsAt body.val j pattern.val)
+  · rintro i ⟨hi, hipre⟩
+    unfold workflow.requirements_trace_daily.decide.contains_bytes_loop.body
+    split
+    · rename_i hlt
+      have hholds := Gate.holds_at_exact_spec body i pattern
+      step with hholds as ⟨ b, hb ⟩
+      split
+      · rename_i hbt
+        simp only [WP.spec_ok, true_iff]
+        exact ⟨i.val, hb.mp hbt⟩
+      · rename_i hbf
+        have hnot : ¬ Gate.HoldsAt body.val i.val pattern.val := fun hh => hbf (hb.mpr hh)
+        step as ⟨ i', hi' ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro j hj
+        by_cases hji : j < i.val
+        · exact hipre j hji
+        · have hjeq : j = i.val := by scalar_tac
+          subst hjeq
+          exact hnot
+    · rename_i hge
+      simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨pos, hpos⟩
+      have hbound : pos + pattern.val.length ≤ body.val.length := by
+        simpa [Gate.HoldsAt, Gate.HoldsRangeAt] using hpos.2.2.1
+      have hpos_lt : pos < i.val := by scalar_tac
+      exact hipre pos hpos_lt hpos
+  · exact ⟨hidx, hpre⟩
+
+@[step]
+theorem contains_bytes_spec (body pattern : Slice Std.U8) :
+    workflow.requirements_trace_daily.decide.contains_bytes body pattern ⦃ b =>
+      b = true ↔ ∃ pos, Gate.HoldsAt body.val pos pattern.val ⦄ := by
+  unfold workflow.requirements_trace_daily.decide.contains_bytes
+  step as ⟨ hempty, hhempty ⟩
+  split
+  · rename_i hempty_t
+    simp only [WP.spec_ok, true_iff]
+    have hplen : pattern.val.length = 0 := by scalar_tac
+    refine ⟨0, ?_⟩
+    simp [Gate.HoldsAt, Gate.HoldsRangeAt, hplen]
+  · rename_i hempty_f
+    have hppos : 0 < pattern.val.length := by scalar_tac
+    split
+    · rename_i hshort
+      simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨pos, hpos⟩
+      have hbound : pos + pattern.val.length ≤ body.val.length := by
+        simpa [Gate.HoldsAt, Gate.HoldsRangeAt] using hpos.2.2.1
+      scalar_tac
+    · rename_i hge
+      have hlen : pattern.val.length ≤ body.val.length := by scalar_tac
+      step as ⟨ diff, hdiff ⟩
+      step as ⟨ limit, hlimit ⟩
+      exact contains_bytes_loop_spec body pattern limit 0#usize (by scalar_tac) hlen (by scalar_tac)
+        (by intro j hj; exact absurd hj (Nat.not_lt_zero j))
+
+/-- 固有識別マーカー `<!-- fraktory:requirements-trace-daily -->` を本文に含む issue だけを管理対象と判定する。
+無関係な issue（マーカーなし）は決して管理対象にならない。
+
+Quint: `models/tooling/workflow.qnt` の `dailyUnrelatedIssueNeverManaged` -/
+@[step]
+theorem dailyUnrelatedIssueNeverManaged (body : Slice Std.U8) :
+    workflow.requirements_trace_daily.decide.is_managed_issue body ⦃ b =>
+      b = true ↔ ∃ pos, Gate.HoldsAt body.val pos ManagedIssueMarkerBytes ⦄ := by
+  unfold workflow.requirements_trace_daily.decide.is_managed_issue
+  rw [← managed_issue_marker_bytes]
+  exact contains_bytes_spec body workflow.requirements_trace_daily.decide.MANAGED_ISSUE_MARKER
+
+/-- GitHub API 失敗時は Fail Closed で `FailApiError` を返し、issue を一切変更しない。
+
+Quint: `models/tooling/workflow.qnt` の `dailyApiErrorFailsClosed` -/
+@[step]
+theorem dailyApiErrorFailsClosed
+    (input : workflow.requirements_trace_daily.daily_input.DailyInput)
+    (hapi : input.api_failed = true) :
+    workflow.requirements_trace_daily.decide.decide input ⦃ a =>
+      a = workflow.requirements_trace_daily.issue_action.IssueAction.FailApiError ⦄ := by
+  unfold workflow.requirements_trace_daily.decide.decide
+  rw [hapi]
+  simp
+
+/-- 両検査成功かつ管理対象 open issue なしの正常時は `NoOp` を返し、絶対に誤起票・更新・クローズしない。
+
+Quint: `models/tooling/workflow.qnt` の `dailyHealthyWithoutIssueIsNoOp` -/
+@[step]
+theorem dailyHealthyWithoutIssueIsNoOp
+    (input : workflow.requirements_trace_daily.daily_input.DailyInput)
+    (hapi : input.api_failed = false)
+    (htrace : input.trace_ok = true)
+    (hspec : input.spec_sections_ok = true)
+    (hnone : input.has_matching_open_issue = false) :
+    workflow.requirements_trace_daily.decide.decide input ⦃ a =>
+      a = workflow.requirements_trace_daily.issue_action.IssueAction.NoOp ⦄ := by
+  unfold workflow.requirements_trace_daily.decide.decide
+  rw [hapi, htrace, hspec, hnone]
+  simp
+
+/-- 検査破綻時は既存の管理対象 open issue があれば `UpdateIssue`（重複起票禁止）、無ければ `OpenIssue` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `dailyFailureAvoidsDuplicateIssue` -/
+@[step]
+theorem dailyFailureAvoidsDuplicateIssue
+    (input : workflow.requirements_trace_daily.daily_input.DailyInput)
+    (hapi : input.api_failed = false)
+    (hfail : input.trace_ok = false ∨ input.spec_sections_ok = false) :
+    workflow.requirements_trace_daily.decide.decide input ⦃ a =>
+      (input.has_matching_open_issue = true →
+        a = workflow.requirements_trace_daily.issue_action.IssueAction.UpdateIssue) ∧
+      (input.has_matching_open_issue = false →
+        a = workflow.requirements_trace_daily.issue_action.IssueAction.OpenIssue) ⦄ := by
+  unfold workflow.requirements_trace_daily.decide.decide
+  rw [hapi]
+  cases hfail with
+  | inl ht =>
+    rw [ht]
+    cases input.has_matching_open_issue <;> simp
+  | inr hs =>
+    rw [hs]
+    cases input.trace_ok <;> cases input.has_matching_open_issue <;> simp
+
+/-- 両検査成功かつ管理対象 open issue ありの回復時は `CloseIssue` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `dailyRecoveryClosesExisting` -/
+@[step]
+theorem dailyRecoveryClosesExisting
+    (input : workflow.requirements_trace_daily.daily_input.DailyInput)
+    (hapi : input.api_failed = false)
+    (htrace : input.trace_ok = true)
+    (hspec : input.spec_sections_ok = true)
+    (hopen : input.has_matching_open_issue = true) :
+    workflow.requirements_trace_daily.decide.decide input ⦃ a =>
+      a = workflow.requirements_trace_daily.issue_action.IssueAction.CloseIssue ⦄ := by
+  unfold workflow.requirements_trace_daily.decide.decide
+  rw [hapi, htrace, hspec, hopen]
+  simp
+
 end fraktory_tool_decision.Workflow

@@ -18,6 +18,7 @@ mod merge_pr;
 mod mutate_model;
 mod quint_lean;
 mod quint_verify;
+mod requirements_trace_daily;
 mod trivy;
 mod weekly;
 mod workflow_triggers;
@@ -37,6 +38,7 @@ const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] [--p
                      merge-group-status <再評価の結果> <PR 番号> <head の SHA> <run の URL> | \
                      merge-group-sweep | \
                      check-ignored-tests [--root <ディレクトリ>] [--repo <owner/name>] [--allowlist <TSV>] [--annotate] | \
+                     requirements-trace-daily [--root <ディレクトリ>] [--repo <owner/name>] [--run-url <URL>] [--dry-run] | \
                      trivy-summary <Trivy の JSON> <スキャンの名前> | \
                      trivy-summary --scan <スキャンの名前> <Trivy の JSON> <ステップ結果>... | \
                      weekly-changes <イベント名> <workflow の ref> <コミット> | \
@@ -64,6 +66,7 @@ fn main() -> ExitCode {
     | Some("merge-group-status") => ci::run_status(&args.collect::<Vec<_>>()),
     | Some("merge-group-sweep") => merge_group_sweep::run(&args.collect::<Vec<_>>()),
     | Some("check-ignored-tests") => ignored_tests::run(&args.collect::<Vec<_>>()),
+    | Some("requirements-trace-daily") => requirements_trace_daily::run(&args.collect::<Vec<_>>()),
     | Some("trivy-summary") => trivy::run(&args.collect::<Vec<_>>()),
     | Some("weekly-changes") => weekly::run_changes(&args.collect::<Vec<_>>()),
     | Some("veil-check") => weekly::run_veil(&args.collect::<Vec<_>>()),
