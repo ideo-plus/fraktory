@@ -55,6 +55,18 @@ tool_decision_start_from=(
   "fraktory_tool_decision::workflow::lean_changes::relevant::any_relevant"
   "fraktory_tool_decision::workflow::required::all_succeeded"
   "fraktory_tool_decision::workflow::queue_ref::queue_pr_number"
+  "fraktory_tool_decision::workflow::trivy::finding::Finding::new"
+  "fraktory_tool_decision::workflow::trivy::occurrences::occurrences"
+  "fraktory_tool_decision::workflow::trivy::decide::decide"
+  "fraktory_tool_decision::workflow::trivy::verdict::Verdict::passes"
+  "fraktory_tool_decision::workflow::weekly::decide::decide"
+  "fraktory_tool_decision::workflow::weekly::reason::Reason::runs"
+  "fraktory_tool_decision::workflow::weekly::failed::failed"
+  "fraktory_tool_decision::workflow::weekly::durations::Durations::of"
+  "fraktory_tool_decision::workflow::weekly::log::checker_ms"
+  "fraktory_tool_decision::workflow::weekly::log::explored_states"
+  "fraktory_tool_decision::workflow::weekly::log::explore_ms"
+  "fraktory_tool_decision::workflow::weekly::log::starts_checker"
 )
 
 check_lean_version() {

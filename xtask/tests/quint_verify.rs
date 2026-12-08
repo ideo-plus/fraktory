@@ -152,7 +152,7 @@ fn timeout_exit_code_124_prints_reason_to_stderr() {
 }
 
 #[test]
-fn verify_model_acquires_a_single_apalache_ticket_for_all_six_checks() {
+fn verify_model_acquires_a_single_apalache_ticket_for_all_seven_checks() {
   let box_ = Sandbox::new("verify-model");
   let mut cmd = box_.cmd(&["verify-model"]);
   cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue());
@@ -163,11 +163,15 @@ fn verify_model_acquires_a_single_apalache_ticket_for_all_six_checks() {
   let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
   let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
   assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
-  assert_eq!(held_tickets, 6, "expected 6 nested in-slot calls:\n{log}");
-  assert_eq!(quint_calls, 6, "expected 6 quint verify calls:\n{log}");
+  assert_eq!(held_tickets, 7, "expected 7 nested in-slot calls:\n{log}");
+  assert_eq!(quint_calls, 7, "expected 7 quint verify calls:\n{log}");
   assert!(
     log.contains("--max-steps 1 --invariant workflowInvariant models/tooling/workflow.qnt"),
     "expected the check of workflow.qnt:\n{log}"
+  );
+  assert!(
+    log.contains("--max-steps 1 --invariant securityWeeklyInvariant models/tooling/security_weekly.qnt"),
+    "expected the check of security_weekly.qnt:\n{log}"
   );
 }
 

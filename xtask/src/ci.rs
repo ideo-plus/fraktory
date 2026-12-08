@@ -37,7 +37,7 @@ const STATUS_USAGE: &str = "使い方: cargo xtask merge-group-status <再評価
 const REQUIRED_CONTEXT: &str = "Check unresolved comments";
 
 /// Appends `key=value` to `$GITHUB_OUTPUT`, or prints it when the variable is not set (outside Actions).
-fn output(key: &str, value: &str) -> Result<(), String> {
+pub(crate) fn output(key: &str, value: &str) -> Result<(), String> {
   match env::var_os("GITHUB_OUTPUT") {
     | Some(path) => OpenOptions::new()
       .append(true)
@@ -52,7 +52,23 @@ fn output(key: &str, value: &str) -> Result<(), String> {
   }
 }
 
-fn exit(result: Result<bool, String>) -> ExitCode {
+/// Appends the text to `$GITHUB_STEP_SUMMARY`, or prints it when the variable is not set (outside Actions).
+pub(crate) fn step_summary(text: &str) -> Result<(), String> {
+  match env::var_os("GITHUB_STEP_SUMMARY") {
+    | Some(path) => OpenOptions::new()
+      .append(true)
+      .create(true)
+      .open(&path)
+      .and_then(|mut file| file.write_all(text.as_bytes()))
+      .map_err(|error| format!("GITHUB_STEP_SUMMARY: {error}")),
+    | None => {
+      print!("{text}");
+      Ok(())
+    },
+  }
+}
+
+pub(crate) fn exit(result: Result<bool, String>) -> ExitCode {
   match result {
     | Ok(true) => ExitCode::SUCCESS,
     | Ok(false) => ExitCode::FAILURE,
