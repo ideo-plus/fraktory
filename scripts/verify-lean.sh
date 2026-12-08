@@ -60,6 +60,7 @@ tool_decision_start_from=(
   "fraktory_tool_decision::workflow::sweep::decide::decide"
   "fraktory_tool_decision::workflow::sweep::decision::Decision::cancels"
   "fraktory_tool_decision::workflow::ignored_tests::issue_state::IssueState::combine"
+  "fraktory_tool_decision::workflow::ignored_tests::entry_input::EntryInput::new"
   "fraktory_tool_decision::workflow::ignored_tests::entry_verdict::EntryVerdict::allows"
   "fraktory_tool_decision::workflow::ignored_tests::audit_verdict::AuditVerdict::passes"
   "fraktory_tool_decision::workflow::ignored_tests::decide::decide_entry"

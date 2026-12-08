@@ -14,3 +14,11 @@ pub struct EntryInput {
   /// Whether `(path, test_name, reason)` matches an entry in `docs/ignored-tests-allowlist.tsv`.
   pub allowlisted: bool,
 }
+
+impl EntryInput {
+  /// Constructs an [`EntryInput`] from its four decision fields.
+  #[must_use]
+  pub const fn new(has_reason: bool, has_issue_ref: bool, issue_state: IssueState, allowlisted: bool) -> Self {
+    Self { has_reason, has_issue_ref, issue_state, allowlisted }
+  }
+}

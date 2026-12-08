@@ -7762,6 +7762,17 @@ def workflow.ignored_tests.decide.decide_audit
             workflow.ignored_tests.audit_verdict.AuditVerdict.FailStaleAllowlist
         else ok workflow.ignored_tests.audit_verdict.AuditVerdict.Pass
 
+/-- [fraktory_tool_decision::workflow::ignored_tests::entry_input::{fraktory_tool_decision::workflow::ignored_tests::entry_input::EntryInput}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/entry_input.rs', lines 21:2-23:3
+    Visibility: public -/
+def workflow.ignored_tests.entry_input.EntryInput.new
+  (has_reason : Bool) (has_issue_ref : Bool)
+  (issue_state : workflow.ignored_tests.issue_state.IssueState)
+  (allowlisted : Bool) :
+  Result workflow.ignored_tests.entry_input.EntryInput
+  := do
+  ok { has_reason, has_issue_ref, issue_state, allowlisted }
+
 /-- [fraktory_tool_decision::workflow::ignored_tests::entry_verdict::{fraktory_tool_decision::workflow::ignored_tests::entry_verdict::EntryVerdict}::allows]:
     Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/entry_verdict.rs', lines 23:2-25:3
     Visibility: public -/
