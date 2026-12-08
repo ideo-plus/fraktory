@@ -371,3 +371,23 @@ fn check_definitions_auto_discovers_all_mutants_json_and_fails_on_broken_or_empt
     text(&out_broken.stderr)
   );
 }
+
+#[test]
+fn verify_max_steps_rejects_non_positive_and_accepts_positive_integer() {
+  let valid = definition(&rejected_mutants()).replacen('{', "{\"verify_max_steps\": 1,", 1);
+  let repo_ok = Repo::new("verify-max-steps-ok", SPEC, &valid);
+  let out_ok = repo_ok.run(&["mutate-model", "--check-definitions", "def.json"]);
+  assert_eq!(out_ok.status.code(), Some(0), "stderr: {}", text(&out_ok.stderr));
+
+  for bad_value in ["0", "-1", "\"1\""] {
+    let invalid = definition(&rejected_mutants()).replacen('{', &format!("{{\"verify_max_steps\": {bad_value},"), 1);
+    let repo_bad = Repo::new("verify-max-steps-bad", SPEC, &invalid);
+    let out_bad = repo_bad.run(&["mutate-model", "--check-definitions", "def.json"]);
+    assert_ne!(out_bad.status.code(), Some(0));
+    assert!(
+      text(&out_bad.stderr).contains("verify_max_steps が正の整数でない"),
+      "expected verify_max_steps error for {bad_value}, got: {}",
+      text(&out_bad.stderr)
+    );
+  }
+}

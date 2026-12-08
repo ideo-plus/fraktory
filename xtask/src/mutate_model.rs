@@ -244,6 +244,7 @@ struct Definition {
   spec: String,
   test: String,
   package: String,
+  verify_max_steps: String,
   actions: Vec<String>,
   invariants: Vec<String>,
   /// The state fields followed by `parse`, with repeats dropped. The index of an item is its place here.
@@ -501,6 +502,14 @@ fn load_definition(root: &Path, path: &str) -> Result<Definition, Stop> {
       | _ => return Err(Stop::Definition("package が空でない文字列でない".to_owned())),
     },
   };
+  let verify_max_steps = match json.get("verify_max_steps") {
+    | None => VERIFY_MAX_STEPS.to_owned(),
+    | Some(Json::Number(text)) => match text.parse::<u32>() {
+      | Ok(steps) if steps > 0 => steps.to_string(),
+      | _ => return Err(Stop::Definition("verify_max_steps が正の整数でない".to_owned())),
+    },
+    | Some(_) => return Err(Stop::Definition("verify_max_steps が正の整数でない".to_owned())),
+  };
   let test = required.pop().unwrap_or_default();
   let spec = required.pop().unwrap_or_default();
   contained_path(root, &spec)?;
@@ -548,7 +557,7 @@ fn load_definition(root: &Path, path: &str) -> Result<Definition, Stop> {
     }
     mutants.push(mutant);
   }
-  Ok(Definition { spec, test, package, actions, invariants, items, mutants })
+  Ok(Definition { spec, test, package, verify_max_steps, actions, invariants, items, mutants })
 }
 
 fn read_mutant(value: &Json) -> Result<Mutant, Stop> {
@@ -739,7 +748,7 @@ fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String
   let mut violated = Vec::new();
   for invariant in &definition.invariants {
     let ran = run_tool(
-      quint_verify::command(["--max-steps", VERIFY_MAX_STEPS, "--invariant", invariant, &definition.spec])
+      quint_verify::command(["--max-steps", &definition.verify_max_steps, "--invariant", invariant, &definition.spec])
         .current_dir(copy),
     )?;
     if ran.success {
