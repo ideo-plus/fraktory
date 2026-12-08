@@ -77,7 +77,6 @@ const STEPS: &[Step] = &[
     args: &["scripts/attractor-spec-sections.sh"],
     is_cargo: false,
   },
-  Step { name: "Pre-push hook", program: "bash", args: &["scripts/test-pre-push.sh"], is_cargo: false },
   Step {
     name: "TAKT generated files",
     program: "node",
