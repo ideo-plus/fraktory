@@ -84,12 +84,34 @@ impl Fixture {
     git_ok(&repo_dir, &["remote", "add", "origin", "https://github.com/ideo-plus/fraktory.git"]);
     git_ok(
       &repo_dir,
-      &["-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "--allow-empty", "-m", "main"],
+      &[
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "user.name=test",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "main",
+      ],
     );
     git_ok(&repo_dir, &["switch", "-c", "feature"]);
     git_ok(
       &repo_dir,
-      &["-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "--allow-empty", "-m", "feature"],
+      &[
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "user.name=test",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "feature",
+      ],
     );
     let feature_head = git_stdout(&repo_dir, &["rev-parse", "HEAD"]);
 
@@ -524,7 +546,7 @@ fn reevaluation_timeout_retries_without_merging() {
   fx.mutate_state(|state| {
     state.runs.get_mut(&101).unwrap().pending_remaining = 1_000_000;
   });
-  let output = fx.run_with_env(None, Some("1"), &[]);
+  let output = fx.run_with_env(None, Some("2"), &[]);
   assert_outcome(&output, "RETRY");
   assert!(fx.merge_and_enqueue_calls().is_empty());
 }
@@ -795,7 +817,7 @@ fn reevaluation_404_forever_fails_after_multiple_reads() {
   fx.mutate_state(|state| {
     state.runs.remove(&101);
   });
-  let output = fx.run_with_env(None, Some("1"), &[]);
+  let output = fx.run_with_env(None, Some("2"), &[]);
   assert_outcome(&output, "FAIL");
   assert!(fx.merge_and_enqueue_calls().is_empty());
   let reads = fx.calls().iter().filter(|call| call.starts_with("run view ")).count();
