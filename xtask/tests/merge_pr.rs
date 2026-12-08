@@ -40,10 +40,19 @@ fn gh_stub_bin() -> &'static Path {
   GH_STUB_BIN.get_or_init(|| {
     let xtask_bin = Path::new(env!("CARGO_BIN_EXE_xtask"));
     let profile_dir = xtask_bin.parent().expect("xtask bin parent dir");
+    let target_dir = profile_dir.parent().expect("cargo target dir");
     let stub_bin = profile_dir.join("examples").join("merge-pr-gh-stub");
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
     let mut cmd = Command::new(env!("CARGO"));
-    cmd.current_dir(repo_root).args(["build", "--quiet", "--locked", "-p", "xtask", "--example", "merge-pr-gh-stub"]);
+    cmd.current_dir(repo_root).env("CARGO_TARGET_DIR", target_dir).args([
+      "build",
+      "--quiet",
+      "--locked",
+      "-p",
+      "xtask",
+      "--example",
+      "merge-pr-gh-stub",
+    ]);
     if profile_dir.file_name() == Some(OsStr::new("release")) {
       cmd.arg("--release");
     }
