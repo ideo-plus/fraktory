@@ -15,6 +15,8 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `attractor::edge_weight::EdgeWeight` の `Ord` の実装（上位の trait の `PartialOrd` と `PartialEq` も辿られる）
 - `attractor::node_id::check_identifier`（識別子の規則の検査）と `NodeId::parse`
 - `attractor::shape::Shape::handler_type`（形から組み込み handler への対応）
+- `attractor::fidelity_mode::FidelityMode::parse_bytes` と `FidelityMode::as_bytes`（忠実度モードのバイト列解析・正規バイト列変換。中で呼ぶ `attractor::bytes::equal` も辿られる）
+- `attractor::reasoning_effort::ReasoningEffort::parse_bytes` と `ReasoningEffort::as_bytes`（推論強度のバイト列解析・正規バイト列変換。中で呼ぶ `attractor::bytes::equal` も辿られる）
 
 `crates/fraktory-tool-decision` は、開発のツールの判断のライブラリです（[tooling.md](tooling.md)）。変換するのは次の関数です。
 
@@ -50,7 +52,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `crates/fraktory-domain/src/` と `crates/fraktory-tool-decision/src/` は、変換する Rust のコードです。
 - `verification/lean/` は Lean のプロジェクトです。`lakefile.toml` で Aeneas の Lean ライブラリを、`lake-manifest.json` で mathlib などの依存をコミット単位で固定しています。
 - `verification/lean/FraktoryVerification/Generated/` には、Aeneas が生成した Lean のファイルを置きます。crate ごとに1つのファイル（`FraktoryDomain.lean`、`FraktoryToolDecision.lean`）になります。証明がどのコードについてのものかをレビューで読めるように、生成したファイルもコミットします。手で編集してはいけません。
-- `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean`、`Shape.lean` を置きます。
+- `verification/lean/FraktoryVerification/Attractor/` は、生成されたコードについての証明です。型ごとに `Bytes.lean`、`MaxRetries.lean`、`Timeout.lean`、`EdgeWeight.lean`、`NodeId.lean`、`Shape.lean`、`FidelityMode.lean`、`ReasoningEffort.lean` を置きます。
 - `verification/lean/FraktoryVerification/Tooling/` は、ツールの判断についての証明です。マージの判断の証明を `MergePr.lean` に、検査ゲートの判断の証明を `Gate.lean` に、変異検査の判断の証明を `MutateModel.lean` に、workflow の判断の証明を `Workflow.lean` に、security と週1回の検証の判断の証明を `SecurityWeekly.lean` に、ローカル形式検証ゲートの判断の証明を `LocalGate.lean` に置きます。`Gate.lean`、`MutateModel.lean`、`Workflow.lean`、`SecurityWeekly.lean`、`LocalGate.lean` の定理は対応する Quint モデル（`models/tooling/gate.qnt`、`models/tooling/mutate_model.qnt`、`models/tooling/workflow.qnt`、`models/tooling/security_weekly.qnt`、`models/tooling/local_gate.qnt`）の不変条件と同じ名前で、各定理の説明の `Quint:` の行が対応する不変条件を指します。`MergePr.lean` の定理は #46 からの名前を保ち、`models/tooling/merge_pr.qnt` の不変条件を各定理の説明の `Quint:` の行で指します。
 - `verification/lean/FraktoryVerification/Quint/` は、Quint のモデルから生成した命題と、その証明です。Aeneas の生成物とは別の仕組みで、生成物は `Quint/Generated/` に置きます。翻訳の表と検査は [quint-lean.md](quint-lean.md) にあります。
 - `scripts/verify-lean.sh` は、変換から証明の検査までを流すスクリプトです。
@@ -110,6 +112,9 @@ mise run verify-lean
 | `node_id::check_identifier` | `Ok` を返すことと、バイト列が `[A-Za-z_][A-Za-z0-9_]*`（ASCII）に合うことは同値（`Ok` なら必ず規則を満たし、規則を満たす入力は必ず `Ok`） | `NodeId.lean` の `check_identifier_spec`（補題 `is_identifier_start_spec`、`is_identifier_continue_spec`、`check_identifier_loop_spec`） |
 | `NodeId::parse` | `as_bytes` が `b` を返し、`String` の `from` が panic しないなら、`Ok` のとき `b` は規則を満たし、`Err` のとき `b` は規則を満たさない。`check_identifier` のエラーはそのまま返す | `NodeId.lean` の `NodeId.parse_spec`、`NodeId.parse_err` |
 | `Shape::handler_type` | 全 9 種の形について panic せず、Attractor §2.8 の対応表および Quint 仕様（`ValueRules.lean`）と一致する。単射・全射（全単射）であり、`Start` は `Mdiamond` だけ、`Exit` は `Msquare` だけに対応する | `Shape.lean` の `handler_type_spec`、`handler_type_eq`、`handler_type_matches_quint`、`handler_type_injective`、`handler_type_surjective`、`handler_type_start_iff`、`handler_type_exit_iff` |
+| `attractor::bytes::equal` | どのバイト列でも panic せず、2 つのスライスのバイト列が等しいときだけ `true` を返す | `Bytes.lean` の `equal_spec`（補題 `equal_loop_spec`） |
+| `FidelityMode::parse_bytes` と `FidelityMode::as_bytes` | 全 6 種の正規バイト列について panic せず、`parse_bytes (as_bytes m) = Ok m`（ラウンドトリップ）、正規バイト列の受理、空入力の `Empty` 拒否、表外非空入力の `UnlistedName` 拒否、単射性・全射性を満たす | `FidelityMode.lean` の `as_bytes_spec`、`as_bytes_injective`、`parse_bytes_spec`、`parse_bytes_accepts_known`、`parse_bytes_rejects_empty`、`parse_bytes_rejects_unlisted`、`parse_bytes_roundtrip`、`parse_bytes_injective`、`parse_bytes_surjective` |
+| `ReasoningEffort::parse_bytes` と `ReasoningEffort::as_bytes` | 全 3 種の正規バイト列について panic せず、`parse_bytes (as_bytes e) = Ok e`（ラウンドトリップ）、正規バイト列の受理、空入力の `Empty` 拒否、表外非空入力の `UnlistedName` 拒否、単射性・全射性を満たす | `ReasoningEffort.lean` の `as_bytes_spec`、`as_bytes_injective`、`parse_bytes_spec`、`parse_bytes_accepts_known`、`parse_bytes_rejects_empty`、`parse_bytes_rejects_unlisted`、`parse_bytes_roundtrip`、`parse_bytes_injective`、`parse_bytes_surjective` |
 | `merge_pr::Reason::outcome` | 理由ごとの結果の語は、証明の側に書いた表（`OutcomeOf`）と一致する | `MergePr.lean` の `Reason.outcome_spec` |
 | `merge_pr::CommitId::same` | `true` を返すことと、2つの id の 20 バイトがすべて等しいことは同値 | `MergePr.lean` の `CommitId.same_spec`（補題 `CommitId.same_loop_spec`） |
 | `merge_pr::CheckState::of` | bucket が無いか pending があれば終わっていない。そうでなければ、すべて pass なら成功、pass でないものがあれば失敗 | `MergePr.lean` の `CheckState.of_spec`（補題 `CheckState.of_loop_spec`） |

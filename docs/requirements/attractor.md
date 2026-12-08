@@ -108,7 +108,7 @@ FidelityMode は、`full`、`truncate`、`compact`、`summary:low`、`summary:me
 - 出典: §5.4
 - EARS の型: 常時
 
-Needs: impl, utest
+Needs: impl, utest, lean
 
 ## ReasoningEffort
 
@@ -121,7 +121,7 @@ ReasoningEffort は、`low`、`medium`、`high` のどれかと一致する文�
 - 出典: §2.6（`reasoning_effort`）
 - EARS の型: 常時
 
-Needs: impl, utest
+Needs: impl, utest, lean
 
 ## EdgeWeight
 
