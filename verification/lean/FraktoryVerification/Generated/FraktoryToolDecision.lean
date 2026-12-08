@@ -2823,14 +2823,17 @@ def local_gate.evidence.reserved.is_ident_byte
            else ok (byte = 95#u8)
       else ok (byte = 95#u8)
 
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::is_space]:
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::is_ws]:
     Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 7:0-9:1 -/
-def local_gate.evidence.reserved.is_space (byte : Std.U8) : Result Bool := do
+def local_gate.evidence.reserved.is_ws (byte : Std.U8) : Result Bool := do
   if byte = 32#u8
   then ok true
-  else if byte = 9#u8
-       then ok true
-       else ok (byte = 13#u8)
+  else
+    if byte = 9#u8
+    then ok true
+    else if byte = 13#u8
+         then ok true
+         else ok (byte = 10#u8)
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::match_word]: loop body 0:
     Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 16:2-23:1 -/
@@ -2889,10 +2892,8 @@ def local_gate.evidence.reserved.match_word
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::is_boundary_before]:
     Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 25:0-33:1 -/
 def local_gate.evidence.reserved.is_boundary_before
-  (bytes : Slice Std.U8) (start : Std.Usize) (i : Std.Usize) :
-  Result Bool
-  := do
-  if i = start
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  if i = 0#usize
   then ok true
   else
     let i1 ← i - 1#usize
@@ -2902,233 +2903,414 @@ def local_gate.evidence.reserved.is_boundary_before
     then ok false
     else ok true
 
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 38:2-43:3 -/
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_ws]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 36:2-38:3 -/
 @[rust_loop_body]
-def local_gate.evidence.reserved.line_has_val_invariant_loop0.body
-  (bytes : Slice Std.U8) («end» : Std.Usize) (code_end : Std.Usize) :
+def local_gate.evidence.reserved.skip_ws_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
   Result (ControlFlow Std.Usize Std.Usize)
   := do
-  if code_end < «end»
+  let i1 := Slice.len bytes
+  if i < i1
   then
-    let i ← code_end + 1#usize
-    if i < «end»
-    then
-      let i1 ← Slice.index_usize bytes code_end
-      if i1 = 47#u8
-      then
-        let i2 ← Slice.index_usize bytes i
-        if i2 = 47#u8
-        then ok (done code_end)
-        else ok (cont i)
-      else ok (cont i)
-    else ok (cont i)
-  else ok (done code_end)
-
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 38:2-43:3 -/
-@[rust_loop]
-def local_gate.evidence.reserved.line_has_val_invariant_loop0
-  (bytes : Slice Std.U8) («end» : Std.Usize) (code_end : Std.Usize) :
-  Result Std.Usize
-  := do
-  loop
-    (fun code_end1 =>
-      local_gate.evidence.reserved.line_has_val_invariant_loop0.body bytes
-      «end» code_end1)
-    code_end
-
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop body 2:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 50:8-52:9 -/
-@[rust_loop_body]
-def local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0.body
-  (bytes : Slice Std.U8) (code_end : Std.Usize) (j : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  if j < code_end
-  then
-    let i ← Slice.index_usize bytes j
-    let b ← local_gate.evidence.reserved.is_space i
+    let i2 ← Slice.index_usize bytes i
+    let b ← local_gate.evidence.reserved.is_ws i2
     if b
-    then let j1 ← j + 1#usize
-         ok (cont j1)
-    else ok (done j)
-  else ok (done j)
+    then let i3 ← i + 1#usize
+         ok (cont i3)
+    else ok (done i)
+  else ok (done i)
 
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop 2:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 50:8-52:9 -/
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_ws]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 36:2-38:3 -/
 @[rust_loop]
-def local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0
-  (bytes : Slice Std.U8) (code_end : Std.Usize) (j : Std.Usize) :
-  Result Std.Usize
-  := do
+def local_gate.evidence.reserved.skip_ws_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
   loop
-    (fun j1 =>
-      local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0.body
-      bytes code_end j1)
-    j
-
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop body 1:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 46:2-64:1 -/
-@[rust_loop_body]
-def local_gate.evidence.reserved.line_has_val_invariant_loop1.body
-  (bytes : Slice Std.U8) (start : Std.Usize) (code_end : Std.Usize)
-  (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 ← code_end - i
-  if i1 >= 3#usize
-  then
-    let b ← local_gate.evidence.reserved.is_boundary_before bytes start i
-    if b
-    then
-      let s ←
-        lift (Array.to_slice (Array.make 3#usize [ 118#u8, 97#u8, 108#u8 ]))
-      let b1 ← local_gate.evidence.reserved.match_word bytes i code_end s
-      if b1
-      then
-        let j ← i + 3#usize
-        if j < code_end
-        then
-          let i2 ← Slice.index_usize bytes j
-          let b2 ← local_gate.evidence.reserved.is_space i2
-          if b2
-          then
-            let j1 ←
-              local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0
-                bytes code_end j
-            let s1 ←
-              lift (Array.to_slice
-                (Array.make 9#usize [
-                  105#u8, 110#u8, 118#u8, 97#u8, 114#u8, 105#u8, 97#u8, 110#u8,
-                  116#u8
-                  ]))
-            let b3 ←
-              local_gate.evidence.reserved.match_word bytes j1 code_end s1
-            if b3
-            then
-              let after ← j1 + 9#usize
-              if after = code_end
-              then ok (done true)
-              else
-                let i3 ← Slice.index_usize bytes after
-                let b4 ← local_gate.evidence.reserved.is_ident_byte i3
-                if b4
-                then let i4 ← i + 1#usize
-                     ok (cont i4)
-                else ok (done true)
-            else let i3 ← i + 1#usize
-                 ok (cont i3)
-          else let i3 ← i + 1#usize
-               ok (cont i3)
-        else let i2 ← i + 1#usize
-             ok (cont i2)
-      else let i2 ← i + 1#usize
-           ok (cont i2)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done false)
-
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]: loop 1:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 46:2-64:1 -/
-@[rust_loop]
-def local_gate.evidence.reserved.line_has_val_invariant_loop1
-  (bytes : Slice Std.U8) (start : Std.Usize) (code_end : Std.Usize)
-  (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => local_gate.evidence.reserved.line_has_val_invariant_loop1.body
-      bytes start code_end i1)
+    (fun i1 => local_gate.evidence.reserved.skip_ws_loop.body bytes i1)
     i
 
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::line_has_val_invariant]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 35:0-64:1 -/
-def local_gate.evidence.reserved.line_has_val_invariant
-  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
-  Result Bool
-  := do
-  let code_end ←
-    local_gate.evidence.reserved.line_has_val_invariant_loop0 bytes «end»
-      start
-  local_gate.evidence.reserved.line_has_val_invariant_loop1 bytes start
-    code_end start
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_ws]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 35:0-40:1 -/
+@[reducible]
+def local_gate.evidence.reserved.skip_ws
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  local_gate.evidence.reserved.skip_ws_loop bytes i
 
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop body 1:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 73:4-75:5
-    Visibility: public -/
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_line_comment]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 43:2-50:1 -/
 @[rust_loop_body]
-def local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0.body
-  (source : Slice Std.U8) («end» : Std.Usize) :
+def local_gate.evidence.reserved.skip_line_comment_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
   Result (ControlFlow Std.Usize Std.Usize)
   := do
-  let i := Slice.len source
-  if «end» < i
+  let i1 := Slice.len bytes
+  if i < i1
   then
-    let i1 ← Slice.index_usize source «end»
-    if i1 != 10#u8
-    then let end1 ← «end» + 1#usize
-         ok (cont end1)
-    else ok (done «end»)
-  else ok (done «end»)
+    let i2 ← Slice.index_usize bytes i
+    if i2 = 10#u8
+    then let i3 ← i + 1#usize
+         ok (done i3)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done i)
 
-/-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop 1:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 73:4-75:5
-    Visibility: public -/
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_line_comment]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 43:2-50:1 -/
 @[rust_loop]
-def local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0
-  (source : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
+def local_gate.evidence.reserved.skip_line_comment_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
   loop
-    (fun end1 =>
-      local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0.body
-      source end1)
-    «end»
+    (fun i1 => local_gate.evidence.reserved.skip_line_comment_loop.body bytes
+      i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_line_comment]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 42:0-50:1 -/
+@[reducible]
+def local_gate.evidence.reserved.skip_line_comment
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  local_gate.evidence.reserved.skip_line_comment_loop bytes i
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_block_comment]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 53:2-60:1 -/
+@[rust_loop_body]
+def local_gate.evidence.reserved.skip_block_comment_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let i2 := Slice.len bytes
+    let i3 ← i2 - i
+    if i3 >= 2#usize
+    then
+      let i4 ← Slice.index_usize bytes i
+      if i4 = 42#u8
+      then
+        let i5 ← i + 1#usize
+        let i6 ← Slice.index_usize bytes i5
+        if i6 = 47#u8
+        then let i7 ← i + 2#usize
+             ok (done i7)
+        else ok (cont i5)
+      else let i5 ← i + 1#usize
+           ok (cont i5)
+    else let i4 ← i + 1#usize
+         ok (cont i4)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_block_comment]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 53:2-60:1 -/
+@[rust_loop]
+def local_gate.evidence.reserved.skip_block_comment_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun i1 => local_gate.evidence.reserved.skip_block_comment_loop.body bytes
+      i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_block_comment]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 52:0-60:1 -/
+@[reducible]
+def local_gate.evidence.reserved.skip_block_comment
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  local_gate.evidence.reserved.skip_block_comment_loop bytes i
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_string]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 63:2-77:1 -/
+@[rust_loop_body]
+def local_gate.evidence.reserved.skip_string_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let i2 ← Slice.index_usize bytes i
+    if i2 = 92#u8
+    then
+      let i3 := Slice.len bytes
+      let i4 ← i3 - i
+      if i4 >= 2#usize
+      then let i5 ← i + 2#usize
+           ok (cont i5)
+      else let i5 := Slice.len bytes
+           ok (done i5)
+    else
+      if i2 = 34#u8
+      then let i3 ← i + 1#usize
+           ok (done i3)
+      else let i3 ← i + 1#usize
+           ok (cont i3)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_string]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 63:2-77:1 -/
+@[rust_loop]
+def local_gate.evidence.reserved.skip_string_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun i1 => local_gate.evidence.reserved.skip_string_loop.body bytes i1)
+    i
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::skip_string]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 62:0-77:1 -/
+@[reducible]
+def local_gate.evidence.reserved.skip_string
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  local_gate.evidence.reserved.skip_string_loop bytes i
+
+/-- [fraktory_tool_decision::local_gate::evidence::reserved::matches_val_invariant_at]:
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 79:0-96:1 -/
+def local_gate.evidence.reserved.matches_val_invariant_at
+  (source : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  let b ← local_gate.evidence.reserved.is_boundary_before source i
+  if b
+  then
+    let i1 := Slice.len source
+    let s ←
+      lift (Array.to_slice (Array.make 3#usize [ 118#u8, 97#u8, 108#u8 ]))
+    let b1 ← local_gate.evidence.reserved.match_word source i i1 s
+    if b1
+    then
+      let after_val ← i + 3#usize
+      let i2 := Slice.len source
+      if after_val >= i2
+      then ok false
+      else
+        let i3 ← Slice.index_usize source after_val
+        let b2 ← local_gate.evidence.reserved.is_ws i3
+        if b2
+        then
+          let j ← local_gate.evidence.reserved.skip_ws source after_val
+          let i4 := Slice.len source
+          let s1 ←
+            lift (Array.to_slice
+              (Array.make 9#usize [
+                105#u8, 110#u8, 118#u8, 97#u8, 114#u8, 105#u8, 97#u8, 110#u8,
+                116#u8
+                ]))
+          let b3 ← local_gate.evidence.reserved.match_word source j i4 s1
+          if b3
+          then
+            let after_inv ← j + 9#usize
+            let i5 := Slice.len source
+            if after_inv = i5
+            then ok true
+            else
+              let i6 ← Slice.index_usize source after_inv
+              let b4 ← local_gate.evidence.reserved.is_ident_byte i6
+              ok (¬ b4)
+          else ok false
+        else ok false
+    else ok false
+  else ok false
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 71:2-85:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 104:2-118:1
     Visibility: public -/
 @[rust_loop_body]
-def local_gate.evidence.reserved.has_reserved_val_invariant_loop0.body
-  (source : Slice Std.U8) (start : Std.Usize) :
+def local_gate.evidence.reserved.has_reserved_val_invariant_loop.body
+  (source : Slice Std.U8) (i : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
-  let i := Slice.len source
-  if start < i
+  let i1 := Slice.len source
+  if i < i1
   then
-    let «end» ←
-      local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0
-        source start
-    let b ←
-      local_gate.evidence.reserved.line_has_val_invariant source start «end»
-    if b
-    then ok (done true)
+    let i2 := Slice.len source
+    let i3 ← i2 - i
+    if i3 >= 2#usize
+    then
+      let i4 ← Slice.index_usize source i
+      if i4 = 47#u8
+      then
+        let i5 ← i + 1#usize
+        let i6 ← Slice.index_usize source i5
+        if i6 = 47#u8
+        then
+          let i7 ← i + 2#usize
+          let i8 ← local_gate.evidence.reserved.skip_line_comment source i7
+          ok (cont i8)
+        else
+          let i7 := Slice.len source
+          let i8 ← i7 - i
+          if i8 >= 2#usize
+          then
+            if i4 = 47#u8
+            then
+              let i9 ← Slice.index_usize source i5
+              if i9 = 42#u8
+              then
+                let i10 ← i + 2#usize
+                let i11 ←
+                  local_gate.evidence.reserved.skip_block_comment source i10
+                ok (cont i11)
+              else
+                if i4 = 34#u8
+                then
+                  let i10 ←
+                    local_gate.evidence.reserved.skip_string source i5
+                  ok (cont i10)
+                else
+                  let b ←
+                    local_gate.evidence.reserved.matches_val_invariant_at
+                      source i
+                  if b
+                  then ok (done true)
+                  else ok (cont i5)
+            else
+              if i4 = 34#u8
+              then
+                let i9 ← local_gate.evidence.reserved.skip_string source i5
+                ok (cont i9)
+              else
+                let b ←
+                  local_gate.evidence.reserved.matches_val_invariant_at source
+                    i
+                if b
+                then ok (done true)
+                else ok (cont i5)
+          else
+            if i4 = 34#u8
+            then
+              let i9 ← local_gate.evidence.reserved.skip_string source i5
+              ok (cont i9)
+            else
+              let b ←
+                local_gate.evidence.reserved.matches_val_invariant_at source i
+              if b
+              then ok (done true)
+              else ok (cont i5)
+      else
+        let i5 := Slice.len source
+        let i6 ← i5 - i
+        if i6 >= 2#usize
+        then
+          if i4 = 47#u8
+          then
+            let i7 ← i + 1#usize
+            let i8 ← Slice.index_usize source i7
+            if i8 = 42#u8
+            then
+              let i9 ← i + 2#usize
+              let i10 ←
+                local_gate.evidence.reserved.skip_block_comment source i9
+              ok (cont i10)
+            else
+              if i4 = 34#u8
+              then
+                let i9 ← local_gate.evidence.reserved.skip_string source i7
+                ok (cont i9)
+              else
+                let b ←
+                  local_gate.evidence.reserved.matches_val_invariant_at source
+                    i
+                if b
+                then ok (done true)
+                else ok (cont i7)
+          else
+            if i4 = 34#u8
+            then
+              let i7 ← i + 1#usize
+              let i8 ← local_gate.evidence.reserved.skip_string source i7
+              ok (cont i8)
+            else
+              let b ←
+                local_gate.evidence.reserved.matches_val_invariant_at source i
+              if b
+              then ok (done true)
+              else let i7 ← i + 1#usize
+                   ok (cont i7)
+        else
+          if i4 = 34#u8
+          then
+            let i7 ← i + 1#usize
+            let i8 ← local_gate.evidence.reserved.skip_string source i7
+            ok (cont i8)
+          else
+            let b ←
+              local_gate.evidence.reserved.matches_val_invariant_at source i
+            if b
+            then ok (done true)
+            else let i7 ← i + 1#usize
+                 ok (cont i7)
     else
-      let i1 := Slice.len source
-      if «end» >= i1
-      then ok (done false)
-      else let start1 ← «end» + 1#usize
-           ok (cont start1)
+      let i4 := Slice.len source
+      let i5 ← i4 - i
+      if i5 >= 2#usize
+      then
+        let i6 ← Slice.index_usize source i
+        if i6 = 47#u8
+        then
+          let i7 ← i + 1#usize
+          let i8 ← Slice.index_usize source i7
+          if i8 = 42#u8
+          then
+            let i9 ← i + 2#usize
+            let i10 ←
+              local_gate.evidence.reserved.skip_block_comment source i9
+            ok (cont i10)
+          else
+            if i6 = 34#u8
+            then
+              let i9 ← local_gate.evidence.reserved.skip_string source i7
+              ok (cont i9)
+            else
+              let b ←
+                local_gate.evidence.reserved.matches_val_invariant_at source i
+              if b
+              then ok (done true)
+              else ok (cont i7)
+        else
+          if i6 = 34#u8
+          then
+            let i7 ← i + 1#usize
+            let i8 ← local_gate.evidence.reserved.skip_string source i7
+            ok (cont i8)
+          else
+            let b ←
+              local_gate.evidence.reserved.matches_val_invariant_at source i
+            if b
+            then ok (done true)
+            else let i7 ← i + 1#usize
+                 ok (cont i7)
+      else
+        let i6 ← Slice.index_usize source i
+        if i6 = 34#u8
+        then
+          let i7 ← i + 1#usize
+          let i8 ← local_gate.evidence.reserved.skip_string source i7
+          ok (cont i8)
+        else
+          let b ←
+            local_gate.evidence.reserved.matches_val_invariant_at source i
+          if b
+          then ok (done true)
+          else let i7 ← i + 1#usize
+               ok (cont i7)
   else ok (done false)
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 71:2-85:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 104:2-118:1
     Visibility: public -/
 @[rust_loop]
-def local_gate.evidence.reserved.has_reserved_val_invariant_loop0
-  (source : Slice Std.U8) (start : Std.Usize) : Result Bool := do
+def local_gate.evidence.reserved.has_reserved_val_invariant_loop
+  (source : Slice Std.U8) (i : Std.Usize) : Result Bool := do
   loop
-    (fun start1 =>
-      local_gate.evidence.reserved.has_reserved_val_invariant_loop0.body source
-      start1)
-    start
+    (fun i1 =>
+      local_gate.evidence.reserved.has_reserved_val_invariant_loop.body source
+      i1)
+    i
 
 /-- [fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 69:0-85:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/evidence/reserved.rs', lines 102:0-118:1
     Visibility: public -/
 @[reducible]
 def local_gate.evidence.reserved.has_reserved_val_invariant
   (source : Slice Std.U8) : Result Bool := do
-  local_gate.evidence.reserved.has_reserved_val_invariant_loop0 source 0#usize
+  local_gate.evidence.reserved.has_reserved_val_invariant_loop source 0#usize
 
 /-- [fraktory_tool_decision::local_gate::mode::reject_reason::RejectReason]
     Source: 'crates/fraktory-tool-decision/src/local_gate/mode/reject_reason.rs', lines 5:0-16:1

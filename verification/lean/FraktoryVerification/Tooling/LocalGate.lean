@@ -486,16 +486,16 @@ theorem reserved_is_ident_byte_spec (byte : Std.U8) :
   step*
 
 @[step]
-theorem reserved_is_boundary_before_spec (bytes : Slice Std.U8) (start i : Std.Usize)
-    (_h1 : start.val ≤ i.val) (_h2 : i.val ≤ bytes.length) :
-    local_gate.evidence.reserved.is_boundary_before bytes start i ⦃ _ => True ⦄ := by
-  unfold local_gate.evidence.reserved.is_boundary_before
+theorem reserved_is_ws_spec (byte : Std.U8) :
+    local_gate.evidence.reserved.is_ws byte ⦃ _ => True ⦄ := by
+  unfold local_gate.evidence.reserved.is_ws
   step*
 
 @[step]
-theorem reserved_is_space_spec (byte : Std.U8) :
-    local_gate.evidence.reserved.is_space byte ⦃ _ => True ⦄ := by
-  unfold local_gate.evidence.reserved.is_space
+theorem reserved_is_boundary_before_spec (bytes : Slice Std.U8) (i : Std.Usize)
+    (_h : i.val ≤ bytes.length) :
+    local_gate.evidence.reserved.is_boundary_before bytes i ⦃ _ => True ⦄ := by
+  unfold local_gate.evidence.reserved.is_boundary_before
   step*
 
 @[step]
@@ -519,72 +519,66 @@ theorem reserved_match_word_spec (bytes : Slice Std.U8) (start «end» : Std.Usi
   step*
 
 @[step]
-theorem line_has_val_invariant_loop0_spec (bytes : Slice Std.U8) («end» code_end : Std.Usize)
-    (_he : «end».val ≤ bytes.length) (hc : code_end.val ≤ «end».val) :
-    local_gate.evidence.reserved.line_has_val_invariant_loop0 bytes «end» code_end ⦃ r =>
-      code_end.val ≤ r.val ∧ r.val ≤ «end».val ⦄ := by
-  unfold local_gate.evidence.reserved.line_has_val_invariant_loop0
-  apply loop.spec_decr_nat (fun (c : Std.Usize) => «end».val - c.val)
-    (fun (c : Std.Usize) => code_end.val ≤ c.val ∧ c.val ≤ «end».val)
-  · rintro c ⟨hlo, hhi⟩
-    unfold local_gate.evidence.reserved.line_has_val_invariant_loop0.body
-    step*
-  · exact ⟨le_refl _, hc⟩
-
-@[step]
-theorem line_has_val_invariant_loop1_loop0_spec (bytes : Slice Std.U8) (code_end j : Std.Usize)
-    (_he : code_end.val ≤ bytes.length) (hj : j.val ≤ code_end.val) :
-    local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0 bytes code_end j ⦃ r => r.val ≤ code_end.val ⦄ := by
-  unfold local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0
-  apply loop.spec_decr_nat (fun (idx : Std.Usize) => code_end.val - idx.val)
-    (fun (idx : Std.Usize) => idx.val ≤ code_end.val)
-  · intro idx hidx
-    unfold local_gate.evidence.reserved.line_has_val_invariant_loop1_loop0.body
-    step*
-  · exact hj
-
-@[step]
-theorem line_has_val_invariant_loop1_spec (bytes : Slice Std.U8) (start code_end i : Std.Usize)
-    (_he : code_end.val ≤ bytes.length) (hi : start.val ≤ i.val) (hi2 : i.val ≤ code_end.val) :
-    local_gate.evidence.reserved.line_has_val_invariant_loop1 bytes start code_end i ⦃ _ => True ⦄ := by
-  unfold local_gate.evidence.reserved.line_has_val_invariant_loop1
-  apply loop.spec_decr_nat (fun (idx : Std.Usize) => code_end.val + 1 - idx.val)
-    (fun (idx : Std.Usize) => start.val ≤ idx.val ∧ idx.val ≤ code_end.val)
+theorem reserved_skip_ws_spec (bytes : Slice Std.U8) (i : Std.Usize) (hi : i.val ≤ bytes.length) :
+    local_gate.evidence.reserved.skip_ws bytes i ⦃ r => i.val ≤ r.val ∧ r.val ≤ bytes.length ⦄ := by
+  unfold local_gate.evidence.reserved.skip_ws local_gate.evidence.reserved.skip_ws_loop
+  apply loop.spec_decr_nat (fun (idx : Std.Usize) => bytes.length - idx.val)
+    (fun (idx : Std.Usize) => i.val ≤ idx.val ∧ idx.val ≤ bytes.length)
   · rintro idx ⟨hlo, hhi⟩
-    unfold local_gate.evidence.reserved.line_has_val_invariant_loop1.body
+    unfold local_gate.evidence.reserved.skip_ws_loop.body
     step*
-    all_goals exact ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
-  · exact ⟨hi, hi2⟩
+  · exact ⟨le_refl _, hi⟩
 
 @[step]
-theorem line_has_val_invariant_spec (bytes : Slice Std.U8) (start «end» : Std.Usize)
-    (hs : start.val ≤ «end».val) (he : «end».val ≤ bytes.length) :
-    local_gate.evidence.reserved.line_has_val_invariant bytes start «end» ⦃ _ => True ⦄ := by
-  unfold local_gate.evidence.reserved.line_has_val_invariant
+theorem reserved_skip_line_comment_spec (bytes : Slice Std.U8) (i : Std.Usize) (hi : i.val ≤ bytes.length) :
+    local_gate.evidence.reserved.skip_line_comment bytes i ⦃ r => i.val ≤ r.val ∧ r.val ≤ bytes.length ⦄ := by
+  unfold local_gate.evidence.reserved.skip_line_comment local_gate.evidence.reserved.skip_line_comment_loop
+  apply loop.spec_decr_nat (fun (idx : Std.Usize) => bytes.length - idx.val)
+    (fun (idx : Std.Usize) => i.val ≤ idx.val ∧ idx.val ≤ bytes.length)
+  · rintro idx ⟨hlo, hhi⟩
+    unfold local_gate.evidence.reserved.skip_line_comment_loop.body
+    step*
+  · exact ⟨le_refl _, hi⟩
+
+@[step]
+theorem reserved_skip_block_comment_spec (bytes : Slice Std.U8) (i : Std.Usize) (hi : i.val ≤ bytes.length) :
+    local_gate.evidence.reserved.skip_block_comment bytes i ⦃ r => i.val ≤ r.val ∧ r.val ≤ bytes.length ⦄ := by
+  unfold local_gate.evidence.reserved.skip_block_comment local_gate.evidence.reserved.skip_block_comment_loop
+  apply loop.spec_decr_nat (fun (idx : Std.Usize) => bytes.length - idx.val)
+    (fun (idx : Std.Usize) => i.val ≤ idx.val ∧ idx.val ≤ bytes.length)
+  · rintro idx ⟨hlo, hhi⟩
+    unfold local_gate.evidence.reserved.skip_block_comment_loop.body
+    step*
+  · exact ⟨le_refl _, hi⟩
+
+@[step]
+theorem reserved_skip_string_spec (bytes : Slice Std.U8) (i : Std.Usize) (hi : i.val ≤ bytes.length) :
+    local_gate.evidence.reserved.skip_string bytes i ⦃ r => i.val ≤ r.val ∧ r.val ≤ bytes.length ⦄ := by
+  unfold local_gate.evidence.reserved.skip_string local_gate.evidence.reserved.skip_string_loop
+  apply loop.spec_decr_nat (fun (idx : Std.Usize) => bytes.length - idx.val)
+    (fun (idx : Std.Usize) => i.val ≤ idx.val ∧ idx.val ≤ bytes.length)
+  · rintro idx ⟨hlo, hhi⟩
+    unfold local_gate.evidence.reserved.skip_string_loop.body
+    step*
+    exact ⟨by scalar_tac, by scalar_tac, by scalar_tac⟩
+  · exact ⟨le_refl _, hi⟩
+
+@[step]
+theorem reserved_matches_val_invariant_at_spec (source : Slice Std.U8) (i : Std.Usize)
+    (_hi : i.val ≤ source.length) :
+    local_gate.evidence.reserved.matches_val_invariant_at source i ⦃ _ => True ⦄ := by
+  unfold local_gate.evidence.reserved.matches_val_invariant_at
   step*
-
-@[step]
-theorem has_reserved_val_invariant_loop0_loop0_spec (source : Slice Std.U8) («end» : Std.Usize)
-    (he : «end».val ≤ source.length) :
-    local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0 source «end» ⦃ r =>
-      «end».val ≤ r.val ∧ r.val ≤ source.length ⦄ := by
-  unfold local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0
-  apply loop.spec_decr_nat (fun (e : Std.Usize) => source.length - e.val)
-    (fun (e : Std.Usize) => «end».val ≤ e.val ∧ e.val ≤ source.length)
-  · rintro e ⟨hlo, hhi⟩
-    unfold local_gate.evidence.reserved.has_reserved_val_invariant_loop0_loop0.body
-    step*
-  · exact ⟨le_refl _, he⟩
 
 /-- `has_reserved_val_invariant` はどの Quint ソースバイト列でも panic しない。 -/
 theorem has_reserved_val_invariant_no_panic (source : Slice Std.U8) :
     local_gate.evidence.reserved.has_reserved_val_invariant source ⦃ _ => True ⦄ := by
   unfold local_gate.evidence.reserved.has_reserved_val_invariant
-  unfold local_gate.evidence.reserved.has_reserved_val_invariant_loop0
-  apply loop.spec_decr_nat (fun (s : Std.Usize) => source.length - s.val)
-    (fun (s : Std.Usize) => s.val ≤ source.length)
-  · intro s hs
-    unfold local_gate.evidence.reserved.has_reserved_val_invariant_loop0.body
+  unfold local_gate.evidence.reserved.has_reserved_val_invariant_loop
+  apply loop.spec_decr_nat (fun (idx : Std.Usize) => source.length - idx.val)
+    (fun (idx : Std.Usize) => idx.val ≤ source.length)
+  · intro idx hidx
+    unfold local_gate.evidence.reserved.has_reserved_val_invariant_loop.body
     step*
   · simp
 

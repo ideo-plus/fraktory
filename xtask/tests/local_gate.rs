@@ -1,11 +1,12 @@
-//! Negative control tests for the local formal verification gate (6 required cases).
+//! Negative control tests for the local formal verification gate (6+ required cases).
 //!
-//! 1. Broken `.qnt` fails Phase 2 and outputs a counterexample.
-//! 2. `sorry` or mismatched `.lean` fails Phase 3.
-//! 3. Missing tools (`heavy-queue`, `quint`, `lake`, `elan`) with a relevant diff stop with exit code 2 (never skip).
+//! 1. Broken `.qnt` fails Phase 2 through `xtask check` and outputs a counterexample.
+//! 2. `sorry` in `.lean` fails Phase 3b (`lean-build` under `--kind lean`) through full `xtask check`.
+//! 3. Missing tools (`heavy-queue`, `quint`, `lake`, `aeneas`, `charon`, `elan`) or outdated pre-push hook stop with exit 2.
 //! 4. Spoofed `CI=1` (without `GITHUB_ACTIONS=true`) or manual internal guard env vars are rejected with exit code 2.
-//! 5. `Lean 対象外` invalid category, self-declared `aeneas-unsupported`, nonexistent `file:line`, and empty reason are
-//!    rejected; strict 4 categories + existing paths OR `docs/lean-allowlist.tsv` registered items pass.
+//! 5. `Lean 対象外` invalid category, self-declared `aeneas-unsupported`, nonexistent `file:line`, empty reason,
+//!    unverified sibling files under a verified module directory, and invalid `docs/lean-allowlist.tsv` entries are
+//!    rejected; strict 4 categories + existing paths OR valid allowlist items pass.
 //! 6. `.qnt` containing the Veil-colliding reserved keyword `val invariant` is rejected with exit code 2.
 
 use std::{
@@ -60,28 +61,39 @@ impl TempRepo {
     run_ok(git_cmd().args(["config", "user.email", "test@example.com"]).current_dir(&dir), "git config email");
     run_ok(git_cmd().args(["config", "user.name", "test"]).current_dir(&dir), "git config name");
 
-    // Minimal repo structure with pre-push hook installed.
     fs::create_dir_all(dir.join("models/tooling")).expect("mkdir models");
     fs::create_dir_all(dir.join("docs")).expect("mkdir docs");
     fs::create_dir_all(dir.join("scripts")).expect("mkdir scripts");
-    fs::create_dir_all(dir.join("crates/fraktory-demo/src")).expect("mkdir crate src");
+    fs::create_dir_all(dir.join("crates/fraktory-demo/src/sub")).expect("mkdir crate src");
     fs::create_dir_all(dir.join("crates/fraktory-demo/tests")).expect("mkdir crate tests");
     fs::create_dir_all(dir.join("xtask")).expect("mkdir xtask");
     fs::write(dir.join("Cargo.toml"), "[workspace]\n").expect("write Cargo.toml");
     fs::write(dir.join("xtask/Cargo.toml"), "[package]\nname = \"xtask\"\n").expect("write xtask/Cargo.toml");
-    fs::write(dir.join("scripts/verify-lean.sh"), "#!/usr/bin/env bash\n").expect("write verify-lean.sh");
+    fs::write(
+      dir.join("scripts/verify-lean.sh"),
+      "#!/usr/bin/env bash\ndomain_start_from=(\n  \"fraktory_demo::sub::verified::check\"\n)\n",
+    )
+    .expect("write verify-lean.sh");
     fs::write(dir.join("crates/fraktory-demo/src/lib.rs"), "pub fn base() -> u32 { 1 }\n").expect("write lib.rs");
+    fs::write(dir.join("crates/fraktory-demo/src/sub/verified.rs"), "pub fn check() -> u32 { 1 }\n")
+      .expect("write verified.rs");
+    fs::write(dir.join("crates/fraktory-demo/src/allowed.rs"), "pub fn allowed() -> u32 { 1 }\n")
+      .expect("write allowed.rs");
     fs::write(dir.join("crates/fraktory-demo/tests/demo_mbt.rs"), "// alt test\n").expect("write demo_mbt.rs");
     fs::write(
       dir.join("docs/lean-allowlist.tsv"),
       "path\tissue\talt_verification\treason\ncrates/fraktory-demo/src/allowed.rs\t#107\tcrates/fraktory-demo/tests/demo_mbt.rs\tTracked toolchain limit\n",
     )
     .expect("write allowlist");
-    fs::write(dir.join("models/tooling/ok.qnt"), "module ok {\n  var x: int\n  action init = { x' = 0 }\n  action step = { x' = 0 }\n  val okInvariant = x == 0\n}\n")
-      .expect("write ok.qnt");
+    fs::write(
+      dir.join("models/tooling/ok.qnt"),
+      "module ok {\n  var x: int\n  action init = { x' = 0 }\n  action step = { x' = 0 }\n  val okInvariant = x == 0\n}\n",
+    )
+    .expect("write ok.qnt");
 
     let hook_path = dir.join(".git/hooks/pre-push");
-    fs::write(&hook_path, "#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\nexit 0\n").expect("write hook");
+    fs::write(&hook_path, "#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\n# cargo xtask check --pre-push\nexit 0\n")
+      .expect("write hook");
     fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).expect("chmod hook");
 
     run_ok(git_cmd().args(["add", "-A"]).current_dir(&dir), "git add");
@@ -122,7 +134,17 @@ fn write_executable(path: &Path, body: &str) {
   fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod executable");
 }
 
-/// Negative Control 1: Broken `.qnt` fails Phase 2 and outputs a counterexample.
+const PASSTHROUGH_HQ: &str = r#"#!/bin/sh
+printf 'hq:%s\n' "$*" >> "$HQ_LOG"
+export HEAVY_QUEUE_HELD="stub-ticket"
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--" ]; then shift; break; fi
+  shift
+done
+exec "$@"
+"#;
+
+/// Negative Control 1: Broken `.qnt` fails Phase 2 through `xtask check --pre-push` and outputs a counterexample.
 #[test]
 fn neg1_broken_qnt_fails_phase2_with_counterexample() {
   let repo = TempRepo::new("broken-qnt");
@@ -133,33 +155,52 @@ fn neg1_broken_qnt_fails_phase2_with_counterexample() {
   )
   .expect("write broken.qnt");
 
-  // Run real `quint run` when `quint` is installed in the environment (local Mac & GitHub Actions CI).
-  let quint_check = Command::new("quint").arg("--version").output();
-  if quint_check.is_ok_and(|o| o.status.success()) {
-    let out = Command::new("quint")
-      .args(["run", "--invariant=brokenInvariant", "--max-steps=2", broken_qnt.to_str().expect("utf8")])
-      .output()
-      .expect("run quint");
+  let bin_dir = repo.dir.join("bin");
+  fs::create_dir_all(&bin_dir).expect("mkdir bin");
+  let hq_stub = bin_dir.join("heavy-queue");
+  let hq_log = repo.dir.join("hq.log");
+  write_executable(&hq_stub, PASSTHROUGH_HQ);
+
+  let quint_path = Command::new("which")
+    .arg("quint")
+    .output()
+    .ok()
+    .filter(|o| o.status.success())
+    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    .filter(|s| !s.is_empty());
+
+  if let Some(real_quint) = quint_path {
+    write_executable(&bin_dir.join("lake"), "#!/bin/sh\nexit 0\n");
+    write_executable(&bin_dir.join("aeneas"), "#!/bin/sh\nexit 0\n");
+    write_executable(&bin_dir.join("charon"), "#!/bin/sh\nexit 0\n");
+    write_executable(
+      &bin_dir.join("mise"),
+      &format!(
+        "#!/bin/sh\nif [ \"$1\" = run ] && [ \"$2\" = check-model ]; then\n  exec '{}' run --invariant=brokenInvariant --max-steps=2 models/tooling/broken.qnt\nfi\nexit 0\n",
+        real_quint
+      ),
+    );
+    let path_env = format!("{}:{}", bin_dir.display(), env::var("PATH").unwrap_or_default());
+    let mut cmd = repo.xtask_cmd(&["check", "--pre-push", "--base", "main"]);
+    cmd.env("FRAKTORY_HEAVY_QUEUE", &hq_stub).env("HQ_LOG", &hq_log).env("PATH", path_env);
+    let out = cmd.output().expect("xtask check --pre-push");
     let combined = combined_output(&out);
-    assert!(!out.status.success(), "expected broken.qnt to fail:\n{combined}");
+    assert!(!out.status.success(), "expected xtask check Phase 2 to fail on broken.qnt:\n{combined}");
     assert!(
       combined.contains("violation") || combined.contains("Violation") || combined.contains("State 1"),
       "expected counterexample output:\n{combined}"
     );
+    let logged = fs::read_to_string(&hq_log).unwrap_or_default();
+    assert!(logged.contains("mise run check-model"), "expected Phase 2a check-model invocation:\n{logged}");
   } else {
-    // Inside Spark container where `quint` is absent, Phase 2 must Fail Closed with exit code 2.
-    let bin_dir = repo.dir.join("bin");
-    fs::create_dir_all(&bin_dir).expect("mkdir bin");
-    let hq_stub = bin_dir.join("heavy-queue");
-    write_executable(&hq_stub, "#!/bin/sh\nexit 0\n");
     let mut cmd = repo.xtask_cmd(&["check", "--pre-push", "--base", "main"]);
-    cmd.env("FRAKTORY_HEAVY_QUEUE", &hq_stub);
+    cmd.env("FRAKTORY_HEAVY_QUEUE", &hq_stub).env("HQ_LOG", &hq_log);
     let out = cmd.output().expect("xtask check");
     assert_eq!(out.status.code(), Some(2), "stderr: {}", combined_output(&out));
   }
 }
 
-/// Negative Control 2: `sorry` or mismatched `.lean` fails Phase 3.
+/// Negative Control 2: `sorry` in `.lean` fails Phase 3b (`lean-build` under `--kind lean`) through full `xtask check`.
 #[test]
 fn neg2_sorry_or_mismatched_lean_fails_phase3() {
   let repo = TempRepo::new("broken-lean");
@@ -167,55 +208,66 @@ fn neg2_sorry_or_mismatched_lean_fails_phase3() {
 
   let bin_dir = repo.dir.join("bin");
   fs::create_dir_all(&bin_dir).expect("mkdir bin");
-  let log = repo.dir.join("phase3.log");
+  let hq_log = repo.dir.join("phase3.log");
   let hq_stub = bin_dir.join("heavy-queue");
-  // Stub heavy-queue that rejects any `--kind lean` build when a `.lean` file contains `sorry`.
+  write_executable(&hq_stub, PASSTHROUGH_HQ);
+  let remote_stub = bin_dir.join("heavy-queue-remote-check");
+  write_executable(&remote_stub, "#!/bin/sh\nexit 0\n");
+
+  write_executable(&bin_dir.join("lake"), "#!/bin/sh\nexit 0\n");
+  write_executable(&bin_dir.join("aeneas"), "#!/bin/sh\nexit 0\n");
+  write_executable(&bin_dir.join("charon"), "#!/bin/sh\nexit 0\n");
   write_executable(
-    &hq_stub,
+    &bin_dir.join("mise"),
     &format!(
-      "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif grep -rn 'sorry' '{}'/verification/lean >/dev/null 2>&1; then\n  printf 'error: declaration uses sorry\\n' >&2\n  exit 1\nfi\nexit 0\n",
-      log.display(),
-      repo.dir.display()
+      "#!/bin/sh\n\
+       printf 'mise:%s\\n' \"$*\" >> '{}'\n\
+       if [ \"$1\" = run ] && [ \"$2\" = lean-build ]; then\n\
+         if grep -rn 'sorry' verification/lean >/dev/null 2>&1; then\n\
+           printf 'error: declaration uses sorry (--wfail)\\n' >&2\n\
+           exit 1\n\
+         fi\n\
+       fi\n\
+       exit 0\n",
+      hq_log.display()
     ),
   );
-  // Provide dummy lake on PATH so tool availability check passes and Phase 3 runs.
-  write_executable(&bin_dir.join("lake"), "#!/bin/sh\nexit 0\n");
 
   let path_env = format!("{}:{}", bin_dir.display(), env::var("PATH").unwrap_or_default());
-  let mut cmd = repo.xtask_cmd(&["check", "--pre-push", "--base", "main"]);
-  cmd.env("FRAKTORY_HEAVY_QUEUE", &hq_stub);
-  cmd.env("PATH", path_env);
-  let out = cmd.output().expect("xtask check");
+  let mut cmd = repo.xtask_cmd(&["check", "--base", "main"]);
+  cmd
+    .env("FRAKTORY_REMOTE_CHECK", &remote_stub)
+    .env("FRAKTORY_HEAVY_QUEUE", &hq_stub)
+    .env("HQ_LOG", &hq_log)
+    .env("PATH", path_env);
+  let out = cmd.output().expect("xtask check full");
   let combined = combined_output(&out);
-  assert!(!out.status.success(), "expected Phase 3 to fail on sorry:\n{combined}");
+  assert!(!out.status.success(), "expected full xtask check Phase 3b to fail on sorry:\n{combined}");
   assert!(combined.contains("sorry"), "expected sorry error in output:\n{combined}");
-  let logged = fs::read_to_string(&log).unwrap_or_default();
-  assert!(logged.contains("--kind lean"), "expected Phase 3 to invoke --kind lean:\n{logged}");
+  let logged = fs::read_to_string(&hq_log).unwrap_or_default();
+  assert!(logged.contains("hq:run --kind lean -- mise run lean-build"), "expected Phase 3b lean-build:\n{logged}");
 }
 
-/// Negative Control 3: Relevant diff + missing tools (`heavy-queue` / `quint` / `lake` / `elan`) stops with exit 2.
+/// Negative Control 3: Relevant diff + missing tools (`heavy-queue` / `quint` / `lake` / `aeneas` / `elan`) or outdated hook stops with exit 2.
 #[test]
-fn neg3_missing_tools_with_relevant_diff_stops_with_exit_2() {
+fn neg3_missing_tools_and_outdated_hook_stop_with_exit_2() {
   let repo = TempRepo::new("missing-tools");
   repo.write_file("models/tooling/changed.qnt", "module changed {\n  val okInv = true\n}\n");
 
   let empty_home = repo.dir.join("empty-home");
   fs::create_dir_all(&empty_home).expect("mkdir empty-home");
 
-  // Locate git directory so `git diff` still works while `heavy-queue`, `quint`, `lake`, `elan`, `mise` are absent.
   let git_bin = Command::new("which").arg("git").output().expect("which git");
   let git_path = PathBuf::from(String::from_utf8_lossy(&git_bin.stdout).trim());
   let minimal_bin = repo.dir.join("minimal-bin");
   fs::create_dir_all(&minimal_bin).expect("mkdir minimal-bin");
   std::os::unix::fs::symlink(&git_path, minimal_bin.join("git")).expect("symlink git");
 
-  // 3a: Missing heavy-queue -> exit 2.
   let mut cmd_hq = repo.xtask_cmd(&["check", "--pre-push", "--base", "main"]);
   cmd_hq.env("HOME", &empty_home).env("PATH", &minimal_bin);
   let out_hq = cmd_hq.output().expect("run xtask check without heavy-queue");
   assert_eq!(out_hq.status.code(), Some(2), "missing heavy-queue must exit 2:\n{}", combined_output(&out_hq));
 
-  // 3b: heavy-queue present, but quint / lake / elan absent -> exit 2 (never skip).
   let hq_stub = minimal_bin.join("heavy-queue");
   write_executable(&hq_stub, "#!/bin/sh\nexit 0\n");
   let mut cmd_tools = repo.xtask_cmd(&["check", "--base", "main"]);
@@ -224,8 +276,8 @@ fn neg3_missing_tools_with_relevant_diff_stops_with_exit_2() {
   let combined_tools = combined_output(&out_tools);
   assert_eq!(out_tools.status.code(), Some(2), "missing formal tools must exit 2:\n{combined_tools}");
   assert!(combined_tools.contains("quint"), "expected missing quint reported:\n{combined_tools}");
+  assert!(combined_tools.contains("aeneas"), "expected missing aeneas reported:\n{combined_tools}");
 
-  // 3c: veil-check without elan -> exit 2.
   let mut cmd_veil = repo.xtask_cmd(&["veil-check", "models/tooling/ok.qnt", "okInvariant"]);
   cmd_veil
     .env("HOME", &empty_home)
@@ -234,6 +286,20 @@ fn neg3_missing_tools_with_relevant_diff_stops_with_exit_2() {
     .env("GITHUB_ACTIONS", "true");
   let out_veil = cmd_veil.output().expect("run veil-check without elan");
   assert_eq!(out_veil.status.code(), Some(2), "missing elan must exit 2:\n{}", combined_output(&out_veil));
+
+  // Outdated pre-push hook (without `cargo xtask check --pre-push`) must be rejected with exit 2.
+  let repo_old_hook = TempRepo::new("old-hook");
+  let hook_path = repo_old_hook.dir.join(".git/hooks/pre-push");
+  write_executable(&hook_path, "#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\nexit 0\n");
+  let mut cmd_old_hook = repo_old_hook.xtask_cmd(&["check", "--base", "main"]);
+  cmd_old_hook.env("FRAKTORY_HEAVY_QUEUE", &hq_stub);
+  let out_old_hook = cmd_old_hook.output().expect("run xtask check with old hook");
+  assert_eq!(
+    out_old_hook.status.code(),
+    Some(2),
+    "outdated pre-push hook without --pre-push gate must exit 2:\n{}",
+    combined_output(&out_old_hook)
+  );
 }
 
 /// Negative Control 4: Spoofed `CI=1` or manual guard env vars without `GITHUB_ACTIONS=true` are rejected with exit 2.
@@ -260,7 +326,6 @@ fn neg4_spoofed_ci_and_guard_env_bypass_rejected_with_exit_2() {
     );
   }
 
-  // Also test `verify-model` directly with spoofed CI=1 and FRAKTORY_APALACHE_SLOT=1.
   let mut vm_ci = repo.xtask_cmd(&["verify-model"]);
   vm_ci.env("CI", "1");
   let out_vm_ci = vm_ci.output().expect("verify-model with spoofed CI");
@@ -277,14 +342,30 @@ fn neg4_spoofed_ci_and_guard_env_bypass_rejected_with_exit_2() {
   );
 }
 
-/// Negative Control 5: Strict 4-category `Lean 対象外` validation + `aeneas-unsupported` rejection + allowlist pass.
+/// Negative Control 5: Strict 4-category `Lean 対象外` validation + sibling file non-leakage + allowlist validation.
 #[test]
 fn neg5_formal_evidence_strict_four_categories_and_allowlist() {
   let repo = TempRepo::new("evidence");
   repo.write_file("crates/fraktory-demo/src/new_logic.rs", "pub fn logic() -> u32 { 2 }\n");
   let pr_body = repo.dir.join("pr_body.md");
 
-  // 5a: Uncovered prod Rust without declaration -> exit 2.
+  // Unverified sibling file in the same directory as `sub/verified.rs` must NOT slip through!
+  let repo_sibling = TempRepo::new("evidence-sibling");
+  repo_sibling.write_file("crates/fraktory-demo/src/sub/unverified.rs", "pub fn unverified() -> u32 { 9 }\n");
+  let sibling_body = repo_sibling.dir.join("empty.md");
+  fs::write(&sibling_body, "no declaration\n").expect("write empty body");
+  let out_sibling = repo_sibling
+    .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", sibling_body.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert_eq!(
+    out_sibling.status.code(),
+    Some(2),
+    "unverified sibling file under verified module dir must be rejected:\n{}",
+    combined_output(&out_sibling)
+  );
+
+  // Uncovered prod Rust without declaration -> exit 2.
   fs::write(&pr_body, "PR body without declaration\n").expect("write pr body");
   let out_uncovered = repo
     .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", pr_body.to_str().unwrap()])
@@ -292,7 +373,7 @@ fn neg5_formal_evidence_strict_four_categories_and_allowlist() {
     .unwrap();
   assert_eq!(out_uncovered.status.code(), Some(2), "uncovered must exit 2:\n{}", combined_output(&out_uncovered));
 
-  // 5b: Self-declared `aeneas-unsupported` -> exit 2!
+  // Self-declared `aeneas-unsupported` -> exit 2.
   fs::write(
     &pr_body,
     "Lean 対象外: aeneas-unsupported | `crates/fraktory-demo/src/new_logic.rs:1` | NonZeroU64 | 代替検証: `crates/fraktory-demo/tests/demo_mbt.rs`\n",
@@ -309,7 +390,7 @@ fn neg5_formal_evidence_strict_four_categories_and_allowlist() {
     combined_output(&out_aeneas)
   );
 
-  // 5c: Invalid category -> exit 2.
+  // Invalid category -> exit 2.
   fs::write(
     &pr_body,
     "Lean 対象外: refactor-no-logic-change | `crates/fraktory-demo/src/new_logic.rs:1` | rename | 代替検証: `crates/fraktory-demo/tests/demo_mbt.rs`\n",
@@ -321,7 +402,7 @@ fn neg5_formal_evidence_strict_four_categories_and_allowlist() {
     .unwrap();
   assert_eq!(out_bad_cat.status.code(), Some(2), "invalid category must exit 2:\n{}", combined_output(&out_bad_cat));
 
-  // 5d: Nonexistent file:line -> exit 2.
+  // Nonexistent file:line -> exit 2.
   fs::write(
     &pr_body,
     "Lean 対象外: ffi-unsafe-io | `crates/fraktory-demo/src/does_not_exist.rs:1` | OS I/O | 代替検証: `crates/fraktory-demo/tests/demo_mbt.rs`\n",
@@ -338,7 +419,7 @@ fn neg5_formal_evidence_strict_four_categories_and_allowlist() {
     combined_output(&out_missing_file)
   );
 
-  // 5e: Empty / placeholder reason -> exit 2.
+  // Empty / placeholder reason -> exit 2.
   fs::write(
     &pr_body,
     "Lean 対象外: ffi-unsafe-io | `crates/fraktory-demo/src/new_logic.rs:1` | なし | 代替検証: `crates/fraktory-demo/tests/demo_mbt.rs`\n",
@@ -355,7 +436,7 @@ fn neg5_formal_evidence_strict_four_categories_and_allowlist() {
     combined_output(&out_empty_reason)
   );
 
-  // 5f: Valid strict 4-category declaration with existing paths -> exit 0!
+  // Valid strict 4-category declaration with existing paths -> exit 0.
   fs::write(
     &pr_body,
     "Lean 対象外: ffi-unsafe-io | `crates/fraktory-demo/src/new_logic.rs:1` | OS I/O boundary | 代替検証: `crates/fraktory-demo/tests/demo_mbt.rs`\n",
@@ -367,7 +448,7 @@ fn neg5_formal_evidence_strict_four_categories_and_allowlist() {
     .unwrap();
   assert!(out_valid.status.success(), "valid strict-4 declaration must pass:\n{}", combined_output(&out_valid));
 
-  // 5g: Item registered in `docs/lean-allowlist.tsv` passes without self-declaration!
+  // Item registered in `docs/lean-allowlist.tsv` passes without self-declaration.
   let repo_allow = TempRepo::new("evidence-allowlist");
   repo_allow.write_file("crates/fraktory-demo/src/allowed.rs", "pub fn allowed() -> u32 { 3 }\n");
   let empty_body = repo_allow.dir.join("empty.md");
@@ -377,6 +458,40 @@ fn neg5_formal_evidence_strict_four_categories_and_allowlist() {
     .output()
     .unwrap();
   assert!(out_allow.status.success(), "allowlist-registered file must pass:\n{}", combined_output(&out_allow));
+
+  // Overly broad allowlist prefix (`crates/`) and invalid issue (`invalid`) must be rejected with exit 2.
+  let repo_bad_allow = TempRepo::new("evidence-bad-allowlist");
+  repo_bad_allow.write_file(
+    "docs/lean-allowlist.tsv",
+    "path\tissue\talt_verification\treason\ncrates/\t#107\tcrates/fraktory-demo/tests/demo_mbt.rs\ttoo broad\n",
+  );
+  let bad_body = repo_bad_allow.dir.join("empty.md");
+  fs::write(&bad_body, "").expect("write empty body");
+  let out_broad = repo_bad_allow
+    .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", bad_body.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert_eq!(
+    out_broad.status.code(),
+    Some(2),
+    "overly broad allowlist path must exit 2:\n{}",
+    combined_output(&out_broad)
+  );
+
+  repo_bad_allow.write_file(
+    "docs/lean-allowlist.tsv",
+    "path\tissue\talt_verification\treason\ncrates/fraktory-demo/src/allowed.rs\tnot-an-issue\tcrates/fraktory-demo/tests/demo_mbt.rs\tbad issue\n",
+  );
+  let out_bad_issue = repo_bad_allow
+    .xtask_cmd(&["formal-evidence", "--base", "main", "--pr-body-file", bad_body.to_str().unwrap()])
+    .output()
+    .unwrap();
+  assert_eq!(
+    out_bad_issue.status.code(),
+    Some(2),
+    "invalid allowlist issue format must exit 2:\n{}",
+    combined_output(&out_bad_issue)
+  );
 }
 
 /// Negative Control 6: `.qnt` containing `val invariant` reserved keyword is mechanically rejected.
@@ -385,7 +500,8 @@ fn neg6_reserved_val_invariant_in_qnt_is_rejected() {
   let repo = TempRepo::new("reserved-val-invariant");
   let bad_dir = repo.dir.join("bad_models");
   fs::create_dir_all(&bad_dir).expect("mkdir bad_models");
-  fs::write(bad_dir.join("collide.qnt"), "module collide {\n  val invariant = true\n}\n").expect("write collide.qnt");
+  fs::write(bad_dir.join("collide.qnt"), "module collide {\n  val\n  invariant = true\n}\n")
+    .expect("write collide.qnt");
 
   let out_bad =
     repo.xtask_cmd(&["check-qnt-reserved", bad_dir.to_str().unwrap()]).output().expect("check-qnt-reserved");

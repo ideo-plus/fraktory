@@ -80,7 +80,15 @@ tool_decision_start_from=(
   "fraktory_tool_decision::local_gate::evidence::reserved::has_reserved_val_invariant"
 )
 
+require_tool() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    printf 'verify-lean.sh: 必須ツール %s が見つかりません（Fail Closed）。\n' "$1" >&2
+    exit 2
+  fi
+}
+
 check_lean_version() {
+  require_tool lean
   local expected actual
   expected=$(<"$lean_dir/lean-toolchain")
   actual="leanprover/lean4:v$(lean --version | sed -n 's/^Lean (version \([^,]*\),.*/\1/p')"
@@ -91,6 +99,8 @@ check_lean_version() {
 }
 
 check_aeneas_pins() {
+  require_tool aeneas
+  require_tool charon
   local expected aeneas_root aeneas_lean aeneas_commit lake_rev
   expected=$(<"$lean_dir/lean-toolchain")
   aeneas_root=$(dirname "$(readlink -f "$(command -v aeneas)")")
@@ -151,6 +161,7 @@ build() {
     cache_mode=--no-cache
   fi
   check_lean_version
+  require_tool lake
   cd "$lean_dir"
   # Aeneas の lakefile は CI があると AeneasMeta を共有ライブラリにしない。リリースのビルド済みファイルは
   # CI なしで作られているので、CI があると trace が食い違い、Aeneas の Lean ライブラリを作り直してしまう。

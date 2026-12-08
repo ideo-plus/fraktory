@@ -314,9 +314,9 @@ where
       cmd.args(&invocation.args);
       cmd
     },
-    | Plan::Reject(_) => {
-      let mut cmd = Command::new("false");
-      cmd.arg("heavy-queue-missing");
+    | Plan::Reject(reason) => {
+      let mut cmd = Command::new("sh");
+      cmd.args(["-c", "printf 'Fail Closed: %s\\n' \"$1\" >&2; exit 2", "_", reason]);
       cmd
     },
   }

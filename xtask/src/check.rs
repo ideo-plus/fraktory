@@ -6,7 +6,7 @@
 //! Host orchestration (outside any `heavy-queue` slot):
 //! - Checks `.githooks/pre-push` installation on non-CI local Macs.
 //! - Phase 1 (`rust_fast`): delegates to `heavy-queue-remote-check` (Spark) or Mac `heavy-queue run --`
-//!   with `--phase1`, then runs `syn-check` if available locally.
+//!   with `--phase1`.
 //! - Phase 2 (`quint_check` / `mbt` / `quint_verify`): `val invariant` reserved check, `check-model`,
 //!   MBT (`*_mbt`), and Apalache `verify-model` (`heavy-queue-quint-verify` or `--kind apalache`).
 //! - Phase 3 (`lean_check_generated` / `lean_build`): `quint-lean check`, `verify-lean check-generated`,
@@ -328,7 +328,9 @@ fn is_valid_pre_push_hook(path: &Path) -> bool {
   if !is_executable(path) {
     return false;
   }
-  fs::read_to_string(path).is_ok_and(|content| content.contains("FRAKTORY_ALLOW_PUSH_TO_MAIN"))
+  fs::read_to_string(path).is_ok_and(|content| {
+    content.contains("FRAKTORY_ALLOW_PUSH_TO_MAIN") && content.contains("cargo xtask check --pre-push")
+  })
 }
 
 fn find_missing_formal_tools(planned: &Plan) -> Vec<&'static str> {
@@ -339,10 +341,38 @@ fn find_missing_formal_tools(planned: &Plan) -> Vec<&'static str> {
   if (planned.lean_check_generated || planned.lean_build) && !has_lake() {
     missing.push("lake");
   }
+  if planned.lean_check_generated {
+    if !has_aeneas_tool("aeneas") {
+      missing.push("aeneas");
+    }
+    if !has_aeneas_tool("charon") {
+      missing.push("charon");
+    }
+  }
   if planned.veil && weekly::resolve_elan_bin_dir().is_none() {
     missing.push("elan");
   }
   missing
+}
+
+fn has_aeneas_tool(name: &str) -> bool {
+  if find_on_path(name).is_some() {
+    return true;
+  }
+  if find_on_path("mise").is_some() {
+    if let Some(home) = env::var_os("HOME") {
+      let aeneas_root = PathBuf::from(home).join(".local/share/mise/installs/github-aeneas-verif-aeneas");
+      if let Ok(entries) = fs::read_dir(aeneas_root) {
+        for entry in entries.flatten() {
+          let base = entry.path();
+          if is_executable(&base.join(name)) || is_executable(&base.join("bin").join(name)) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  false
 }
 
 fn has_quint() -> bool {
@@ -456,7 +486,6 @@ fn run_orchestrated(
   heavy_queue: Option<&Path>,
   direct_ci: bool,
 ) -> ExitCode {
-  // Phase 1: fast Rust checks (Spark or Mac heavy-queue, or direct in GitHub Actions).
   if planned.rust_fast {
     eprintln!("==> Phase 1: Rust / fast checks");
     let phase1_code = if direct_ci {
@@ -474,7 +503,6 @@ fn run_orchestrated(
     }
   }
 
-  // Phase 2a: Quint reserved keyword check + check-model.
   if planned.quint_check {
     eprintln!("==> Phase 2a: Quint reserved keyword & typecheck");
     if let Err(message) = evidence::check_reserved_in_dir(&root.join("models")) {
@@ -487,7 +515,6 @@ fn run_orchestrated(
     }
   }
 
-  // Phase 2b: MBT tests.
   if planned.mbt {
     eprintln!("==> Phase 2b: Model-Based Tests (MBT)");
     let code = run_queued(root, heavy_queue, None, direct_ci, "mise", &["run", "test-model"]);
@@ -496,7 +523,6 @@ fn run_orchestrated(
     }
   }
 
-  // Phase 2c: Apalache verify-model (outside heavy-queue slot; uses heavy-queue-quint-verify or --kind apalache).
   if planned.quint_verify {
     eprintln!("==> Phase 2c: Quint model verification (Apalache)");
     let code = crate::quint_verify::run_verify_model();
@@ -505,7 +531,6 @@ fn run_orchestrated(
     }
   }
 
-  // Phase 3a: quint-lean check + verify-lean check-generated (--kind lean).
   if planned.lean_check_generated {
     eprintln!("==> Phase 3a: Lean generated sync (quint-lean check & verify-lean check-generated)");
     let code = run_queued(root, heavy_queue, Some("lean"), direct_ci, "mise", &["run", "quint-lean", "check"]);
@@ -519,7 +544,6 @@ fn run_orchestrated(
     }
   }
 
-  // Phase 3b: lean-build + quint-lean itf (--kind lean).
   if planned.lean_build {
     eprintln!("==> Phase 3b: Lean proof build & quint-lean ITF verification");
     let code = run_queued(root, heavy_queue, Some("lean"), direct_ci, "mise", &["run", "lean-build"]);
@@ -532,7 +556,6 @@ fn run_orchestrated(
     }
   }
 
-  // Phase 4: Veil full-state check (--kind lean + resolved elan).
   if planned.veil {
     eprintln!("==> Phase 4: Veil full-state check (value_rules.qnt)");
     let veil_args = vec!["models/attractor/value_rules.qnt".to_owned(), "valueRulesInvariant".to_owned()];
@@ -542,7 +565,6 @@ fn run_orchestrated(
     }
   }
 
-  // Formal evidence check (strict 4-category Lean 対象外 + docs/lean-allowlist.tsv).
   if planned.formal_evidence {
     eprintln!("==> Formal verification evidence check");
     let pr_body = env::var_os("PR_BODY_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);

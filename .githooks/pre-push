@@ -4,15 +4,11 @@
 #    （cargo xtask check --pre-push: check-model + MBT + quint-lean check + verify-lean check-generated + formal-evidence）を自動起動する。
 # git は push で更新する ref を1行ずつ stdin に渡す: <local ref> <local oid> <remote ref> <remote oid>
 
-if [ "${FRAKTORY_ALLOW_PUSH_TO_MAIN:-}" = 1 ]; then
-  exit 0
-fi
-
 zero_oid=0000000000000000000000000000000000000000
 status=0
 has_branch_push=0
 while read -r local_ref local_oid remote_ref _; do
-  if [ "$remote_ref" = refs/heads/main ]; then
+  if [ "${FRAKTORY_ALLOW_PUSH_TO_MAIN:-}" != 1 ] && [ "$remote_ref" = refs/heads/main ]; then
     printf 'pre-push: %s への push を止めました（%s → %s）。main への変更は PR を通してください。\n' \
       "$remote_ref" "$local_ref" "$1" >&2
     status=1

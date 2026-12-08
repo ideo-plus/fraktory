@@ -218,7 +218,7 @@ pub(crate) fn check_evidence_for_files(
       return ExitCode::from(2);
     },
   };
-  let verified_prefixes = load_verify_lean_prefixes(root);
+  let verified_files = load_verified_files(root);
 
   let declaration_text = match load_declaration_text(root, pr_body_file, base) {
     | Ok(text) => text,
@@ -276,7 +276,7 @@ pub(crate) fn check_evidence_for_files(
   let mut all_covered_by_verification = true;
 
   for file in &prod_files {
-    let in_verify = is_covered_by_verification(file, &verified_prefixes, &allowlist);
+    let in_verify = is_covered_by_verification(file, &verified_files, &allowlist);
     if !in_verify {
       all_covered_by_verification = false;
       if !valid_exempt_paths.iter().any(|p| p == *file) {
@@ -318,6 +318,21 @@ pub(crate) fn check_evidence_for_files(
   }
 }
 
+fn is_valid_allowlist_path(path: &str) -> bool {
+  if path.is_empty() || path.starts_with('/') || path.contains("..") {
+    return false;
+  }
+  let trimmed = path.trim_end_matches('/');
+  let segs: Vec<&str> = trimmed.split('/').collect();
+  segs.len() >= 3 && (segs[0] == "crates" || segs[0] == "tools") && !segs[1].is_empty() && segs[2] == "src"
+}
+
+fn is_valid_issue_ref(issue: &str) -> bool {
+  issue.strip_prefix('#').is_some_and(|digits| {
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && digits.parse::<u64>().is_ok_and(|n| n > 0)
+  })
+}
+
 fn load_allowlist(root: &Path) -> Result<Vec<AllowlistEntry>, String> {
   let path = root.join(ALLOWLIST_REL);
   if !path.is_file() {
@@ -337,20 +352,42 @@ fn load_allowlist(root: &Path) -> Result<Vec<AllowlistEntry>, String> {
         idx + 1
       ));
     }
+    let allow_path = cols[0].trim();
+    if !is_valid_allowlist_path(allow_path) {
+      return Err(format!(
+        "行 {} の path が不正または広すぎます（crates/<pkg>/src/... または tools/<pkg>/src/... を指定してください）: {allow_path}",
+        idx + 1
+      ));
+    }
+    if !root.join(allow_path).exists() {
+      return Err(format!("行 {} の path が存在しません: {allow_path}", idx + 1));
+    }
+    let issue = cols[1].trim();
+    if !is_valid_issue_ref(issue) {
+      return Err(format!("行 {} の issue は `#<正の整数>` 形式である必要があります: {issue}", idx + 1));
+    }
     let alt = cols[2].trim();
     if !root.join(alt).exists() {
       return Err(format!("行 {} の代替検証パスが存在しません: {alt}", idx + 1));
     }
-    entries.push(AllowlistEntry { path: cols[0].trim().to_owned(), alt_verification: alt.to_owned() });
+    entries.push(AllowlistEntry { path: allow_path.to_owned(), alt_verification: alt.to_owned() });
   }
   Ok(entries)
 }
 
-fn load_verify_lean_prefixes(root: &Path) -> Vec<String> {
+fn load_verified_files(root: &Path) -> Vec<String> {
+  let mut files = Vec::new();
+  collect_start_from_files(root, &mut files);
+  collect_generated_source_files(root, &mut files);
+  files.sort();
+  files.dedup();
+  files
+}
+
+fn collect_start_from_files(root: &Path, files: &mut Vec<String>) {
   let Ok(text) = fs::read_to_string(root.join(VERIFY_LEAN_REL)) else {
-    return Vec::new();
+    return;
   };
-  let mut prefixes = Vec::new();
   for line in text.lines() {
     let trimmed = line.trim();
     let Some(quoted) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
@@ -363,41 +400,48 @@ fn load_verify_lean_prefixes(root: &Path) -> Vec<String> {
       continue;
     };
     let crate_dir = crate_name.replace('_', "-");
-    let rest: Vec<&str> = parts.collect();
-    if rest.is_empty() {
+    let mod_segs: Vec<&str> =
+      parts.take_while(|seg| !seg.chars().next().is_some_and(|c| c.is_ascii_uppercase())).collect();
+    if mod_segs.is_empty() {
       continue;
     }
-    // Map module segments (all lowercase segments before any type/fn or last segment) to file/dir prefixes.
-    let mut mod_segs = Vec::new();
-    for seg in &rest {
-      if seg.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
-        break;
-      }
-      mod_segs.push(*seg);
+    let resolved_depth = (1..=mod_segs.len())
+      .rev()
+      .find(|&len| root.join(format!("crates/{crate_dir}/src/{}.rs", mod_segs[..len].join("/"))).is_file());
+    let max_len = resolved_depth.unwrap_or(mod_segs.len());
+    for len in 1..=max_len {
+      files.push(format!("crates/{crate_dir}/src/{}.rs", mod_segs[..len].join("/")));
     }
-    // Register both the exact module file and parent module dir so sibling files in the same verified module match.
-    for len in (1..=mod_segs.len()).rev() {
-      let joined = mod_segs[..len].join("/");
-      prefixes.push(format!("crates/{crate_dir}/src/{joined}.rs"));
-      prefixes.push(format!("crates/{crate_dir}/src/{joined}/"));
-    }
-    prefixes.push(format!("crates/{crate_dir}/src/lib.rs"));
+    files.push(format!("crates/{crate_dir}/src/lib.rs"));
   }
-  prefixes.sort();
-  prefixes.dedup();
-  prefixes
 }
 
-fn is_covered_by_verification(file: &str, verified_prefixes: &[String], allowlist: &[AllowlistEntry]) -> bool {
-  if verified_prefixes.iter().any(
-    |prefix| {
-      if prefix.ends_with('/') {
-        file.starts_with(prefix)
-      } else {
-        file == prefix
+fn collect_generated_source_files(root: &Path, files: &mut Vec<String>) {
+  let generated_dir = root.join("verification/lean/FraktoryVerification/Generated");
+  let Ok(entries) = fs::read_dir(generated_dir) else {
+    return;
+  };
+  for entry in entries.flatten() {
+    let path = entry.path();
+    if !path.extension().is_some_and(|ext| ext == "lean") {
+      continue;
+    }
+    let Ok(text) = fs::read_to_string(&path) else {
+      continue;
+    };
+    for line in text.lines() {
+      let Some(rel) = line.split("Source: '").nth(1).and_then(|rest| rest.split('\'').next()) else {
+        continue;
+      };
+      if rel.starts_with("crates/") || rel.starts_with("tools/") {
+        files.push(rel.to_owned());
       }
-    },
-  ) {
+    }
+  }
+}
+
+fn is_covered_by_verification(file: &str, verified_files: &[String], allowlist: &[AllowlistEntry]) -> bool {
+  if verified_files.iter().any(|verified| file == verified) {
     return true;
   }
   allowlist.iter().any(|entry| {

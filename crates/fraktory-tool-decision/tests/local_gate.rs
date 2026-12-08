@@ -83,7 +83,10 @@ fn parse_exemption_accepts_strict_four_categories_and_rejects_aeneas_unsupported
 fn detects_reserved_val_invariant_and_ignores_comments_and_other_names() {
   assert!(has_reserved_val_invariant(b"module m {\n  val invariant = true\n}\n"));
   assert!(has_reserved_val_invariant(b"  pure val   invariant: bool = true\n"));
+  assert!(has_reserved_val_invariant(b"  val\n  invariant = true\n"));
   assert!(!has_reserved_val_invariant(b"  // val invariant = true\n  val localGateInvariant = true\n"));
+  assert!(!has_reserved_val_invariant(b"  /* val invariant = true */\n  val localGateInvariant = true\n"));
+  assert!(!has_reserved_val_invariant(b"  val msg = \"val invariant\"\n"));
   assert!(!has_reserved_val_invariant(b"  val invariantCheck = true\n"));
   assert!(!has_reserved_val_invariant(b"  val my_val invariant = true\n"));
 }

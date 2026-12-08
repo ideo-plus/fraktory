@@ -108,7 +108,8 @@ fn delegates_phase1_to_remote_check_and_forwards_priority_and_exit_code() {
     .expect("git commit")
     .success());
   let hook = repo.join(".git/hooks/pre-push");
-  fs::write(&hook, "#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\nexit 0\n").expect("write hook");
+  fs::write(&hook, "#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\n# cargo xtask check --pre-push\nexit 0\n")
+    .expect("write hook");
   fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("chmod hook");
 
   let mut cmd = box_.cmd(&["--priority", "bug:#123", "--base", "HEAD"]);
