@@ -1479,7 +1479,9 @@ private theorem slice_len_eq {s : Slice Std.U8} {l : List Std.U8} (h : s.val = l
 def ProofsPrefix (changed : List Std.U8) (s e : Nat) : Prop :=
   HoldsAt changed s LeanProofsBytes ∧ s + LeanProofsBytes.length ≤ e
 
-/-- 行 `changed[s..e]` が、`verify_lean` で変換している crate ディレクトリ `<dir>/` で始まる。 -/
+/-- 行 `changed[s..e]` が、`verify_lean` で変換している crate ディレクトリ `<dir>/` で始まる。
+旧 `grep -E` 規則とは異なり、変換対象ディレクトリは正規表現ではなくリテラルの接頭辞として比較する
+（`docs/tooling.md` 記載の仕様差）。 -/
 def UnderTranslatedCrate (changed : List Std.U8) (s e : Nat) (verify_lean : List Std.U8) : Prop :=
   ∃ ts te ds de,
     IsLine verify_lean ts te ∧
@@ -1986,7 +1988,9 @@ theorem any_loop_exact_spec (rule : TargetRule) (changed verify_lean : Slice Std
   · exact ⟨hstart, hpre⟩
 
 /-- `TargetRule::any` は、変更ファイル一覧 `changed` と `verify-lean.sh` の内容について、
-`AnyTargetMatches`（`grep -E` の 4 式に対応する規則述語）と同値な真偽値を返す。 -/
+`AnyTargetMatches`（`grep -E` の 4 式に対応する規則述語。ただし `VerifiedByLean` の変換対象ディレクトリは
+旧 `grep -E` とは異なり正規表現ではなくリテラルの接頭辞として比較する、`docs/tooling.md` 記載の仕様差）
+と同値な真偽値を返す。 -/
 theorem TargetRule.any_spec (rule : TargetRule) (changed verify_lean : Slice Std.U8) :
     TargetRule.any rule changed verify_lean ⦃ b =>
       b = true ↔ AnyTargetMatches rule changed.val verify_lean.val ⦄ :=
