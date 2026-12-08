@@ -5,7 +5,7 @@
     "check:aislop": "node scripts/aislop-check-bootstrap.mjs check"
   },
   "devDependencies": {
-    "aislop": "0.22.2"
+    "aislop": "0.24.0"
   },
   "overrides": {
     "aislop": {

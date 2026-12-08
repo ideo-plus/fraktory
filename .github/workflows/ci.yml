@@ -204,7 +204,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@aislop-check-v10
+      - uses: j5ik2o/ci/actions/aislop-bootstrap-verify@aislop-check-v12
       - name: Install Rust checks
         run: rustup component add rustfmt clippy
       - name: Install development dependencies
