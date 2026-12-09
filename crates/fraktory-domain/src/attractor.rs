@@ -1,6 +1,7 @@
 //! The domain model of the Attractor specification (`attractor-spec.md` in strongdm/attractor).
 
 mod built_in_handler_type;
+mod bytes;
 mod custom_handler_type;
 mod decimal;
 mod edge_weight;

@@ -54,6 +54,45 @@ inductive attractor.built_in_handler_type.BuiltInHandlerType where
 | Tool : attractor.built_in_handler_type.BuiltInHandlerType
 | StackManagerLoop : attractor.built_in_handler_type.BuiltInHandlerType
 
+/-- [fraktory_domain::attractor::bytes::equal]: loop body 0:
+    Source: 'crates/fraktory-domain/src/attractor/bytes.rs', lines 13:2-20:1 -/
+@[rust_loop_body]
+def attractor.bytes.equal_loop.body
+  (left : Slice Std.U8) (right : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len left
+  if index < i
+  then
+    let i1 ← Slice.index_usize left index
+    let i2 ← Slice.index_usize right index
+    if i1 != i2
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [fraktory_domain::attractor::bytes::equal]: loop 0:
+    Source: 'crates/fraktory-domain/src/attractor/bytes.rs', lines 13:2-20:1 -/
+@[rust_loop]
+def attractor.bytes.equal_loop
+  (left : Slice Std.U8) (right : Slice Std.U8) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => attractor.bytes.equal_loop.body left right index1)
+    index
+
+/-- [fraktory_domain::attractor::bytes::equal]:
+    Source: 'crates/fraktory-domain/src/attractor/bytes.rs', lines 8:0-20:1 -/
+def attractor.bytes.equal
+  (left : Slice Std.U8) (right : Slice Std.U8) : Result Bool := do
+  let i := Slice.len left
+  let i1 := Slice.len right
+  if i != i1
+  then ok false
+  else attractor.bytes.equal_loop left right 0#usize
+
 /-- [fraktory_domain::attractor::edge_weight::EdgeWeight]
     Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 10:0-10:27
     Visibility: public -/
@@ -141,6 +180,155 @@ def attractor.edge_weight.EdgeWeight.Insts.CoreCmpOrd : core.cmp.Ord
     attractor.edge_weight.EdgeWeight.Insts.CoreCmpPartialOrdEdgeWeight
   cmp := attractor.edge_weight.EdgeWeight.Insts.CoreCmpOrd.cmp
 }
+
+/-- [fraktory_domain::attractor::fidelity_mode::FULL]
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 5:0-5:28 -/
+@[global_simps, irreducible]
+def attractor.fidelity_mode.FULL : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 102#u8, 117#u8, 108#u8, 108#u8 ])
+
+/-- [fraktory_domain::attractor::fidelity_mode::TRUNCATE]
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 6:0-6:36 -/
+@[global_simps, irreducible]
+def attractor.fidelity_mode.TRUNCATE : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 8#usize [
+      116#u8, 114#u8, 117#u8, 110#u8, 99#u8, 97#u8, 116#u8, 101#u8
+      ])
+
+/-- [fraktory_domain::attractor::fidelity_mode::COMPACT]
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 7:0-7:34 -/
+@[global_simps, irreducible]
+def attractor.fidelity_mode.COMPACT : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      99#u8, 111#u8, 109#u8, 112#u8, 97#u8, 99#u8, 116#u8
+      ])
+
+/-- [fraktory_domain::attractor::fidelity_mode::SUMMARY_LOW]
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 8:0-8:42 -/
+@[global_simps, irreducible]
+def attractor.fidelity_mode.SUMMARY_LOW : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 11#usize [
+      115#u8, 117#u8, 109#u8, 109#u8, 97#u8, 114#u8, 121#u8, 58#u8, 108#u8,
+      111#u8, 119#u8
+      ])
+
+/-- [fraktory_domain::attractor::fidelity_mode::SUMMARY_MEDIUM]
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 9:0-9:48 -/
+@[global_simps, irreducible]
+def attractor.fidelity_mode.SUMMARY_MEDIUM : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 14#usize [
+      115#u8, 117#u8, 109#u8, 109#u8, 97#u8, 114#u8, 121#u8, 58#u8, 109#u8,
+      101#u8, 100#u8, 105#u8, 117#u8, 109#u8
+      ])
+
+/-- [fraktory_domain::attractor::fidelity_mode::SUMMARY_HIGH]
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 10:0-10:44 -/
+@[global_simps, irreducible]
+def attractor.fidelity_mode.SUMMARY_HIGH : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      115#u8, 117#u8, 109#u8, 109#u8, 97#u8, 114#u8, 121#u8, 58#u8, 104#u8,
+      105#u8, 103#u8, 104#u8
+      ])
+
+/-- [fraktory_domain::attractor::fidelity_mode::FidelityMode]
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 14:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.fidelity_mode.FidelityMode where
+| Full : attractor.fidelity_mode.FidelityMode
+| Truncate : attractor.fidelity_mode.FidelityMode
+| Compact : attractor.fidelity_mode.FidelityMode
+| SummaryLow : attractor.fidelity_mode.FidelityMode
+| SummaryMedium : attractor.fidelity_mode.FidelityMode
+| SummaryHigh : attractor.fidelity_mode.FidelityMode
+
+/-- [fraktory_domain::attractor::parse_fidelity_mode_error::ParseFidelityModeError]
+    Source: 'crates/fraktory-domain/src/attractor/parse_fidelity_mode_error.rs', lines 3:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.parse_fidelity_mode_error.ParseFidelityModeError where
+| Empty : attractor.parse_fidelity_mode_error.ParseFidelityModeError
+| UnlistedName : attractor.parse_fidelity_mode_error.ParseFidelityModeError
+
+/-- [fraktory_domain::attractor::fidelity_mode::{fraktory_domain::attractor::fidelity_mode::FidelityMode}::parse_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 46:2-65:3
+    Visibility: public -/
+def attractor.fidelity_mode.FidelityMode.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result attractor.fidelity_mode.FidelityMode
+    attractor.parse_fidelity_mode_error.ParseFidelityModeError)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then
+    ok (core.result.Result.Err
+      attractor.parse_fidelity_mode_error.ParseFidelityModeError.Empty)
+  else
+    let b1 ← attractor.bytes.equal bytes attractor.fidelity_mode.FULL
+    if b1
+    then ok (core.result.Result.Ok attractor.fidelity_mode.FidelityMode.Full)
+    else
+      let b2 ← attractor.bytes.equal bytes attractor.fidelity_mode.TRUNCATE
+      if b2
+      then
+        ok (core.result.Result.Ok
+          attractor.fidelity_mode.FidelityMode.Truncate)
+      else
+        let b3 ← attractor.bytes.equal bytes attractor.fidelity_mode.COMPACT
+        if b3
+        then
+          ok (core.result.Result.Ok
+            attractor.fidelity_mode.FidelityMode.Compact)
+        else
+          let b4 ←
+            attractor.bytes.equal bytes attractor.fidelity_mode.SUMMARY_LOW
+          if b4
+          then
+            ok (core.result.Result.Ok
+              attractor.fidelity_mode.FidelityMode.SummaryLow)
+          else
+            let b5 ←
+              attractor.bytes.equal bytes
+                attractor.fidelity_mode.SUMMARY_MEDIUM
+            if b5
+            then
+              ok (core.result.Result.Ok
+                attractor.fidelity_mode.FidelityMode.SummaryMedium)
+            else
+              let b6 ←
+                attractor.bytes.equal bytes
+                  attractor.fidelity_mode.SUMMARY_HIGH
+              if b6
+              then
+                ok (core.result.Result.Ok
+                  attractor.fidelity_mode.FidelityMode.SummaryHigh)
+              else
+                ok (core.result.Result.Err
+                  attractor.parse_fidelity_mode_error.ParseFidelityModeError.UnlistedName)
+
+/-- [fraktory_domain::attractor::fidelity_mode::{fraktory_domain::attractor::fidelity_mode::FidelityMode}::as_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/fidelity_mode.rs', lines 69:2-78:3
+    Visibility: public -/
+def attractor.fidelity_mode.FidelityMode.as_bytes
+  (self : attractor.fidelity_mode.FidelityMode) : Result (Slice Std.U8) := do
+  match self with
+  | attractor.fidelity_mode.FidelityMode.Full =>
+    ok attractor.fidelity_mode.FULL
+  | attractor.fidelity_mode.FidelityMode.Truncate =>
+    ok attractor.fidelity_mode.TRUNCATE
+  | attractor.fidelity_mode.FidelityMode.Compact =>
+    ok attractor.fidelity_mode.COMPACT
+  | attractor.fidelity_mode.FidelityMode.SummaryLow =>
+    ok attractor.fidelity_mode.SUMMARY_LOW
+  | attractor.fidelity_mode.FidelityMode.SummaryMedium =>
+    ok attractor.fidelity_mode.SUMMARY_MEDIUM
+  | attractor.fidelity_mode.FidelityMode.SummaryHigh =>
+    ok attractor.fidelity_mode.SUMMARY_HIGH
 
 /-- [fraktory_domain::attractor::max_retries::MaxRetries]
     Source: 'crates/fraktory-domain/src/attractor/max_retries.rs', lines 10:0-10:27
@@ -337,6 +525,16 @@ def attractor.node_id.NodeId.parse
     ok (core.result.Result.Ok s1)
   | core.result.Result.Err error => ok (core.result.Result.Err error)
 
+/-- [fraktory_domain::attractor::parse_reasoning_effort_error::ParseReasoningEffortError]
+    Source: 'crates/fraktory-domain/src/attractor/parse_reasoning_effort_error.rs', lines 3:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.parse_reasoning_effort_error.ParseReasoningEffortError
+  where
+| Empty : attractor.parse_reasoning_effort_error.ParseReasoningEffortError
+| UnlistedName :
+  attractor.parse_reasoning_effort_error.ParseReasoningEffortError
+
 /-- [fraktory_domain::attractor::parse_timeout_error::ParseTimeoutError]
     Source: 'crates/fraktory-domain/src/attractor/parse_timeout_error.rs', lines 3:0-17:1
     Visibility: public -/
@@ -348,6 +546,83 @@ inductive attractor.parse_timeout_error.ParseTimeoutError where
 | UnknownUnit : attractor.parse_timeout_error.ParseTimeoutError
 | ZeroAmount : attractor.parse_timeout_error.ParseTimeoutError
 | Overflow : attractor.parse_timeout_error.ParseTimeoutError
+
+/-- [fraktory_domain::attractor::reasoning_effort::LOW]
+    Source: 'crates/fraktory-domain/src/attractor/reasoning_effort.rs', lines 5:0-5:26 -/
+@[global_simps, irreducible]
+def attractor.reasoning_effort.LOW : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 108#u8, 111#u8, 119#u8 ])
+
+/-- [fraktory_domain::attractor::reasoning_effort::MEDIUM]
+    Source: 'crates/fraktory-domain/src/attractor/reasoning_effort.rs', lines 6:0-6:32 -/
+@[global_simps, irreducible]
+def attractor.reasoning_effort.MEDIUM : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 109#u8, 101#u8, 100#u8, 105#u8, 117#u8, 109#u8 ])
+
+/-- [fraktory_domain::attractor::reasoning_effort::HIGH]
+    Source: 'crates/fraktory-domain/src/attractor/reasoning_effort.rs', lines 7:0-7:28 -/
+@[global_simps, irreducible]
+def attractor.reasoning_effort.HIGH : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 104#u8, 105#u8, 103#u8, 104#u8 ])
+
+/-- [fraktory_domain::attractor::reasoning_effort::ReasoningEffort]
+    Source: 'crates/fraktory-domain/src/attractor/reasoning_effort.rs', lines 11:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.reasoning_effort.ReasoningEffort where
+| Low : attractor.reasoning_effort.ReasoningEffort
+| Medium : attractor.reasoning_effort.ReasoningEffort
+| High : attractor.reasoning_effort.ReasoningEffort
+
+/-- [fraktory_domain::attractor::reasoning_effort::{fraktory_domain::attractor::reasoning_effort::ReasoningEffort}::parse_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/reasoning_effort.rs', lines 37:2-50:3
+    Visibility: public -/
+def attractor.reasoning_effort.ReasoningEffort.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result attractor.reasoning_effort.ReasoningEffort
+    attractor.parse_reasoning_effort_error.ParseReasoningEffortError)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then
+    ok (core.result.Result.Err
+      attractor.parse_reasoning_effort_error.ParseReasoningEffortError.Empty)
+  else
+    let b1 ← attractor.bytes.equal bytes attractor.reasoning_effort.LOW
+    if b1
+    then
+      ok (core.result.Result.Ok attractor.reasoning_effort.ReasoningEffort.Low)
+    else
+      let b2 ← attractor.bytes.equal bytes attractor.reasoning_effort.MEDIUM
+      if b2
+      then
+        ok (core.result.Result.Ok
+          attractor.reasoning_effort.ReasoningEffort.Medium)
+      else
+        let b3 ← attractor.bytes.equal bytes attractor.reasoning_effort.HIGH
+        if b3
+        then
+          ok (core.result.Result.Ok
+            attractor.reasoning_effort.ReasoningEffort.High)
+        else
+          ok (core.result.Result.Err
+            attractor.parse_reasoning_effort_error.ParseReasoningEffortError.UnlistedName)
+
+/-- [fraktory_domain::attractor::reasoning_effort::{fraktory_domain::attractor::reasoning_effort::ReasoningEffort}::as_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/reasoning_effort.rs', lines 54:2-60:3
+    Visibility: public -/
+def attractor.reasoning_effort.ReasoningEffort.as_bytes
+  (self : attractor.reasoning_effort.ReasoningEffort) :
+  Result (Slice Std.U8)
+  := do
+  match self with
+  | attractor.reasoning_effort.ReasoningEffort.Low =>
+    ok attractor.reasoning_effort.LOW
+  | attractor.reasoning_effort.ReasoningEffort.Medium =>
+    ok attractor.reasoning_effort.MEDIUM
+  | attractor.reasoning_effort.ReasoningEffort.High =>
+    ok attractor.reasoning_effort.HIGH
 
 /-- [fraktory_domain::attractor::shape::Shape]
     Source: 'crates/fraktory-domain/src/attractor/shape.rs', lines 7:0-26:1

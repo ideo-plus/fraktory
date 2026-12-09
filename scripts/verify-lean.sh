@@ -22,6 +22,10 @@ domain_start_from=(
   "fraktory_domain::attractor::node_id::check_identifier"
   "fraktory_domain::attractor::node_id::NodeId::parse"
   "fraktory_domain::attractor::shape::Shape::handler_type"
+  "fraktory_domain::attractor::fidelity_mode::FidelityMode::parse_bytes"
+  "fraktory_domain::attractor::fidelity_mode::FidelityMode::as_bytes"
+  "fraktory_domain::attractor::reasoning_effort::ReasoningEffort::parse_bytes"
+  "fraktory_domain::attractor::reasoning_effort::ReasoningEffort::as_bytes"
 )
 # ツールの判断のライブラリ。入出力を持たないので、判断の関数をそのまま変換する。組み方は docs/tooling.md。
 tool_decision_start_from=(
