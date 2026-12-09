@@ -1,5 +1,6 @@
 import FraktoryVerification.Attractor.Bytes
 import FraktoryVerification.Attractor.CustomHandlerType
+import FraktoryVerification.Attractor.Decimal
 import FraktoryVerification.Attractor.EdgeWeight
 import FraktoryVerification.Attractor.FidelityMode
 import FraktoryVerification.Attractor.HandlerType

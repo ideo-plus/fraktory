@@ -331,6 +331,95 @@ def attractor.custom_handler_type.CustomHandlerType.check_bytes
       =>
       ok (core.result.Result.Ok ())
 
+/-- [fraktory_domain::attractor::decimal::is_ascii_digit]:
+    Source: 'crates/fraktory-domain/src/attractor/decimal.rs', lines 7:0-9:1 -/
+def attractor.decimal.is_ascii_digit (byte : Std.U8) : Result Bool := do
+  if byte >= 48#u8
+  then ok (byte <= 57#u8)
+  else ok false
+
+/-- [fraktory_domain::attractor::decimal::leading_digit_count]: loop body 0:
+    Source: 'crates/fraktory-domain/src/attractor/decimal.rs', lines 14:2-16:3 -/
+@[rust_loop_body]
+def attractor.decimal.leading_digit_count_loop.body
+  (bytes : Slice Std.U8) (count : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len bytes
+  if count < i
+  then
+    let i1 ← Slice.index_usize bytes count
+    let b ← attractor.decimal.is_ascii_digit i1
+    if b
+    then let count1 ← count + 1#usize
+         ok (cont count1)
+    else ok (done count)
+  else ok (done count)
+
+/-- [fraktory_domain::attractor::decimal::leading_digit_count]: loop 0:
+    Source: 'crates/fraktory-domain/src/attractor/decimal.rs', lines 14:2-16:3 -/
+@[rust_loop]
+def attractor.decimal.leading_digit_count_loop
+  (bytes : Slice Std.U8) (count : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun count1 => attractor.decimal.leading_digit_count_loop.body bytes
+      count1)
+    count
+
+/-- [fraktory_domain::attractor::decimal::leading_digit_count]:
+    Source: 'crates/fraktory-domain/src/attractor/decimal.rs', lines 12:0-18:1 -/
+@[reducible]
+def attractor.decimal.leading_digit_count
+  (bytes : Slice Std.U8) : Result Std.Usize := do
+  attractor.decimal.leading_digit_count_loop bytes 0#usize
+
+/-- [fraktory_domain::attractor::decimal::decimal_value]: loop body 0:
+    Source: 'crates/fraktory-domain/src/attractor/decimal.rs', lines 27:2-44:1 -/
+@[rust_loop_body]
+def attractor.decimal.decimal_value_loop.body
+  (digits : Slice Std.U8) (value : Std.U64) (index : Std.Usize) :
+  Result (ControlFlow (Std.U64 × Std.Usize) (Option Std.U64))
+  := do
+  let i := Slice.len digits
+  if index < i
+  then
+    let byte ← Slice.index_usize digits index
+    let b ← attractor.decimal.is_ascii_digit byte
+    if b
+    then
+      let i1 ← byte - 48#u8
+      let digit ← lift (core.convert.num.FromU64U8.from i1)
+      let o ← lift (U64.checked_mul value 10#u64)
+      match o with
+      | none => ok (done none)
+      | some shifted =>
+        let o1 ← lift (U64.checked_add shifted digit)
+        match o1 with
+        | none => ok (done none)
+        | some next => let index1 ← index + 1#usize
+                       ok (cont (next, index1))
+    else ok (done none)
+  else ok (done (some value))
+
+/-- [fraktory_domain::attractor::decimal::decimal_value]: loop 0:
+    Source: 'crates/fraktory-domain/src/attractor/decimal.rs', lines 27:2-44:1 -/
+@[rust_loop]
+def attractor.decimal.decimal_value_loop
+  (digits : Slice Std.U8) (value : Std.U64) (index : Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  loop
+    (fun (value1, index1) => attractor.decimal.decimal_value_loop.body digits
+      value1 index1)
+    (value, index)
+
+/-- [fraktory_domain::attractor::decimal::decimal_value]:
+    Source: 'crates/fraktory-domain/src/attractor/decimal.rs', lines 24:0-44:1 -/
+@[reducible]
+def attractor.decimal.decimal_value
+  (digits : Slice Std.U8) : Result (Option Std.U64) := do
+  attractor.decimal.decimal_value_loop digits 0#u64 0#usize
+
 /-- [fraktory_domain::attractor::edge_weight::EdgeWeight]
     Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 10:0-10:27
     Visibility: public -/
