@@ -1,0 +1,122 @@
+{
+  "spec": "models/tooling/thread_fix_commits.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "thread_fix_commits_mbt",
+  "actions": ["init", "checkMergeGroupStatus", "checkReply", "checkOverall", "checkFixWord"],
+  "state_fields": [
+    "status_pr_result",
+    "status_review_result",
+    "status_fix_commits_result",
+    "status_verdict",
+    "status_is_success",
+    "reply_is_resolved",
+    "reply_is_bot",
+    "reply_claims_fix",
+    "reply_pushed_count",
+    "reply_existing_unpushed_count",
+    "reply_nonexistent_count",
+    "reply_rescued_by_followup",
+    "reply_since_verdict",
+    "reply_is_clean_rescue",
+    "reply_has_effective_unpushed",
+    "reply_verdict",
+    "reply_allows",
+    "check_api_failed",
+    "check_unread_threads",
+    "check_violation_count",
+    "check_verdict",
+    "check_passes",
+    "check_exit_code",
+    "fix_word_sample",
+    "fix_word_matches"
+  ],
+  "invariants": [
+    "statusSuccessRequiresAllThreeJobs",
+    "followupRescuePassesClaimingReply",
+    "cleanFollowupRescueRequiresPushedAndNoExistingUnpushed",
+    "unpushedCommitAlwaysRejected",
+    "validPushedShaCoexistsWithNonexistentLiteral",
+    "missingShaEnforcedFromCutoff",
+    "checkFailClosedAndExitCode",
+    "countsNonNegative"
+  ],
+  "mutants": [
+    {
+      "id": "merge-group-status-ignores-fix-commits-failure",
+      "replace": {
+        "from": "else if (fixCommitsResult != \"success\") \"FailFixCommits\"",
+        "to": "else if (false) \"FailFixCommits\""
+      },
+      "expect": {
+        "violated_invariants": ["statusSuccessRequiresAllThreeJobs"],
+        "mbt": { "action": "checkMergeGroupStatus", "item": "status_verdict" }
+      }
+    },
+    {
+      "id": "followup-rescue-rejected-instead-of-pass",
+      "replace": {
+        "from": "else if (rescuedByFollowup) \"Pass\"",
+        "to": "else if (rescuedByFollowup) \"FailMissingSha\""
+      },
+      "expect": {
+        "violated_invariants": ["followupRescuePassesClaimingReply", "validPushedShaCoexistsWithNonexistentLiteral"],
+        "mbt": { "action": "checkReply", "item": "reply_verdict" }
+      }
+    },
+    {
+      "id": "clean-followup-rescue-allows-bot-reply",
+      "replace": {
+        "from": "not(isBot) and pushedCount > 0 and existingUnpushedCount == 0",
+        "to": "pushedCount > 0 and existingUnpushedCount == 0"
+      },
+      "expect": {
+        "violated_invariants": ["cleanFollowupRescueRequiresPushedAndNoExistingUnpushed"],
+        "mbt": { "action": "checkReply", "item": "reply_is_clean_rescue" }
+      }
+    },
+    {
+      "id": "unpushed-commit-passes-instead-of-fail",
+      "replace": {
+        "from": "else if (evalHasEffectiveUnpushed(pushedCount, existingUnpushedCount, nonexistentCount)) \"FailUnpushedCommit\"",
+        "to": "else if (evalHasEffectiveUnpushed(pushedCount, existingUnpushedCount, nonexistentCount)) \"Pass\""
+      },
+      "expect": {
+        "violated_invariants": ["unpushedCommitAlwaysRejected"],
+        "mbt": { "action": "checkReply", "item": "reply_verdict" }
+      }
+    },
+    {
+      "id": "missing-sha-after-cutoff-passes",
+      "replace": {
+        "from": "else if (sinceVerdict == \"Enforce\") \"FailMissingSha\"",
+        "to": "else if (sinceVerdict == \"Enforce\") \"Pass\""
+      },
+      "expect": {
+        "violated_invariants": ["missingShaEnforcedFromCutoff"],
+        "mbt": { "action": "checkReply", "item": "reply_verdict" }
+      }
+    },
+    {
+      "id": "api-error-passes-instead-of-fail-closed",
+      "replace": {
+        "from": "if (apiFailed) \"FailApiError\"",
+        "to": "if (apiFailed) \"Pass\""
+      },
+      "expect": {
+        "violated_invariants": ["checkFailClosedAndExitCode"],
+        "mbt": { "action": "checkOverall", "item": "check_verdict" }
+      }
+    },
+    {
+      "id": "negative-unread-threads-parse",
+      "replace": {
+        "from": "nondet unread_threads = COUNTS.oneOf()",
+        "to": "nondet unread_threads = Set(-1, 1, 2).oneOf()"
+      },
+      "expect": {
+        "violated_invariants": ["checkFailClosedAndExitCode", "countsNonNegative"],
+        "mbt": { "action": "checkOverall", "item": "parse" }
+      }
+    }
+  ]
+}

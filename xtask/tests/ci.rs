@@ -87,12 +87,18 @@ echo "number=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
 "#;
 
 /// `review-thread-resolution.yml`, step `Publish Check unresolved comments on the merge group head`.
-const STATUS: &str = r#"if [[ "$REVIEW_RESULT" == success ]]; then
+const STATUS: &str = r#"if [[ "$PR_RESULT" == success && "$REVIEW_RESULT" == success && "$FIX_COMMITS_RESULT" == success ]]; then
   state=success
   description="PR #${PR_NUMBER} has no unresolved review state."
-else
+elif [[ "$PR_RESULT" != success ]]; then
+  state=failure
+  description="PR #${PR_NUMBER:-?} merge-group PR resolution returned ${PR_RESULT:-<missing>}."
+elif [[ "$REVIEW_RESULT" != success ]]; then
   state=failure
   description="PR #${PR_NUMBER:-?} review-state check returned ${REVIEW_RESULT:-<missing>}."
+else
+  state=failure
+  description="PR #${PR_NUMBER:-?} resolved threads cite fixes not pushed before the head: ${FIX_COMMITS_RESULT:-<missing>}."
 fi
 gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
   -f state="$state" \
@@ -448,30 +454,61 @@ fn the_merge_group_ref_is_read_as_before() {
 fn the_merge_group_status_is_published_as_before() {
   let dir = Dir::new("status");
   install_gh(&dir.0);
-  for result in ["success", "failure", "skipped", "cancelled", ""] {
-    for number in ["85", ""] {
-      for fail in ["", "1"] {
-        let env = [
-          ("REVIEW_RESULT", result),
-          ("PR_NUMBER", number),
-          ("HEAD_SHA", "abc123"),
-          ("RUN_URL", "https://github.com/o/r/actions/runs/1"),
-          ("GITHUB_REPOSITORY", "o/r"),
-          ("GH_FAIL", fail),
-        ];
-        let mut after = new(
-          &dir.0,
-          &dir.0,
-          &["merge-group-status", result, number, "abc123", "https://github.com/o/r/actions/runs/1"],
-          &env,
-        );
-        let before = old(&dir.0, &dir.0, STATUS, &env);
-        // 新しい命令は、GitHub が受け取った後に published=true を書く（失敗のときだけ動く段が上書きしないため）。
-        let published = if fail.is_empty() { "published=true\n" } else { "" };
-        assert_eq!(after.github_output, published, "{env:?}");
-        after.github_output.clear();
-        assert_eq!(after, before, "{env:?}");
+  for pr_result in ["success", "failure", "skipped", "cancelled", ""] {
+    for review_result in ["success", "failure", "skipped", "cancelled", ""] {
+      for fix_commits_result in ["success", "failure", "skipped", "cancelled", ""] {
+        for number in ["85", ""] {
+          let env = [
+            ("PR_RESULT", pr_result),
+            ("REVIEW_RESULT", review_result),
+            ("FIX_COMMITS_RESULT", fix_commits_result),
+            ("PR_NUMBER", number),
+            ("HEAD_SHA", "abc123"),
+            ("RUN_URL", "https://github.com/o/r/actions/runs/1"),
+            ("GITHUB_REPOSITORY", "o/r"),
+            ("GH_FAIL", ""),
+          ];
+          let mut after = new(
+            &dir.0,
+            &dir.0,
+            &[
+              "merge-group-status",
+              pr_result,
+              review_result,
+              fix_commits_result,
+              number,
+              "abc123",
+              "https://github.com/o/r/actions/runs/1",
+            ],
+            &env,
+          );
+          let before = old(&dir.0, &dir.0, STATUS, &env);
+          assert_eq!(after.github_output, "published=true\n", "{env:?}");
+          after.github_output.clear();
+          assert_eq!(after, before, "{env:?}");
+        }
       }
     }
   }
+
+  let fail_env = [
+    ("PR_RESULT", "success"),
+    ("REVIEW_RESULT", "success"),
+    ("FIX_COMMITS_RESULT", "success"),
+    ("PR_NUMBER", "85"),
+    ("HEAD_SHA", "abc123"),
+    ("RUN_URL", "https://github.com/o/r/actions/runs/1"),
+    ("GITHUB_REPOSITORY", "o/r"),
+    ("GH_FAIL", "1"),
+  ];
+  let mut failed = new(
+    &dir.0,
+    &dir.0,
+    &["merge-group-status", "success", "success", "success", "85", "abc123", "https://github.com/o/r/actions/runs/1"],
+    &fail_env,
+  );
+  let before = old(&dir.0, &dir.0, STATUS, &fail_env);
+  assert!(failed.github_output.is_empty());
+  failed.github_output.clear();
+  assert_eq!(failed, before);
 }

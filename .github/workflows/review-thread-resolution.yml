@@ -33,6 +33,21 @@ on:
         default: true
         type: boolean
 
+permissions: {}
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'merge_group'
+      && format('review-thread-resolution-merge-group-{0}-attempt-{1}', github.event.merge_group.head_sha, github.run_attempt)
+      || github.event_name == 'workflow_dispatch'
+      && format('review-thread-resolution-dispatch-{0}-attempt-{1}', github.run_id, github.run_attempt)
+      || github.event_name == 'schedule'
+      && format('review-thread-resolution-schedule-{0}-attempt-{1}', github.run_id, github.run_attempt)
+      || github.run_attempt != '1'
+      && format('review-thread-resolution-rerun-{0}-attempt-{1}', github.run_id, github.run_attempt)
+      || format('review-thread-resolution-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: false
+
 jobs:
   refresh:
     if: ${{ github.event_name != 'merge_group' && (github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base) }}
@@ -45,6 +60,7 @@ jobs:
     with:
       pr_number: ${{ github.event_name == 'pull_request' && format('{0}', github.event.pull_request.number) || inputs.pr_number }}
       wait_for_other_checks: ${{ (github.event_name != 'workflow_dispatch' || inputs.wait_for_other_checks) && 'true' || 'false' }}
+      skip_status_for_dependabot: "false"
       base_branch: main
       required_context: Check unresolved comments
       extra_ignored_auto_report_author_patterns: &ignored_report_authors |
@@ -54,7 +70,7 @@ jobs:
       ci_ref: v2
 
   # 判断は cargo xtask merge-group-pr と merge-group-status にある。xtask を動かすので checkout する。
-  # この job が落ちると merge-group-review は飛ばされ、merge-group-status が failure を載せる。
+  # この job が落ちると merge-group-review と fix-commits は飛ばされ、merge-group-status が failure を載せる。
   merge-group-pr:
     name: Resolve queued PR
     if: ${{ github.event_name == 'merge_group' }}
@@ -68,6 +84,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
       - name: Parse PR number from the merge group ref
         id: parse
         env:
@@ -81,16 +98,47 @@ jobs:
     with:
       pr_number: ${{ needs.merge-group-pr.outputs.number }}
       wait_for_other_checks: "false"
+      publish_status: "false"
+      skip_status_for_dependabot: "false"
       base_branch: main
       required_context: Check unresolved comments
       extra_ignored_auto_report_author_patterns: *ignored_report_authors
       ci_ref: v2
 
+  # 解決済みスレッドで修正を主張する返信が PR HEAD までに push されたコミット SHA を引いていることを検証する。
+  fix-commits:
+    name: Check resolved threads' fix commits
+    needs: merge-group-pr
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.merge-group-pr.result == 'success' }}
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      - name: Check that cited fix commits were pushed before the PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.merge-group-pr.outputs.number }}
+          REQUIRE_SHA_SINCE: "2026-12-09T02:00:00Z"
+        run: >-
+          cargo xtask check-thread-fix-commits
+          --repo "$GITHUB_REPOSITORY"
+          --pr "$PR_NUMBER"
+          --require-sha-since "$REQUIRE_SHA_SINCE"
+
   # 判断の段が status を載せられなかったときは、最後の段が failure を理由つきで載せ、必ず結果を出す。判断の段が
   # 載せた後（published が true）には動かず、載せた status を上書きしない。
   merge-group-status:
     name: Publish merge group status
-    needs: [merge-group-pr, merge-group-review]
+    needs: [merge-group-pr, merge-group-review, fix-commits]
     if: ${{ always() && github.event_name == 'merge_group' }}
     permissions:
       contents: read
@@ -102,6 +150,8 @@ jobs:
         id: checkout
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        id: cache
       - name: Build xtask
         id: build
         run: cargo build --quiet --locked --package xtask
@@ -109,11 +159,20 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_RESULT: ${{ needs.merge-group-pr.result }}
           REVIEW_RESULT: ${{ needs.merge-group-review.result }}
+          FIX_COMMITS_RESULT: ${{ needs.fix-commits.result }}
           PR_NUMBER: ${{ needs.merge-group-pr.outputs.number }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: cargo xtask merge-group-status "$REVIEW_RESULT" "$PR_NUMBER" "$HEAD_SHA" "$RUN_URL"
+        run: >-
+          cargo xtask merge-group-status
+          "$PR_RESULT"
+          "$REVIEW_RESULT"
+          "$FIX_COMMITS_RESULT"
+          "$PR_NUMBER"
+          "$HEAD_SHA"
+          "$RUN_URL"
       - name: Publish failure when the review state was not published
         if: ${{ failure() && steps.publish.outputs.published != 'true' }}
         env:
@@ -122,6 +181,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DESCRIPTION: >-
             ${{ steps.checkout.outcome != 'success' && 'The checkout failed before the review state was published.'
+            || steps.cache.outcome != 'success' && 'Restoring the Rust cache failed before the review state was published.'
             || steps.build.outcome != 'success' && 'Building cargo xtask failed before the review state was published.'
             || 'Publishing the review state failed.' }}
         run: |
