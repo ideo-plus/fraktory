@@ -15,11 +15,25 @@ CI は「PR 段を重く、`merge_group` 段を軽くする」方針で役割を
 | 実行契機 | ワークフロー | 実行する主な検査 |
 |----------|--------------|------------------|
 | `pull_request`（`main` 宛） | `Main PR CI`（`.github/workflows/main-pr-ci.yml`） | `Rust and Quint`、`Quint model mutations`、`Aislop`、`Lean proofs`、`Fraktory CI Gate` |
-| `merge_group` | `Main PR CI`、`Review Thread Resolution` | 統合核（`Rust and Quint`、`Lean proofs`、`Aislop`）、`Fraktory CI Gate`、キューコミットへの `Check unresolved comments` 付与 |
+| `merge_group` | `Main PR CI`、`Review Thread Resolution`、`Merge Group Sweep` | 統合核（`Rust and Quint`、`Lean proofs`、`Aislop`）、`Fraktory CI Gate`、`Check resolved threads' fix commits` を含む `Check unresolved comments` 付与、消滅済みキュー実行の自動キャンセル |
 | `push`（`main`） | `CI`（`.github/workflows/ci.yml`） | `Rust and Quint`、`Quint model mutations`、`Aislop`、`Lean proofs` |
 | 週次定期実行 | `Verification Weekly`（`.github/workflows/verification-weekly.yml`） | `Quint model mutations` を含む深い検査一式 |
 
 `Quint model mutations` は `pull_request`、`push: main`、週次 `Verification Weekly` で必須として維持する。`merge_group` では `Quint model mutations` を起動せず、代わりに `Rust and Quint` 内で軽量な変異定義整合検査（`mise run check-mutant-definitions`）、`check-qnt-reserved`、`formal-evidence --merge-group-base`（`pull-requests: read` 権限で該当 PR 本文を取得・Fail Closed）を必須実行し、`Lean proofs` では `lean-build`・`lean-audit`・`quint-lean itf` を最終番兵ステップ `lean_gate` で統合して `Fraktory CI Gate` へ集約する。
+
+### concurrency 分離・第 1 親検証・古い実行の掃除
+
+- **`Merge Group Sweep`（`.github/workflows/merge-group-sweep.yml`）**: `merge_group`（`checks_requested`）で起動し、`cargo xtask merge-group-sweep`（判断は `crates/fraktory-tool-decision` の `workflow::sweep`）がキュー再編成（regroup）やマージ完了で `gh-readonly-queue/...` ブランチが消滅した古い `merge_group` 実行を自動キャンセルする。必須チェックではなく、GitHub API を読めない場合は何もキャンセルせずに成功終了する。
+- **`Main PR CI` と `Review Thread Resolution` の concurrency 分離**: `Main PR CI` は `merge_group` を `main-pr-ci-merge-group-<head_sha>-attempt-<run_attempt>`、`pull_request` 初回を `main-pr-ci-pr-<number>`、再実行（`run_attempt != '1'`）等を `main-pr-ci-run-<run_id>-attempt-<run_attempt>` に分離し、`cancel-in-progress` は `pull_request` の `synchronize` に限定する。`Review Thread Resolution` も `merge_group` を `review-thread-resolution-merge-group-<head_sha>-attempt-<run_attempt>` へ分離し、`workflow_dispatch`・`schedule`・再実行も `run_id` と `run_attempt` で分離する（`cancel-in-progress: false`）。これにより `merge_group` 実行同士や PR 実行との衝突・誤キャンセルを防ぐ。
+- **`merge_group` の第 1 親検証**: `CI`（`.github/workflows/ci.yml`）の `Verify merge group head`（`cargo xtask ci-checkout merge-group`）は、`HEAD` が `merge_group.head_sha` と一致することに加え、`git rev-list --first-parent --skip=1 HEAD` で `merge_group.base_sha` が `HEAD` の第 1 親系列上にあることを検証する（`merge_group_first_parent`）。
+- **`push: main` の直列化**: `CI` の `push: main`（初回 `run_attempt == '1'`）は `ci-push-main` グループで `cancel-in-progress: false` のまま直列化する。GitHub Actions は 1 つの concurrency グループにつき「実行中 1 件＋待機中 1 件」までを保持する仕様のため、短時間に 3 件以上の push が続いても実行中の検査は中断されず、待機中の 1 件だけが最新の push で置き換わる。`workflow_call`・`workflow_dispatch`・再実行（`run_attempt != '1'`）は `ci-run-<run_id>-attempt-<run_attempt>` へ分離され、`ci-push-main` や PR 実行に干渉しない。
+
+## 解決済みスレッドの修正コミット SHA 規則
+
+`merge_group` 時の `Review Thread Resolution`（`.github/workflows/review-thread-resolution.yml`）は、`merge-group-review` と並行して `Check resolved threads' fix commits`（`fix-commits` ジョブ、`cargo xtask check-thread-fix-commits --require-sha-since 2026-12-09T02:00:00Z`）を実行する。`merge-group-status` は `merge-group-pr`・`merge-group-review`・`fix-commits` の 3 ジョブがすべて成功したときだけ、必須チェック `Check unresolved comments` に `success` を載せる（Fail Closed）。
+
+- **修正報告を伴って解決する場合**: 人間の返信が `対応済み`・`対応しました`・`対処しました`・`修正済み`・`修正しました`・`直しました` のいずれかで始まる場合、PR HEAD まで（force-push 前の履歴を含む）に push 済みのコミット SHA を返信本文へ明記してからスレッドを解決する。未 push のコミットや存在しない SHA の引用、カットオフ日時（`2026-12-09T02:00:00Z`）以降で SHA 未記載の修正報告は失敗になる（同一スレッド内の後続の人間返信が有効な push 済み SHA のみを引用して補完した場合は救済される）。
+- **修正を伴わない確認返信の場合**: 仕様確認・質問への回答・対応不要の説明などコード修正を伴わない返信は、`確認しました` など上の修正語以外で書き出し、修正報告と区別する。
 
 ## PR の投入と待機しない運用
 
@@ -61,7 +75,7 @@ gh api graphql -f query='
 1. `mergeQueueEntry.state` を確認する。
 2. GraphQL の `dequeuePullRequest` で PR をキューから外す。
 3. 修正コミットを `push` し、リモートの `headRefOid` が期待する SHA に更新されたことを確認する。
-4. レビューへの返信（ボットの要約やトップレベルのコメントへの返信も含め、`gh pr review <N> --comment --body` を使う）と未解決スレッドの解決を行う。PR がキュー外にあるうちに、`gh workflow run review-thread-resolution.yml -R ideo-plus/fraktory -f pr_number=<N>` を 1 回だけ実行する。
+4. レビューへの返信（ボットの要約やトップレベルのコメントへの返信も含め、`gh pr review <N> --comment --body` を使う。修正報告を伴う場合は push 済みコミット SHA を明記し、修正を伴わない確認返信は `確認しました` などで区別する）と未解決スレッドの解決を行う。PR がキュー外にあるうちに、`gh workflow run review-thread-resolution.yml -R ideo-plus/fraktory -f pr_number=<N>` を 1 回だけ実行する。
 5. `Check unresolved comments` と必須 CI の通過を確認したうえで、`gh pr merge <N> --auto --squash` または GraphQL の `enqueuePullRequest` でキューへ再投入する。
 
 ## 並行 PR の事前競合確認
