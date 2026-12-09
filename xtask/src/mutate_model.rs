@@ -11,11 +11,12 @@
 //! verdicts.
 
 mod changes;
+mod parallel;
 
 pub(crate) use changes::run as run_changes;
 
 #[cfg(unix)]
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::{fs::DirBuilderExt, process::ExitStatusExt};
 use std::{
   collections::HashSet,
   fs::{self, DirBuilder},
@@ -86,6 +87,28 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     for definition in definitions {
       match check_definition(definition) {
         | Ok(()) => {},
+        | Err(Stop::Definition(message)) => {
+          eprintln!("変異の定義の誤り: {message}");
+          return ExitCode::FAILURE;
+        },
+        | Err(Stop::Tool(message)) => {
+          eprintln!("{message}");
+          return ExitCode::FAILURE;
+        },
+      }
+    }
+    return ExitCode::SUCCESS;
+  }
+  let decided_jobs = match quint_verify::resolve_apalache_jobs("mutate-model") {
+    | Ok(jobs) => jobs,
+    | Err(code) => return code,
+  };
+  if quint_verify::is_github_actions() && decided_jobs > 1 {
+    let mut verify_env = quint_verify::ParallelVerifyEnv::from_process_env();
+    for definition in args {
+      match parallel::run_definition(definition, decided_jobs, &mut verify_env) {
+        | Ok(true) => {},
+        | Ok(false) => return ExitCode::FAILURE,
         | Err(Stop::Definition(message)) => {
           eprintln!("変異の定義の誤り: {message}");
           return ExitCode::FAILURE;
@@ -305,7 +328,13 @@ impl Observation {
   }
 }
 
-fn main(definition_path: &str) -> Result<bool, Stop> {
+struct PreparedDefinition {
+  root: PathBuf,
+  definition: Definition,
+  source: String,
+}
+
+fn prepare_definition(definition_path: &str) -> Result<Option<PreparedDefinition>, Stop> {
   let root = repository_root().map_err(Stop::Tool)?;
   let definition = load_definition(&root, definition_path)?;
   let source = read(&root.join(&definition.spec))?;
@@ -339,45 +368,63 @@ fn main(definition_path: &str) -> Result<bool, Stop> {
     .collect();
   if !missing.is_empty() {
     eprintln!("一度も起きない action がある: {}", missing.join(", "));
-    return Ok(false);
+    return Ok(None);
   }
 
-  let files = repository_files(&root)?;
-  let mut observations = Vec::with_capacity(definition.mutants.len());
-  let mut survived = 0;
-  for mutant in &definition.mutants {
-    let observation = observe_mutant(&root, &files, &definition, &source, mutant)?;
-    let verdict = observation.judge(&definition, &mutant.violated_invariants, definition.expectation(mutant));
-    let mismatch = match &observation.mbt.mismatch {
-      | Some((action, item)) if !observation.mbt.passed => format!("{action}/{item}"),
-      | _ => "なし".to_owned(),
-    };
-    println!(
-      "{}: {}（違反 [{}]、MBT の食い違い {mismatch}）",
-      if verdict.rejected() { "拒否できた" } else { "拒否できない" },
-      mutant.id,
-      observation.violated.join(", ")
-    );
-    if !verdict.rejected() {
-      survived += 1;
-      for reason in reasons(&observation, mutant, verdict) {
-        eprintln!("  {reason}");
-      }
-      if !observation.mbt.passed && observation.mbt.mismatch.is_none() {
-        eprintln!("{}", observation.mbt.output);
-      }
+  Ok(Some(PreparedDefinition { root, definition, source }))
+}
+
+fn render_verdict(definition: &Definition, mutant: &Mutant, observation: &Observation) -> bool {
+  let verdict = observation.judge(definition, &mutant.violated_invariants, definition.expectation(mutant));
+  let mismatch = match &observation.mbt.mismatch {
+    | Some((action, item)) if !observation.mbt.passed => format!("{action}/{item}"),
+    | _ => "なし".to_owned(),
+  };
+  println!(
+    "{}: {}（違反 [{}]、MBT の食い違い {mismatch}）",
+    if verdict.rejected() { "拒否できた" } else { "拒否できない" },
+    mutant.id,
+    observation.violated.join(", ")
+  );
+  if !verdict.rejected() {
+    for reason in reasons(observation, mutant, verdict) {
+      eprintln!("  {reason}");
     }
-    observations.push(observation);
+    if !observation.mbt.passed && observation.mbt.mismatch.is_none() {
+      eprintln!("{}", observation.mbt.output);
+    }
   }
+  verdict.rejected()
+}
 
-  let failures = self_check(&definition, &source, &observations)?;
+fn run_self_check(definition: &Definition, source: &str, observations: &[Observation]) -> Result<bool, Stop> {
+  let failures = self_check(definition, source, observations)?;
   for failure in &failures {
     eprintln!("自己検査の失敗: {failure}");
   }
   if failures.is_empty() {
     println!("自己検査: 対照1、1b、2、3、4 はどれも期待どおり「拒否できない」か「定義の誤り」と判定された");
   }
-  Ok(survived == 0 && failures.is_empty())
+  Ok(failures.is_empty())
+}
+
+fn main(definition_path: &str) -> Result<bool, Stop> {
+  let Some(prepared) = prepare_definition(definition_path)? else {
+    return Ok(false);
+  };
+  let files = repository_files(&prepared.root)?;
+  let mut observations = Vec::with_capacity(prepared.definition.mutants.len());
+  let mut survived = 0;
+  for mutant in &prepared.definition.mutants {
+    let observation = observe_mutant(&prepared.root, &files, &prepared.definition, &prepared.source, mutant)?;
+    if !render_verdict(&prepared.definition, mutant, &observation) {
+      survived += 1;
+    }
+    observations.push(observation);
+  }
+
+  let self_check_ok = run_self_check(&prepared.definition, &prepared.source, &observations)?;
+  Ok(survived == 0 && self_check_ok)
 }
 
 /// The reasons why a mutant is not rejected, as `mutate-model.mjs` wrote them.
@@ -579,6 +626,7 @@ fn read_mutant(value: &Json) -> Result<Mutant, Stop> {
 struct Ran {
   success: bool,
   code: Option<i32>,
+  signal: Option<i32>,
   output: String,
 }
 
@@ -664,7 +712,16 @@ fn run_tool(command: &mut Command) -> Result<Ran, Stop> {
   let status = child.wait().map_err(|error| Stop::Tool(format!("{program}: {error}")))?;
   let mut bytes = out_bytes.unwrap_or_default();
   bytes.extend_from_slice(&err_bytes.unwrap_or_default());
-  Ok(Ran { success: status.success(), code: status.code(), output: String::from_utf8_lossy(&bytes).into_owned() })
+  #[cfg(unix)]
+  let signal = status.signal();
+  #[cfg(not(unix))]
+  let signal = None;
+  Ok(Ran {
+    success: status.success(),
+    code: status.code(),
+    signal,
+    output: String::from_utf8_lossy(&bytes).into_owned(),
+  })
 }
 
 /// A temporary directory that is removed when dropped, as `mkdtemp` in the OS temporary directory.
@@ -744,6 +801,34 @@ fn copy_repository(root: &Path, files: &[String]) -> Result<Scratch, Stop> {
   Ok(copy)
 }
 
+fn classify_verify_run(prefix: &str, invariant: &str, ran: &Ran) -> Result<bool, Stop> {
+  if ran.success {
+    return Ok(false);
+  }
+  if ran.code == Some(quint_verify::TIMEOUT_EXIT_CODE) {
+    return Err(Stop::Tool(format!(
+      "{prefix}quint verify --invariant {invariant} が {} 秒の上限で時間切れになった（終了コード {}）:\n{}",
+      quint_verify::timeout_seconds(),
+      quint_verify::TIMEOUT_EXIT_CODE,
+      ran.output
+    )));
+  }
+  if let Some(sig) = ran.signal {
+    return Err(Stop::Tool(format!(
+      "{prefix}quint verify --invariant {invariant} がシグナル {sig} で異常終了した:\n{}",
+      ran.output
+    )));
+  }
+  if !ran.output.contains("[violation]") {
+    let code_detail = ran.code.map_or_else(String::new, |code| format!("（終了コード {code}）"));
+    return Err(Stop::Tool(format!(
+      "{prefix}quint verify --invariant {invariant} が違反の報告なしに失敗した{code_detail}:\n{}",
+      ran.output
+    )));
+  }
+  Ok(true)
+}
+
 fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String>, Stop> {
   let mut violated = Vec::new();
   for invariant in &definition.invariants {
@@ -751,24 +836,9 @@ fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String
       quint_verify::command(["--max-steps", &definition.verify_max_steps, "--invariant", invariant, &definition.spec])
         .current_dir(copy),
     )?;
-    if ran.success {
-      continue;
+    if classify_verify_run("", invariant, &ran)? {
+      violated.push(invariant.clone());
     }
-    if ran.code == Some(quint_verify::TIMEOUT_EXIT_CODE) {
-      return Err(Stop::Tool(format!(
-        "quint verify --invariant {invariant} が {} 秒の上限で時間切れになった（終了コード {}）:\n{}",
-        quint_verify::timeout_seconds(),
-        quint_verify::TIMEOUT_EXIT_CODE,
-        ran.output
-      )));
-    }
-    if !ran.output.contains("[violation]") {
-      return Err(Stop::Tool(format!(
-        "quint verify --invariant {invariant} が違反の報告なしに失敗した:\n{}",
-        ran.output
-      )));
-    }
-    violated.push(invariant.clone());
   }
   Ok(violated)
 }
