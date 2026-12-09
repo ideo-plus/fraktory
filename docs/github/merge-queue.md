@@ -32,7 +32,7 @@ CI は「PR 段を重く、`merge_group` 段を軽くする」方針で役割を
 
 `merge_group` 時の `Review Thread Resolution`（`.github/workflows/review-thread-resolution.yml`）は、`merge-group-review` と並行して `Check resolved threads' fix commits`（`fix-commits` ジョブ、`cargo xtask check-thread-fix-commits --require-sha-since 2026-12-09T02:00:00Z`）を実行する。`merge-group-status` は `merge-group-pr`・`merge-group-review`・`fix-commits` の 3 ジョブがすべて成功したときだけ、必須チェック `Check unresolved comments` に `success` を載せる（Fail Closed）。
 
-- **修正報告を伴って解決する場合**: 人間の返信が `対応済み`・`対応しました`・`対処しました`・`修正済み`・`修正しました`・`直しました` のいずれかで始まる場合、PR HEAD まで（force-push 前の履歴を含む）に push 済みのコミット SHA を返信本文へ明記してからスレッドを解決する。未 push のコミットや存在しない SHA の引用、カットオフ日時（`2026-12-09T02:00:00Z`）以降で SHA 未記載の修正報告は失敗になる（同一スレッド内の後続の人間返信が有効な push 済み SHA のみを引用して補完した場合は救済される）。
+- **修正報告を伴って解決する場合**: 人間の返信が `対応済み`・`対応しました`・`対処しました`・`修正済み`・`修正しました`・`直しました` のいずれかで始まる場合、PR HEAD まで（force-push 前の履歴を含む）に push 済みのコミット SHA（7〜40 桁の小文字 16 進数、短縮 7 桁以上またはフル SHA。`_` や `-` に隣接しない形式）を返信本文へ明記してからスレッドを解決する。未 push のコミットや存在しない SHA の引用、カットオフ日時（`2026-12-09T02:00:00Z`）以降で SHA 未記載の修正報告は失敗になる（同一スレッド内の後続の人間返信が有効な push 済み SHA のみを引用して補完した場合は救済される）。
 - **修正を伴わない確認返信の場合**: 仕様確認・質問への回答・対応不要の説明などコード修正を伴わない返信は、`確認しました` など上の修正語以外で書き出し、修正報告と区別する。
 
 ## PR の投入と待機しない運用
@@ -60,7 +60,7 @@ gh api graphql -f query='
 
 ### キュー内 PR への `review-thread-resolution.yml` 手動実行は禁止
 
-マージキューに入っている PR に対して `gh workflow run review-thread-resolution.yml` を手動で起動してはならない。`merge_group` の評価と concurrency group で競合し、キュー全体を詰まらせる原因になる。
+マージキューに入っている PR に対して `gh workflow run review-thread-resolution.yml` を手動で起動してはならない。現在は `workflow_dispatch` と `merge_group` の concurrency グループを分離しているため直接競合はしないが、手動実行は PR HEAD の再評価であって進行中の `merge_group` コミットの評価にはならず、キュー内評価との不整合や不要な再評価・再投入コストを生む。
 
 ### `scripts/takt/merge-pr.sh` はキュー外 PR に限って使う
 

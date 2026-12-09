@@ -476,7 +476,8 @@ Ruleset `28901583` は変更せず、既存の必須チェック `Fraktory CI Ga
 | `ignored-tests.yml`（`Ignored tests`、Wave 3a / #129） | `schedule`（毎日 04:31 JST、`cron: "31 19 * * *"`）、`workflow_dispatch`、`workflow_call` | 非必須 | `reasons` ジョブ（`cargo xtask check-ignored-tests --annotate`）が全 `#[ignore]` の理由・参照 issue 状態・[docs/ignored-tests-allowlist.tsv](ignored-tests-allowlist.tsv) の陳腐化を監査し、`run` ジョブが `cargo test --workspace --locked -- --ignored --nocapture` を全件実行 |
 | `requirements-trace-daily.yml`（`Requirements trace daily`、Wave 3b / #133） | `schedule`（毎日 10:17 JST、`cron: "17 1 * * *"`）、`workflow_dispatch` | 非必須 | `main` に対して `cargo xtask requirements-trace-daily` で要求トレーサビリティと Attractor 仕様節照合を実行し、破綻時は自動 issue 起票・更新、回復時は自動クローズ |
 | `bug-pr-mbt.yml`（`Bug PR MBT`、Wave 4 / #135） | `pull_request`、`merge_group`、`workflow_dispatch` | 非必須 | `cargo xtask bug-pr-mbt triage` で非バグ PR を早期スキップし、カットオフ（`SHIFT_LEFT_SINCE=2026-12-09T00:00:00Z`）以降のバグ修正 PR は `cargo xtask bug-pr-mbt judge` で shift-left 証跡を検証 |
-| `verification-weekly.yml`（`Verification Weekly`） | `schedule`（毎週日曜 02:41 JST）、`workflow_dispatch` | 非必須 | 前回実行から `main` が進んだ場合のみランダム種 MBT・Veil 全状態検査・変異検査・キャッシュなし Lean 検証を実行し、失敗時に自動 issue 起票 |
+| `lean-cache-keepalive.yml`（`Lean Cache Keepalive`） | `schedule`（5日ごと 03:23 JST、`cron: "23 18 */5 * *"`）、`workflow_dispatch` | 非必須 | `ci.yml` を `lean-only: true` で呼び出し、`main` の Lean（mathlib・Aeneas）依存キャッシュが 7 日失効するのを防ぐ |
+| `verification-weekly.yml`（`Verification Weekly`） | `schedule`（毎週月曜 02:41 JST、`cron: "41 17 * * 0"` / UTC 日曜 17:41）、`workflow_dispatch` | 非必須 | 前回実行から `main` が進んだ場合のみランダム種 MBT・Veil 全状態検査・変異検査・キャッシュなし Lean 検証を実行し、失敗時に自動 issue 起票 |
 
 ### `ci.yml` の追加検査と手動実行（Wave 6 / PR #149）
 
