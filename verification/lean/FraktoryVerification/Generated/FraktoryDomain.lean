@@ -39,8 +39,84 @@ axiom core.str.Str.as_bytes : Str → Result (Slice Std.U8)
 axiom alloc.string.String.Insts.CoreConvertFromShared0Str.from
   : Str → Result String
 
+/-- [fraktory_domain::attractor::built_in_handler_type::START]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 5:0-5:30 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.START : Slice Std.U8 :=
+  Array.to_slice (Array.make 5#usize [ 115#u8, 116#u8, 97#u8, 114#u8, 116#u8 ])
+
+/-- [fraktory_domain::attractor::built_in_handler_type::EXIT]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 6:0-6:28 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.EXIT : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 101#u8, 120#u8, 105#u8, 116#u8 ])
+
+/-- [fraktory_domain::attractor::built_in_handler_type::CODERGEN]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 7:0-7:36 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.CODERGEN : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 8#usize [
+      99#u8, 111#u8, 100#u8, 101#u8, 114#u8, 103#u8, 101#u8, 110#u8
+      ])
+
+/-- [fraktory_domain::attractor::built_in_handler_type::WAIT_HUMAN]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 8:0-8:40 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.WAIT_HUMAN : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 10#usize [
+      119#u8, 97#u8, 105#u8, 116#u8, 46#u8, 104#u8, 117#u8, 109#u8, 97#u8,
+      110#u8
+      ])
+
+/-- [fraktory_domain::attractor::built_in_handler_type::CONDITIONAL]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 9:0-9:42 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.CONDITIONAL : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 11#usize [
+      99#u8, 111#u8, 110#u8, 100#u8, 105#u8, 116#u8, 105#u8, 111#u8, 110#u8,
+      97#u8, 108#u8
+      ])
+
+/-- [fraktory_domain::attractor::built_in_handler_type::PARALLEL]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 10:0-10:36 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.PARALLEL : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 8#usize [
+      112#u8, 97#u8, 114#u8, 97#u8, 108#u8, 108#u8, 101#u8, 108#u8
+      ])
+
+/-- [fraktory_domain::attractor::built_in_handler_type::PARALLEL_FAN_IN]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 11:0-11:50 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.PARALLEL_FAN_IN : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 15#usize [
+      112#u8, 97#u8, 114#u8, 97#u8, 108#u8, 108#u8, 101#u8, 108#u8, 46#u8,
+      102#u8, 97#u8, 110#u8, 95#u8, 105#u8, 110#u8
+      ])
+
+/-- [fraktory_domain::attractor::built_in_handler_type::TOOL]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 12:0-12:28 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.TOOL : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 116#u8, 111#u8, 111#u8, 108#u8 ])
+
+/-- [fraktory_domain::attractor::built_in_handler_type::STACK_MANAGER_LOOP]
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 13:0-13:56 -/
+@[global_simps, irreducible]
+def attractor.built_in_handler_type.STACK_MANAGER_LOOP : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 18#usize [
+      115#u8, 116#u8, 97#u8, 99#u8, 107#u8, 46#u8, 109#u8, 97#u8, 110#u8,
+      97#u8, 103#u8, 101#u8, 114#u8, 95#u8, 108#u8, 111#u8, 111#u8, 112#u8
+      ])
+
 /-- [fraktory_domain::attractor::built_in_handler_type::BuiltInHandlerType]
-    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 7:0-26:1
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 17:0-36:1
     Visibility: public -/
 @[discriminant isize]
 inductive attractor.built_in_handler_type.BuiltInHandlerType where
@@ -53,6 +129,17 @@ inductive attractor.built_in_handler_type.BuiltInHandlerType where
 | ParallelFanIn : attractor.built_in_handler_type.BuiltInHandlerType
 | Tool : attractor.built_in_handler_type.BuiltInHandlerType
 | StackManagerLoop : attractor.built_in_handler_type.BuiltInHandlerType
+
+/-- [fraktory_domain::attractor::parse_built_in_handler_type_error::ParseBuiltInHandlerTypeError]
+    Source: 'crates/fraktory-domain/src/attractor/parse_built_in_handler_type_error.rs', lines 3:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError
+  where
+| Empty :
+  attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError
+| UnlistedName :
+  attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError
 
 /-- [fraktory_domain::attractor::bytes::equal]: loop body 0:
     Source: 'crates/fraktory-domain/src/attractor/bytes.rs', lines 13:2-20:1 -/
@@ -92,6 +179,119 @@ def attractor.bytes.equal
   if i != i1
   then ok false
   else attractor.bytes.equal_loop left right 0#usize
+
+/-- [fraktory_domain::attractor::built_in_handler_type::{fraktory_domain::attractor::built_in_handler_type::BuiltInHandlerType}::parse_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 55:2-80:3
+    Visibility: public -/
+def attractor.built_in_handler_type.BuiltInHandlerType.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result attractor.built_in_handler_type.BuiltInHandlerType
+    attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then
+    ok (core.result.Result.Err
+      attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError.Empty)
+  else
+    let b1 ←
+      attractor.bytes.equal bytes attractor.built_in_handler_type.START
+    if b1
+    then
+      ok (core.result.Result.Ok
+        attractor.built_in_handler_type.BuiltInHandlerType.Start)
+    else
+      let b2 ←
+        attractor.bytes.equal bytes attractor.built_in_handler_type.EXIT
+      if b2
+      then
+        ok (core.result.Result.Ok
+          attractor.built_in_handler_type.BuiltInHandlerType.Exit)
+      else
+        let b3 ←
+          attractor.bytes.equal bytes attractor.built_in_handler_type.CODERGEN
+        if b3
+        then
+          ok (core.result.Result.Ok
+            attractor.built_in_handler_type.BuiltInHandlerType.Codergen)
+        else
+          let b4 ←
+            attractor.bytes.equal bytes
+              attractor.built_in_handler_type.WAIT_HUMAN
+          if b4
+          then
+            ok (core.result.Result.Ok
+              attractor.built_in_handler_type.BuiltInHandlerType.WaitHuman)
+          else
+            let b5 ←
+              attractor.bytes.equal bytes
+                attractor.built_in_handler_type.CONDITIONAL
+            if b5
+            then
+              ok (core.result.Result.Ok
+                attractor.built_in_handler_type.BuiltInHandlerType.Conditional)
+            else
+              let b6 ←
+                attractor.bytes.equal bytes
+                  attractor.built_in_handler_type.PARALLEL
+              if b6
+              then
+                ok (core.result.Result.Ok
+                  attractor.built_in_handler_type.BuiltInHandlerType.Parallel)
+              else
+                let b7 ←
+                  attractor.bytes.equal bytes
+                    attractor.built_in_handler_type.PARALLEL_FAN_IN
+                if b7
+                then
+                  ok (core.result.Result.Ok
+                    attractor.built_in_handler_type.BuiltInHandlerType.ParallelFanIn)
+                else
+                  let b8 ←
+                    attractor.bytes.equal bytes
+                      attractor.built_in_handler_type.TOOL
+                  if b8
+                  then
+                    ok (core.result.Result.Ok
+                      attractor.built_in_handler_type.BuiltInHandlerType.Tool)
+                  else
+                    let b9 ←
+                      attractor.bytes.equal bytes
+                        attractor.built_in_handler_type.STACK_MANAGER_LOOP
+                    if b9
+                    then
+                      ok (core.result.Result.Ok
+                        attractor.built_in_handler_type.BuiltInHandlerType.StackManagerLoop)
+                    else
+                      ok (core.result.Result.Err
+                        attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError.UnlistedName)
+
+/-- [fraktory_domain::attractor::built_in_handler_type::{fraktory_domain::attractor::built_in_handler_type::BuiltInHandlerType}::as_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/built_in_handler_type.rs', lines 84:2-96:3
+    Visibility: public -/
+def attractor.built_in_handler_type.BuiltInHandlerType.as_bytes
+  (self : attractor.built_in_handler_type.BuiltInHandlerType) :
+  Result (Slice Std.U8)
+  := do
+  match self with
+  | attractor.built_in_handler_type.BuiltInHandlerType.Start =>
+    ok attractor.built_in_handler_type.START
+  | attractor.built_in_handler_type.BuiltInHandlerType.Exit =>
+    ok attractor.built_in_handler_type.EXIT
+  | attractor.built_in_handler_type.BuiltInHandlerType.Codergen =>
+    ok attractor.built_in_handler_type.CODERGEN
+  | attractor.built_in_handler_type.BuiltInHandlerType.WaitHuman =>
+    ok attractor.built_in_handler_type.WAIT_HUMAN
+  | attractor.built_in_handler_type.BuiltInHandlerType.Conditional =>
+    ok attractor.built_in_handler_type.CONDITIONAL
+  | attractor.built_in_handler_type.BuiltInHandlerType.Parallel =>
+    ok attractor.built_in_handler_type.PARALLEL
+  | attractor.built_in_handler_type.BuiltInHandlerType.ParallelFanIn =>
+    ok attractor.built_in_handler_type.PARALLEL_FAN_IN
+  | attractor.built_in_handler_type.BuiltInHandlerType.Tool =>
+    ok attractor.built_in_handler_type.TOOL
+  | attractor.built_in_handler_type.BuiltInHandlerType.StackManagerLoop =>
+    ok attractor.built_in_handler_type.STACK_MANAGER_LOOP
 
 /-- [fraktory_domain::attractor::edge_weight::EdgeWeight]
     Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 10:0-10:27
@@ -330,6 +530,39 @@ def attractor.fidelity_mode.FidelityMode.as_bytes
   | attractor.fidelity_mode.FidelityMode.SummaryHigh =>
     ok attractor.fidelity_mode.SUMMARY_HIGH
 
+/-- [fraktory_domain::attractor::parse_handler_type_error::ParseHandlerTypeError]
+    Source: 'crates/fraktory-domain/src/attractor/parse_handler_type_error.rs', lines 3:0-6:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.parse_handler_type_error.ParseHandlerTypeError where
+| Empty : attractor.parse_handler_type_error.ParseHandlerTypeError
+
+/-- [fraktory_domain::attractor::handler_type::{fraktory_domain::attractor::handler_type::HandlerType}::classify_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/handler_type.rs', lines 24:2-30:3
+    Visibility: public -/
+def attractor.handler_type.HandlerType.classify_bytes
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result (Option
+    attractor.built_in_handler_type.BuiltInHandlerType)
+    attractor.parse_handler_type_error.ParseHandlerTypeError)
+  := do
+  let r ←
+    attractor.built_in_handler_type.BuiltInHandlerType.parse_bytes bytes
+  match r with
+  | core.result.Result.Ok built_in =>
+    ok (core.result.Result.Ok (some built_in))
+  | core.result.Result.Err pbihte =>
+    match pbihte with
+    |
+      attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError.Empty
+      =>
+      ok (core.result.Result.Err
+        attractor.parse_handler_type_error.ParseHandlerTypeError.Empty)
+    |
+      attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError.UnlistedName
+      =>
+      ok (core.result.Result.Ok none)
+
 /-- [fraktory_domain::attractor::max_retries::MaxRetries]
     Source: 'crates/fraktory-domain/src/attractor/max_retries.rs', lines 10:0-10:27
     Visibility: public -/
@@ -535,6 +768,14 @@ inductive attractor.parse_reasoning_effort_error.ParseReasoningEffortError
 | UnlistedName :
   attractor.parse_reasoning_effort_error.ParseReasoningEffortError
 
+/-- [fraktory_domain::attractor::parse_stage_status_error::ParseStageStatusError]
+    Source: 'crates/fraktory-domain/src/attractor/parse_stage_status_error.rs', lines 3:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.parse_stage_status_error.ParseStageStatusError where
+| Empty : attractor.parse_stage_status_error.ParseStageStatusError
+| UnlistedName : attractor.parse_stage_status_error.ParseStageStatusError
+
 /-- [fraktory_domain::attractor::parse_timeout_error::ParseTimeoutError]
     Source: 'crates/fraktory-domain/src/attractor/parse_timeout_error.rs', lines 3:0-17:1
     Visibility: public -/
@@ -665,6 +906,118 @@ def attractor.shape.Shape.handler_type
     ok attractor.built_in_handler_type.BuiltInHandlerType.Tool
   | attractor.shape.Shape.House =>
     ok attractor.built_in_handler_type.BuiltInHandlerType.StackManagerLoop
+
+/-- [fraktory_domain::attractor::stage_status::SUCCESS]
+    Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 5:0-5:34 -/
+@[global_simps, irreducible]
+def attractor.stage_status.SUCCESS : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      115#u8, 117#u8, 99#u8, 99#u8, 101#u8, 115#u8, 115#u8
+      ])
+
+/-- [fraktory_domain::attractor::stage_status::PARTIAL_SUCCESS]
+    Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 6:0-6:50 -/
+@[global_simps, irreducible]
+def attractor.stage_status.PARTIAL_SUCCESS : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 15#usize [
+      112#u8, 97#u8, 114#u8, 116#u8, 105#u8, 97#u8, 108#u8, 95#u8, 115#u8,
+      117#u8, 99#u8, 99#u8, 101#u8, 115#u8, 115#u8
+      ])
+
+/-- [fraktory_domain::attractor::stage_status::RETRY]
+    Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 7:0-7:30 -/
+@[global_simps, irreducible]
+def attractor.stage_status.RETRY : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 5#usize [ 114#u8, 101#u8, 116#u8, 114#u8, 121#u8 ])
+
+/-- [fraktory_domain::attractor::stage_status::FAIL]
+    Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 8:0-8:28 -/
+@[global_simps, irreducible]
+def attractor.stage_status.FAIL : Slice Std.U8 :=
+  Array.to_slice (Array.make 4#usize [ 102#u8, 97#u8, 105#u8, 108#u8 ])
+
+/-- [fraktory_domain::attractor::stage_status::SKIPPED]
+    Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 9:0-9:34 -/
+@[global_simps, irreducible]
+def attractor.stage_status.SKIPPED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 7#usize [
+      115#u8, 107#u8, 105#u8, 112#u8, 112#u8, 101#u8, 100#u8
+      ])
+
+/-- [fraktory_domain::attractor::stage_status::StageStatus]
+    Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 13:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.stage_status.StageStatus where
+| Success : attractor.stage_status.StageStatus
+| PartialSuccess : attractor.stage_status.StageStatus
+| Retry : attractor.stage_status.StageStatus
+| Fail : attractor.stage_status.StageStatus
+| Skipped : attractor.stage_status.StageStatus
+
+/-- [fraktory_domain::attractor::stage_status::{fraktory_domain::attractor::stage_status::StageStatus}::parse_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 43:2-60:3
+    Visibility: public -/
+def attractor.stage_status.StageStatus.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result attractor.stage_status.StageStatus
+    attractor.parse_stage_status_error.ParseStageStatusError)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then
+    ok (core.result.Result.Err
+      attractor.parse_stage_status_error.ParseStageStatusError.Empty)
+  else
+    let b1 ← attractor.bytes.equal bytes attractor.stage_status.SUCCESS
+    if b1
+    then ok (core.result.Result.Ok attractor.stage_status.StageStatus.Success)
+    else
+      let b2 ←
+        attractor.bytes.equal bytes attractor.stage_status.PARTIAL_SUCCESS
+      if b2
+      then
+        ok (core.result.Result.Ok
+          attractor.stage_status.StageStatus.PartialSuccess)
+      else
+        let b3 ← attractor.bytes.equal bytes attractor.stage_status.RETRY
+        if b3
+        then
+          ok (core.result.Result.Ok attractor.stage_status.StageStatus.Retry)
+        else
+          let b4 ← attractor.bytes.equal bytes attractor.stage_status.FAIL
+          if b4
+          then
+            ok (core.result.Result.Ok attractor.stage_status.StageStatus.Fail)
+          else
+            let b5 ←
+              attractor.bytes.equal bytes attractor.stage_status.SKIPPED
+            if b5
+            then
+              ok (core.result.Result.Ok
+                attractor.stage_status.StageStatus.Skipped)
+            else
+              ok (core.result.Result.Err
+                attractor.parse_stage_status_error.ParseStageStatusError.UnlistedName)
+
+/-- [fraktory_domain::attractor::stage_status::{fraktory_domain::attractor::stage_status::StageStatus}::as_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 64:2-72:3
+    Visibility: public -/
+def attractor.stage_status.StageStatus.as_bytes
+  (self : attractor.stage_status.StageStatus) : Result (Slice Std.U8) := do
+  match self with
+  | attractor.stage_status.StageStatus.Success =>
+    ok attractor.stage_status.SUCCESS
+  | attractor.stage_status.StageStatus.PartialSuccess =>
+    ok attractor.stage_status.PARTIAL_SUCCESS
+  | attractor.stage_status.StageStatus.Retry => ok attractor.stage_status.RETRY
+  | attractor.stage_status.StageStatus.Fail => ok attractor.stage_status.FAIL
+  | attractor.stage_status.StageStatus.Skipped =>
+    ok attractor.stage_status.SKIPPED
 
 /-- [fraktory_domain::attractor::timeout::TimeUnit]
     Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 69:0-75:1 -/
