@@ -16,7 +16,7 @@ mod collection;
 mod declaration;
 
 use fraktory_tool_decision::quint_lean::{
-  decide_let_binding, decide_record_match, decide_state_arg, decide_tuple_arity, decide_var_access,
+  decide_let_binding, decide_record_match, decide_state_arg, decide_tuple_arity, decide_var_access, is_generated_name,
   is_invariant_definition, is_valid_tuple_item_index, LetBindingVerdict, OpcodeCategory, QualifierKind,
   RecordMatchVerdict, StateArgVerdict, TranslationMode, TupleSupportVerdict,
 };
@@ -73,10 +73,15 @@ impl Scope {
     }
   }
 
-  /// Binds a Quint name. When the name also occurs free in `outside` (the collection the binder ranges over, which
-  /// Lean puts under the binder), the Lean binder takes a fresh name so that it does not capture it.
+  /// Binds a Quint name. When the name collides with a generated Lean name or occurs free in `outside` (the
+  /// collection the binder ranges over, which Lean puts under the binder), the Lean binder takes a fresh name so that
+  /// it does not capture it.
   pub(crate) fn bind(&self, quint: &str, kind: Kind, outside: &[String]) -> (Scope, String) {
-    let lean = if outside.iter().any(|name| name == quint) { self.fresh() } else { ident(quint) };
+    let lean = if is_generated_name(quint.as_bytes()) || outside.iter().any(|name| name == quint) {
+      self.fresh()
+    } else {
+      ident(quint)
+    };
     let mut scope = self.clone();
     scope.locals.push(Local { quint: quint.to_string(), lean: lean.clone(), kind });
     (scope, lean)
@@ -98,10 +103,6 @@ struct RecordType {
   name: String,
   fields: Vec<(String, Ty)>,
 }
-
-/// The names the generated file declares besides the translated definitions.
-pub(crate) const GENERATED_NAMES: &[&str] =
-  &["State", "Init", "Next", "Reachable", "QMap", "QList", "QInt", "Init_exists_stmt"];
 
 /// How a top-level definition is used in Lean.
 #[derive(Clone, Debug)]
@@ -267,20 +268,22 @@ impl<'a> Translator<'a> {
         self.records.iter().position(|record| &record.name == name).ok_or_else(|| self.at(at, &format!("型 `{name}`")))
       },
       | Ty::Record(fields) => {
-        let matched: Vec<usize> = self
-          .records
-          .iter()
-          .enumerate()
-          .filter(|(_, record)| {
-            record.fields.len() == fields.len()
-              && record.fields.iter().all(|(name, expected)| {
-                fields.iter().any(|(actual_name, actual)| actual_name == name && self.ty_equiv(expected, actual))
-              })
-          })
-          .map(|(index, _)| index)
-          .collect();
-        match decide_record_match(matched.len()) {
-          | RecordMatchVerdict::Unique => Ok(matched[0]),
+        let mut matches = self.records.iter().enumerate().filter(|(_, record)| {
+          record.fields.len() == fields.len()
+            && record.fields.iter().all(|(name, expected)| {
+              fields.iter().any(|(actual_name, actual)| actual_name == name && self.ty_equiv(expected, actual))
+            })
+        });
+        let (first, count) = match (matches.next(), matches.next()) {
+          | (None, _) => (None, 0),
+          | (Some((index, _)), None) => (Some(index), 1),
+          | (Some(_), Some(_)) => (None, 2),
+        };
+        match decide_record_match(count) {
+          | RecordMatchVerdict::Unique => match first {
+            | Some(index) => Ok(index),
+            | None => Err(self.at(at, "型の宣言のないレコード")),
+          },
           | RecordMatchVerdict::Ambiguous => Err(self.at(at, "同じ欄のレコード型が複数ある")),
           | RecordMatchVerdict::Undeclared => Err(self.at(at, "型の宣言のないレコード")),
         }
@@ -653,7 +656,6 @@ impl<'a> Translator<'a> {
 
   fn reserved_binders(&self, outside: &[String]) -> Vec<String> {
     let mut reserved = outside.to_vec();
-    reserved.extend(GENERATED_NAMES.iter().map(|name| (*name).to_string()));
     for (name, signature) in &self.signatures {
       if signature.partial {
         reserved.push(format!("{name}_defined"));
