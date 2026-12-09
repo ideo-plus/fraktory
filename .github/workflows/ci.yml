@@ -25,19 +25,42 @@ on:
       qnt-mutants-result:
         description: Outcome of the Quint model mutation testing
         value: ${{ jobs.qnt-mutants.outputs.check-result }}
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: 実行するジョブ（all, check, aislop, lean, qnt-mutants）
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - check
+          - aislop
+          - lean
+          - qnt-mutants
+      syn-check-base:
+        description: syn-check の基準コミット（空なら base 比較をスキップ）
+        required: false
+        default: ""
+        type: string
 
 # A new push to a pull request cancels the older run of the same pull request.
-# A call from another workflow sees the caller's `github.workflow`, so it, a
-# push to main and a re-run take a group of their own run and are never
-# cancelled here. A re-run keeps the payload of its first attempt, so without
-# the run_attempt check a re-run of an old commit would cancel the head's run.
+# A push to main serializes on `ci-push-main` with `cancel-in-progress: false`:
+# GitHub Actions keeps at most 1 running and 1 pending run per concurrency group,
+# so when 3 or more pushes arrive in quick succession the running one finishes
+# undisturbed and only the newest pending push replaces intermediate pending runs.
+# A call from another workflow sees the caller's `github.workflow` (not 'CI'), so
+# `workflow_call`, `workflow_dispatch`, and re-runs (`run_attempt != '1'`) take an
+# isolated group of their own and never interfere with `ci-push-main` or PR runs.
 concurrency:
   group: >-
-    ${{ github.workflow == 'CI' && github.event_name == 'pull_request'
+    ${{ github.workflow == 'CI' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    && github.run_attempt == '1' && 'ci-push-main'
+    || github.workflow == 'CI' && github.event_name == 'pull_request'
     && github.run_attempt == '1'
     && format('ci-pr-{0}', github.event.pull_request.number)
-    || format('ci-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.workflow == 'CI' && github.event.action == 'synchronize' }}
+    || format('ci-run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.workflow == 'CI' && github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 permissions:
   contents: read
@@ -46,13 +69,19 @@ permissions:
 jobs:
   check:
     name: Rust and Quint
-    if: ${{ !inputs.lean-only }}
+    if: ${{ !inputs.lean-only && (github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
+    env:
+      CHECK_TIMEOUT_MINUTES: 25
     outputs:
       test-result: ${{ steps.workspace_tests.outcome }}
     steps:
+      - name: Record job start time
+        shell: bash
+        run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
+        id: checkout
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -94,11 +123,24 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Cargo check (no_std, thumbv7em-none-eabi)
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          rustup target add thumbv7em-none-eabi
+          cargo check --locked -p fraktory-domain -p fraktory-tool-decision -p quint-lean --target thumbv7em-none-eabi --no-default-features
       # 変更の有無に関係なく毎回動かす。規則と負の対照は docs/syn-check.md にある。
       - name: Syn-check negative controls
         run: mise run test-syn-check
-      - name: Syn-check
-        run: mise run syn-check
+      - name: Syn-check suppression and base guard
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DISPATCH_BASE: ${{ inputs.syn-check-base }}
+        run: mise exec -- cargo xtask syn-check-guard "$EVENT_NAME" "$PR_BASE" "$MERGE_GROUP_BASE" "$PUSH_BEFORE" "$DISPATCH_BASE"
       # 要求の追跡。規則と負の対照は docs/requirements/README.md にある。
       - name: Requirement trace negative controls
         run: mise run test-trace-requirements
@@ -139,6 +181,13 @@ jobs:
       - name: Workspace tests
         id: workspace_tests
         run: mise exec -- cargo test --workspace --locked
+      - name: Check job time margin (80% budget)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          if [[ -n "${CHECK_STARTED_AT:-}" ]]; then
+            cargo xtask ci-time-margin check "$CHECK_STARTED_AT" "$CHECK_TIMEOUT_MINUTES"
+          fi
 
   # .qnt の変異検査は CI で約25分（Attractor の値の規則）と、手元で約4分（検査ゲートの判断）かかるので、check と並べて
   # 別のジョブで動かし、関係するファイルが変わったときだけ走らせる。トリガーの paths で絞ると、スキップされたジョブが
@@ -146,7 +195,7 @@ jobs:
   # merge_group では PR 段と push: main・週次で担保するためジョブを起動せず、Fraktory CI Gate は merge_group に限り空文字を許容する。
   qnt-mutants:
     name: Quint model mutations
-    if: ${{ !inputs.lean-only && github.event_name != 'merge_group' }}
+    if: ${{ !inputs.lean-only && github.event_name != 'merge_group' && (github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'qnt-mutants') }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     outputs:
@@ -191,7 +240,7 @@ jobs:
 
   aislop:
     name: Aislop
-    if: ${{ !inputs.lean-only }}
+    if: ${{ !inputs.lean-only && (github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'aislop') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -215,6 +264,7 @@ jobs:
 
   lean:
     name: Lean proofs
+    if: ${{ github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'lean' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:

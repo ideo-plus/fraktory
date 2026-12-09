@@ -68,6 +68,35 @@ pub const fn merge_group_head(checkout: &[u8], head: &[u8]) -> bool {
   !head.is_empty() && equal(checkout, head)
 }
 
+/// Whether the checkout is the head of the merge group and `base` appears on the first-parent chain of `HEAD`
+/// (`git rev-list --first-parent --skip=1 HEAD`).
+///
+/// Both `base` and `head` must be non-empty, `checkout` must equal `head`, and `first_parents` must contain a line
+/// equal to `base`.
+#[must_use]
+pub const fn merge_group_first_parent(checkout: &[u8], base: &[u8], head: &[u8], first_parents: &[u8]) -> bool {
+  if base.is_empty() || !merge_group_head(checkout, head) {
+    return false;
+  }
+  contains_line(first_parents, base)
+}
+
+/// Whether `lines` (newline-separated) contains an exact line equal to `target`.
+const fn contains_line(lines: &[u8], target: &[u8]) -> bool {
+  let mut start = 0;
+  while start < lines.len() {
+    let end = line_end(lines, start);
+    if equal_range(lines, start, end, target) {
+      return true;
+    }
+    if end >= lines.len() {
+      return false;
+    }
+    start = end + 1;
+  }
+  false
+}
+
 const fn starts_with_parent(text: &[u8], start: usize, end: usize) -> bool {
   start <= end && end - start >= PARENT_LEN && holds_at(text, start, PARENT)
 }

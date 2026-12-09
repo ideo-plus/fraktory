@@ -19,17 +19,18 @@ on:
 # change is still verified on top of the current main in the merge_group run.
 #
 # A new push to a pull request cancels the older run of the same pull request.
-# merge_group runs and re-runs take a group of their own run, so they neither
-# cancel a running pull request run nor are cancelled by one. A re-run keeps
-# the payload of its first attempt, so without the run_attempt check a re-run
-# of an old commit would cancel the run of the head.
+# merge_group runs are isolated by head_sha and run_attempt so they never cancel
+# or collide with each other or with pull_request runs. Re-runs keep the payload
+# of their first attempt, so run_attempt != '1' takes an isolated group too.
+# cancel-in-progress is strictly limited to pull_request synchronize events.
 concurrency:
   group: >-
-    ${{ github.event_name == 'pull_request'
-    && github.run_attempt == '1'
-    && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number)
-    || format('{0}-run-{1}', github.workflow, github.run_id) }}
-  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+    ${{ github.event_name == 'merge_group'
+    && format('main-pr-ci-merge-group-{0}-attempt-{1}', github.event.merge_group.head_sha, github.run_attempt)
+    || github.event_name == 'pull_request' && github.run_attempt == '1'
+    && format('main-pr-ci-pr-{0}', github.event.pull_request.number)
+    || format('main-pr-ci-run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 jobs:
   ci:

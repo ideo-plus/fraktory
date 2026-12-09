@@ -16,15 +16,22 @@
 
 use std::{
   env,
-  fs::OpenOptions,
+  fs::{self, OpenOptions},
   io::Write,
+  os::unix::fs::PermissionsExt,
+  path::{Path, PathBuf},
   process::{Command, ExitCode, Stdio},
+  time::{SystemTime, UNIX_EPOCH},
 };
 
 use fraktory_tool_decision::workflow::{
   all_succeeded,
+  ci_check::{
+    decide_syn_check_base, decide_syn_check_guard, elapsed_seconds, exceeds_time_margin, has_syn_check_suppression,
+    SynCheckBasePlan, SynCheckGuardVerdict,
+  },
   lean_changes::{any_relevant, decide, relevant, BaseSource, Need, Observations, Reason, Step},
-  merge_group_head, queue_pr_number, test_merge,
+  merge_group_first_parent, merge_group_head, queue_pr_number, test_merge,
   thread_fix_commits::{decide_merge_group_status, MergeGroupStatusVerdict},
 };
 
@@ -37,6 +44,10 @@ const GATE_USAGE: &str = "使い方: cargo xtask ci-gate <event> <workflow> <tes
 const QUEUE_USAGE: &str = "使い方: cargo xtask merge-group-pr <head ref>";
 const STATUS_USAGE: &str =
   "使い方: cargo xtask merge-group-status <PR 解決の結果> <再評価の結果> <fix-commits の結果> <PR 番号> <head の SHA> <run の URL>";
+const SYN_CHECK_GUARD_USAGE: &str =
+  "使い方: cargo xtask syn-check-guard [--root <ディレクトリ>] <イベント名> <PR の base> <マージキューの base> <push の前のコミット> <dispatch の base>";
+const TIME_MARGIN_USAGE: &str =
+  "使い方: cargo xtask ci-time-margin <ジョブ名> <開始UNIX秒> <制限分数> [--now <現在UNIX秒>]";
 const REQUIRED_CONTEXT: &str = "Check unresolved comments";
 
 /// Appends `key=value` to `$GITHUB_OUTPUT`, or prints it when the variable is not set (outside Actions).
@@ -121,11 +132,20 @@ fn checkout(pull_request: bool, base: &str, head: &str) -> Result<bool, String> 
     }
     println!("::error::The checkout is not a test merge of the event base and head.");
   } else {
-    // Parents depend on the merge method and on queue grouping, so only log them.
-    if merge_group_head(sha.text.as_bytes(), head.as_bytes()) {
+    if !merge_group_head(sha.text.as_bytes(), head.as_bytes()) {
+      println!("::error::The checkout is not the merge group head.");
+      return Ok(false);
+    }
+    let first_parents = command::stdout("git", &["rev-list", "--first-parent", "--skip=1", &sha.text]);
+    if !first_parents.success {
+      return Err(format!("git rev-list --first-parent --skip=1 {} が失敗した", sha.text));
+    }
+    let first_parent = first_parents.text.lines().next().unwrap_or("");
+    println!("First parent: {first_parent}");
+    if merge_group_first_parent(sha.text.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.text.as_bytes()) {
       return Ok(true);
     }
-    println!("::error::The checkout is not the merge group head.");
+    println!("::error::The merge group base is not on the first-parent chain of the merge group head.");
   }
   Ok(false)
 }
@@ -297,4 +317,225 @@ fn publish(state: &str, description: &str, head_sha: &str, run_url: &str) -> Res
   output("published", "true")?;
   println!("Published {state} on {head_sha}");
   Ok(true)
+}
+
+/// `syn-check-guard`: forbids `syn-check:` suppression comments and verifies `crates/` against both the current
+/// `scripts/syn-check.sh` and the base commit's `scripts/syn-check.sh` across all 4 CI events.
+pub(crate) fn run_syn_check_guard(args: &[String]) -> ExitCode {
+  let (root, rest) = match args {
+    | [flag, dir, tail @ ..] if flag == "--root" && !dir.is_empty() => (PathBuf::from(dir), tail),
+    | _ => (PathBuf::from("."), args),
+  };
+  let [event, pr_base, merge_group_base, push_before, dispatch_base] = rest else {
+    eprintln!("{SYN_CHECK_GUARD_USAGE}");
+    return ExitCode::from(2);
+  };
+  exit(syn_check_guard(&root, event, pr_base, merge_group_base, push_before, dispatch_base))
+}
+
+fn syn_check_guard(
+  root: &Path,
+  event: &str,
+  pr_base: &str,
+  merge_group_base: &str,
+  push_before: &str,
+  dispatch_base: &str,
+) -> Result<bool, String> {
+  let crates_dir = root.join("crates");
+  let mut rs_files = Vec::new();
+  collect_rs_files(&crates_dir, &mut rs_files)?;
+  rs_files.sort();
+  if rs_files.is_empty() {
+    return Err(format!("crates 配下に .rs ファイルが見つからない: {}", crates_dir.display()));
+  }
+
+  let mut suppression_hits = Vec::new();
+  for path in &rs_files {
+    let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if has_syn_check_suppression(&bytes) {
+      let rel = path.strip_prefix(root).unwrap_or(path);
+      suppression_hits.push(rel.display().to_string());
+    }
+  }
+  let has_suppression = !suppression_hits.is_empty();
+  if has_suppression {
+    for hit in &suppression_hits {
+      println!("::error file={hit}::syn-check suppression comments are forbidden. Fix the structure the rule checks.");
+    }
+  }
+
+  let head_script = root.join("scripts/syn-check.sh");
+  let head_violations = u32::from(!has_suppression && !run_syn_check_script(&head_script, &crates_dir)?);
+
+  let base_plan = decide_syn_check_base(
+    event.as_bytes(),
+    pr_base.as_bytes(),
+    merge_group_base.as_bytes(),
+    push_before.as_bytes(),
+    dispatch_base.as_bytes(),
+  );
+  let base_sha = match base_plan {
+    | SynCheckBasePlan::ComparePullRequest => pr_base,
+    | SynCheckBasePlan::CompareMergeGroup => merge_group_base,
+    | SynCheckBasePlan::ComparePushBefore => push_before,
+    | SynCheckBasePlan::CompareDispatchBase => dispatch_base,
+    | SynCheckBasePlan::SkipBaseDiff | SynCheckBasePlan::MissingBase => "",
+  };
+
+  let mut base_commit_exists = false;
+  let mut base_script_exists = false;
+  let mut base_violations = 0;
+
+  if !has_suppression && head_violations == 0 && base_plan.requires_base_comparison() {
+    base_commit_exists = is_commit_in(root, base_sha);
+    if base_commit_exists {
+      if let Some(script_bytes) = git_show_file(root, base_sha, "scripts/syn-check.sh")? {
+        base_script_exists = true;
+        let temp_script = env::temp_dir().join(format!("xtask-syn-check-base-{}.sh", std::process::id()));
+        fs::write(&temp_script, &script_bytes).map_err(|error| format!("{}: {error}", temp_script.display()))?;
+        fs::set_permissions(&temp_script, fs::Permissions::from_mode(0o700))
+          .map_err(|error| format!("chmod {}: {error}", temp_script.display()))?;
+        let passed = run_syn_check_script(&temp_script, &crates_dir);
+        let _ = fs::remove_file(&temp_script);
+        if !passed? {
+          base_violations = 1;
+        }
+      }
+    }
+  }
+
+  let verdict = decide_syn_check_guard(
+    has_suppression,
+    base_plan,
+    base_commit_exists,
+    base_script_exists,
+    base_violations,
+    head_violations,
+  );
+  match verdict {
+    | SynCheckGuardVerdict::Pass => {
+      println!("syn-check-guard OK ({event}, base={base_sha}): suppression=0, head=0, base_rules=0.");
+      Ok(true)
+    },
+    | SynCheckGuardVerdict::PassSkippedBase => {
+      println!("syn-check-guard OK ({event}): suppression=0, head=0, base comparison skipped.");
+      Ok(true)
+    },
+    | SynCheckGuardVerdict::SuppressionForbidden => {
+      eprintln!("syn-check-guard FAILED: syn-check: suppression comment detected.");
+      Ok(false)
+    },
+    | SynCheckGuardVerdict::HeadViolations => {
+      eprintln!("syn-check-guard FAILED: current scripts/syn-check.sh reported violations.");
+      Ok(false)
+    },
+    | SynCheckGuardVerdict::MissingBase => {
+      println!("::error::syn-check-guard requires a valid base SHA for {event}.");
+      Ok(false)
+    },
+    | SynCheckGuardVerdict::MissingBaseCommit => {
+      println!("::error::syn-check-guard could not resolve base commit {base_sha}.");
+      Ok(false)
+    },
+    | SynCheckGuardVerdict::MissingBaseScript => {
+      println!("::error::Base commit {base_sha} has no scripts/syn-check.sh.");
+      Ok(false)
+    },
+    | SynCheckGuardVerdict::BaseRuleViolations => {
+      println!("::error::crates/ failed scripts/syn-check.sh from base commit {base_sha}.");
+      Ok(false)
+    },
+  }
+}
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+  let entries = fs::read_dir(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+  for entry in entries {
+    let entry = entry.map_err(|error| format!("{}: {error}", dir.display()))?;
+    let path = entry.path();
+    let file_type = entry.file_type().map_err(|error| format!("{}: {error}", path.display()))?;
+    if file_type.is_dir() {
+      collect_rs_files(&path, out)?;
+    } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
+      out.push(path);
+    }
+  }
+  Ok(())
+}
+
+fn is_commit_in(root: &Path, base: &str) -> bool {
+  Command::new("git")
+    .arg("-C")
+    .arg(root)
+    .args(["cat-file", "-e", &format!("{base}^{{commit}}")])
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status()
+    .is_ok_and(|status| status.success())
+}
+
+fn git_show_file(root: &Path, rev: &str, rel_path: &str) -> Result<Option<Vec<u8>>, String> {
+  let spec = format!("{rev}:{rel_path}");
+  let output = Command::new("git")
+    .arg("-C")
+    .arg(root)
+    .args(["show", &spec])
+    .output()
+    .map_err(|error| format!("git show {spec}: {error}"))?;
+  if output.status.success() {
+    Ok(Some(output.stdout))
+  } else {
+    Ok(None)
+  }
+}
+
+fn run_syn_check_script(script: &Path, crates_dir: &Path) -> Result<bool, String> {
+  let status = Command::new("bash")
+    .arg(script)
+    .arg(crates_dir)
+    .status()
+    .map_err(|error| format!("bash {}: {error}", script.display()))?;
+  Ok(status.success())
+}
+
+/// `ci-time-margin`: warns via `::warning::` when a CI job exceeds 80% of its `timeout-minutes` budget.
+pub(crate) fn run_time_margin(args: &[String]) -> ExitCode {
+  let (job_name, started_str, timeout_str, now_override) = match args {
+    | [job, started, timeout] => (job.as_str(), started.as_str(), timeout.as_str(), None),
+    | [job, started, timeout, flag, now] if flag == "--now" => {
+      (job.as_str(), started.as_str(), timeout.as_str(), Some(now.as_str()))
+    },
+    | _ => {
+      eprintln!("{TIME_MARGIN_USAGE}");
+      return ExitCode::from(2);
+    },
+  };
+  let Ok(started_at) = started_str.parse::<u64>() else {
+    eprintln!("ci-time-margin: 開始UNIX秒が不正: {started_str}");
+    return ExitCode::from(2);
+  };
+  let Ok(timeout_minutes) = timeout_str.parse::<u64>() else {
+    eprintln!("ci-time-margin: 制限分数が不正: {timeout_str}");
+    return ExitCode::from(2);
+  };
+  let now = match now_override {
+    | Some(raw) => match raw.parse::<u64>() {
+      | Ok(epoch) => epoch,
+      | Err(_) => {
+        eprintln!("ci-time-margin: 現在UNIX秒が不正: {raw}");
+        return ExitCode::from(2);
+      },
+    },
+    | None => SystemTime::now().duration_since(UNIX_EPOCH).map_or(started_at, |d| d.as_secs()),
+  };
+  let elapsed = elapsed_seconds(started_at, now);
+  let threshold = timeout_minutes.saturating_mul(48);
+  println!("{job_name} took {elapsed}s ({}m) of {timeout_minutes}m limit (80% threshold: {threshold}s).", elapsed / 60);
+  if exceeds_time_margin(elapsed, timeout_minutes) {
+    println!(
+      "::warning::{job_name} took {elapsed}s ({}m), exceeding 80% ({threshold}s) of its {timeout_minutes}-minute limit.",
+      elapsed / 60
+    );
+  }
+  ExitCode::SUCCESS
 }

@@ -775,3 +775,82 @@ fn all_callers_of_ci_reusable_workflow_grant_pull_requests_read() {
     "unexpected callers of ./.github/workflows/ci.yml"
   );
 }
+
+fn check_main_pr_ci_guardrails(yaml: &str) -> Result<(), String> {
+  if !yaml
+    .contains("format('main-pr-ci-merge-group-{0}-attempt-{1}', github.event.merge_group.head_sha, github.run_attempt)")
+  {
+    return Err("main-pr-ci.yml must isolate merge_group concurrency by head_sha and run_attempt".to_owned());
+  }
+  if !yaml
+    .contains("cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}")
+  {
+    return Err("main-pr-ci.yml cancel-in-progress must be restricted to pull_request synchronize".to_owned());
+  }
+  if !yaml.contains("name: Fraktory CI Gate") {
+    return Err("main-pr-ci.yml must preserve Fraktory CI Gate".to_owned());
+  }
+  Ok(())
+}
+
+fn check_ci_yml_guardrails(yaml: &str) -> Result<(), String> {
+  if !yaml.contains("github.workflow == 'CI' && github.event_name == 'push' && github.ref == 'refs/heads/main'")
+    || !yaml.contains("'ci-push-main'")
+  {
+    return Err("ci.yml must serialize push: main under github.workflow == 'CI' guard".to_owned());
+  }
+  if !yaml.contains(
+    "cancel-in-progress: ${{ github.workflow == 'CI' && github.event_name == 'pull_request' && github.event.action == 'synchronize' }}",
+  ) {
+    return Err("ci.yml cancel-in-progress must require github.workflow == 'CI' && pull_request synchronize".to_owned());
+  }
+  if !yaml.contains("timeout-minutes: 25") || !yaml.contains("CHECK_TIMEOUT_MINUTES: 25") {
+    return Err("ci.yml check job must set timeout-minutes: 25 and CHECK_TIMEOUT_MINUTES: 25".to_owned());
+  }
+  for required in [
+    "workflow_dispatch:",
+    "thumbv7em-none-eabi",
+    "cargo xtask syn-check-guard",
+    "cargo xtask ci-time-margin",
+    "steps.checkout.outcome == 'success'",
+    "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check'",
+    "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'aislop'",
+    "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'lean'",
+    "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'qnt-mutants'",
+  ] {
+    if !yaml.contains(required) {
+      return Err(format!("ci.yml is missing required Wave 6 guardrail: {required}"));
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn wave6_ci_and_main_pr_ci_guardrails_hold_and_negative_controls_fail() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
+  let main_pr_ci = fs::read_to_string(root.join(".github/workflows/main-pr-ci.yml")).expect("read main-pr-ci.yml");
+  let ci_yml = fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
+
+  check_main_pr_ci_guardrails(&main_pr_ci).expect("main-pr-ci.yml guardrails pass");
+  check_ci_yml_guardrails(&ci_yml).expect("ci.yml guardrails pass");
+
+  // Negative controls: breaking concurrency, cancel-in-progress, workflow == 'CI' guard, timeout, or inputs.jobs fails.
+  let bad_main_cancel = main_pr_ci.replace(
+    "github.event_name == 'pull_request' && github.event.action == 'synchronize'",
+    "github.event.action == 'synchronize'",
+  );
+  assert!(check_main_pr_ci_guardrails(&bad_main_cancel).is_err(), "unrestricted cancel-in-progress must fail");
+
+  let bad_main_mg = main_pr_ci.replace("github.event.merge_group.head_sha", "github.run_id");
+  assert!(check_main_pr_ci_guardrails(&bad_main_mg).is_err(), "non-head_sha merge_group concurrency must fail");
+
+  let bad_ci_workflow_guard =
+    ci_yml.replace("github.workflow == 'CI' && github.event_name == 'push'", "github.event_name == 'push'");
+  assert!(check_ci_yml_guardrails(&bad_ci_workflow_guard).is_err(), "dropping workflow == 'CI' guard must fail");
+
+  let bad_ci_timeout = ci_yml.replace("timeout-minutes: 25", "timeout-minutes: 18");
+  assert!(check_ci_yml_guardrails(&bad_ci_timeout).is_err(), "changing check timeout-minutes must fail");
+
+  let bad_ci_dispatch = ci_yml.replace("inputs.jobs == 'lean'", "inputs.jobs == 'other'");
+  assert!(check_ci_yml_guardrails(&bad_ci_dispatch).is_err(), "breaking inputs.jobs dispatch filter must fail");
+}
