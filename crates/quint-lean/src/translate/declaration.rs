@@ -8,7 +8,11 @@ use alloc::{
   vec::Vec,
 };
 
-use super::{collect_ids, collect_names, Mode, Scope, Signature, Translated, Translator, Unsupported, GENERATED_NAMES};
+use fraktory_tool_decision::quint_lean::{
+  decide_definition_mode, is_generated_name, ModeVerdict, QualifierKind, TranslationMode,
+};
+
+use super::{collect_ids, collect_names, Scope, Signature, Translated, Translator, Unsupported};
 use crate::{
   ir::{Decl, Def, Ty},
   term::{conjunction, ident, wrap, Kind},
@@ -45,7 +49,7 @@ impl Translator<'_> {
     let order = self.ordered(&roots)?;
     // 生成するファイルが別に宣言する名前と同じ名前の定義や型があると、Lean が二重の宣言で拒むので、ここで場所を示して止める。
     let statements: Vec<String> = invariants.iter().map(|invariant| format!("{invariant}_stmt")).collect();
-    let taken = |name: &str| GENERATED_NAMES.contains(&name) || statements.iter().any(|statement| statement == name);
+    let taken = |name: &str| is_generated_name(name.as_bytes()) || statements.iter().any(|statement| statement == name);
     if let Some(def) = order.iter().find(|def| taken(&def.name)) {
       self.current = def.name.clone();
       return Err(self.at(def.id, &format!("変換器が作る名前 `{}` と同じ名前の定義", def.name)));
@@ -61,17 +65,18 @@ impl Translator<'_> {
     let mut blocks = Vec::new();
     for def in order {
       self.current = def.name.clone();
-      let mode = match def.qualifier.as_str() {
-        | "pureval" | "puredef" => Mode::Pure,
-        | "val" | "def" => Mode::Read,
-        | "action" => match (init_actions.contains(&def.name), step_actions.contains(&def.name)) {
-          | (true, false) => Mode::Init,
-          | (false, true) => Mode::Step,
-          | _ => return Err(self.at(def.id, "init と step の両方から使う action")),
+      let mode = match decide_definition_mode(
+        QualifierKind::parse_bytes(def.qualifier.as_bytes()),
+        init_actions.contains(&def.name),
+        step_actions.contains(&def.name),
+      ) {
+        | ModeVerdict::Accepted(mode) => mode,
+        | ModeVerdict::UnsupportedSharedAction => return Err(self.at(def.id, "init と step の両方から使う action")),
+        | ModeVerdict::UnsupportedTemporal => return Err(self.at(def.id, "時相の性質（temporal）")),
+        | ModeVerdict::UnsupportedRun => return Err(self.at(def.id, "実行（run）")),
+        | ModeVerdict::UnsupportedQualifier => {
+          return Err(self.at(def.id, &format!("修飾子 `{}` の定義", def.qualifier)))
         },
-        | "temporal" => return Err(self.at(def.id, "時相の性質（temporal）")),
-        | "run" => return Err(self.at(def.id, "実行（run）")),
-        | other => return Err(self.at(def.id, &format!("修飾子 `{other}` の定義"))),
       };
       blocks.extend(self.definition(def, mode)?);
     }
@@ -94,7 +99,7 @@ impl Translator<'_> {
     seen
   }
 
-  fn definition(&mut self, def: &Def, mode: Mode) -> Translated<Vec<String>> {
+  fn definition(&mut self, def: &Def, mode: TranslationMode) -> Translated<Vec<String>> {
     let (params, body) = def.params_and_body();
     let def_ty = self.ty_of(def.id)?.clone();
     let (param_tys, result) = match (&def_ty, params.is_empty()) {
@@ -105,10 +110,10 @@ impl Translator<'_> {
     let mut scope = Scope { mode, locals: Vec::new() };
     let mut binders = Vec::new();
     match mode {
-      | Mode::Pure => {},
-      | Mode::Read => binders.push("(σ : State)".to_string()),
-      | Mode::Step => binders.push("(σ σ' : State)".to_string()),
-      | Mode::Init => binders.push("(σ' : State)".to_string()),
+      | TranslationMode::Pure => {},
+      | TranslationMode::Read => binders.push("(σ : State)".to_string()),
+      | TranslationMode::Step => binders.push("(σ σ' : State)".to_string()),
+      | TranslationMode::Init => binders.push("(σ' : State)".to_string()),
     }
     // インスタンスの見出しでは、引数を Quint の名前にならない名前（x₀ など）で束縛する。引数と定義が同じ名前だと
     // （`pure def p(p: int): bool`）、`Decidable (p p)` の関数の位置が引数を指してしまうため。
@@ -126,10 +131,10 @@ impl Translator<'_> {
     let name = ident(&def.name);
     let head = if binders.is_empty() { name.clone() } else { format!("{name} {}", binders.join(" ")) };
     let state_args: Vec<&str> = match mode {
-      | Mode::Pure => vec![],
-      | Mode::Read => vec!["σ"],
-      | Mode::Step => vec!["σ", "σ'"],
-      | Mode::Init => vec!["σ'"],
+      | TranslationMode::Pure => vec![],
+      | TranslationMode::Read => vec!["σ"],
+      | TranslationMode::Step => vec!["σ", "σ'"],
+      | TranslationMode::Init => vec!["σ'"],
     };
     let applied = {
       let mut parts = vec![name.clone()];
@@ -138,7 +143,7 @@ impl Translator<'_> {
       parts.join(" ")
     };
     let mut blocks = Vec::new();
-    let (text, partial, is_prop) = if mode == Mode::Step || mode == Mode::Init {
+    let (text, partial, is_prop) = if mode.is_action() {
       (self.action(body, &scope)?, false, true)
     } else {
       let term = self.expr(body, &scope)?;

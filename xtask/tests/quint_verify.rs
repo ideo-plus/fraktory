@@ -183,8 +183,8 @@ fn verify_model_acquires_a_single_apalache_ticket_for_all_eight_checks() {
   let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
   let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
   assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
-  assert_eq!(held_tickets, 11, "expected 11 nested in-slot calls:\n{log}");
-  assert_eq!(quint_calls, 11, "expected 11 quint verify calls:\n{log}");
+  assert_eq!(held_tickets, 12, "expected 12 nested in-slot calls:\n{log}");
+  assert_eq!(quint_calls, 12, "expected 12 quint verify calls:\n{log}");
   assert!(
     log.contains("--max-steps 1 --invariant workflowInvariant models/tooling/workflow.qnt"),
     "expected the check of workflow.qnt:\n{log}"
@@ -277,8 +277,8 @@ fn local_with_heavy_queue_and_jobs_3_stays_serial_under_single_apalache_slot() {
   let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
   let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
   assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
-  assert_eq!(held_tickets, 11, "expected 11 nested in-slot calls:\n{log}");
-  assert_eq!(quint_calls, 11, "expected 11 serial quint calls:\n{log}");
+  assert_eq!(held_tickets, 12, "expected 12 nested in-slot calls:\n{log}");
+  assert_eq!(quint_calls, 12, "expected 12 serial quint calls:\n{log}");
   assert!(!log.contains("--server-endpoint"), "local serial path must not run parallel worker endpoints:\n{log}");
 }
 
@@ -386,10 +386,10 @@ printf 'PWD=%s\nTMPDIR=%s\nENDPOINT=%s\nJVM_ARGS=%s\nMODEL=%s\n' \
     endpoints.insert(endpoint);
   }
 
-  assert_eq!(count, 11, "expected 11 tasks");
-  assert_eq!(pwds.len(), 11, "all 11 tasks must have distinct PWDs");
-  assert_eq!(tmpdirs.len(), 11, "all 11 tasks must have distinct TMPDIRs");
-  assert_eq!(endpoints.len(), 11, "all 11 tasks must have distinct --server-endpoint ports, got {endpoints:?}");
+  assert_eq!(count, 12, "expected 12 tasks");
+  assert_eq!(pwds.len(), 12, "all 12 tasks must have distinct PWDs");
+  assert_eq!(tmpdirs.len(), 12, "all 12 tasks must have distinct TMPDIRs");
+  assert_eq!(endpoints.len(), 12, "all 12 tasks must have distinct --server-endpoint ports, got {endpoints:?}");
   assert!(!box_.dir.join("_apalache-out").exists(), "repo root must not contain _apalache-out");
   assert!(!box_.dir.join("tmp").exists(), "repo root must not contain tmp");
 }
@@ -605,7 +605,7 @@ rmdir "$slot"
   let expected_norm = expected_abs.to_string_lossy();
   let expected_norm = expected_norm.strip_prefix("/private").unwrap_or(&expected_norm);
   let recorded: Vec<String> = fs::read_to_string(&qh_log).expect("read qh log").lines().map(str::to_owned).collect();
-  assert_eq!(recorded.len(), 11, "expected 11 child QUINT_HOME entries");
+  assert_eq!(recorded.len(), 12, "expected 12 child QUINT_HOME entries");
   for value in &recorded {
     assert!(Path::new(value).is_absolute(), "child QUINT_HOME must be absolute, got {value}");
     let norm = value.strip_prefix("/private").unwrap_or(value);

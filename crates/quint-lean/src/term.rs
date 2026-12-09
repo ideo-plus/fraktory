@@ -7,6 +7,8 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktory_tool_decision::quint_lean::{is_atomic_term, needs_lean_quoting};
+
 /// Whether a translated Quint Boolean is a Lean `Prop` or data.
 ///
 /// Quint has one `bool`. A Boolean in a logical position (an operand of `and`, a condition, an invariant, an action)
@@ -98,40 +100,11 @@ pub(crate) fn disjunction(parts: &[String]) -> String {
 
 /// Puts parentheses around a term unless it is already one token or one bracketed group.
 pub(crate) fn wrap(text: &str) -> String {
-  if is_atomic(text) {
+  if is_atomic_term(text.as_bytes()) {
     text.to_string()
   } else {
     format!("({text})")
   }
-}
-
-// 深さ0に空白がなく、前置の演算子（¬、-）で始まらなければ1つの項。`f -x` が引き算に読まれるのを防ぐ。
-fn is_atomic(text: &str) -> bool {
-  if text.is_empty() || text.starts_with(['¬', '-']) {
-    return false;
-  }
-  let mut depth = 0usize;
-  let mut in_string = false;
-  let mut escaped = false;
-  for ch in text.chars() {
-    if in_string {
-      match ch {
-        | _ if escaped => escaped = false,
-        | '\\' => escaped = true,
-        | '"' => in_string = false,
-        | _ => {},
-      }
-      continue;
-    }
-    match ch {
-      | '"' => in_string = true,
-      | '(' | '[' | '{' | '⟨' => depth += 1,
-      | ')' | ']' | '}' | '⟩' => depth = depth.saturating_sub(1),
-      | ' ' if depth == 0 => return false,
-      | _ => {},
-    }
-  }
-  true
 }
 
 /// A Lean string literal.
@@ -157,107 +130,11 @@ pub(crate) fn int_literal(digits: &str) -> String {
   format!("({digits} : Int)")
 }
 
-// Lean の予約語。Quint の名前がこれに当たれば «» で囲む。
-const KEYWORDS: &[&str] = &[
-  "False",
-  "Prop",
-  "Sort",
-  "True",
-  "Type",
-  "abbrev",
-  "assert",
-  "at",
-  "attribute",
-  "axiom",
-  "break",
-  "by",
-  "calc",
-  "catch",
-  "class",
-  "coinductive",
-  "continue",
-  "decreasing_by",
-  "def",
-  "deriving",
-  "do",
-  "elab",
-  "else",
-  "end",
-  "example",
-  "exists",
-  "export",
-  "extends",
-  "finally",
-  "for",
-  "forall",
-  "from",
-  "fun",
-  "have",
-  "if",
-  "import",
-  "in",
-  "include",
-  "inductive",
-  "infix",
-  "infixl",
-  "infixr",
-  "initialize",
-  "instance",
-  "lemma",
-  "let",
-  "local",
-  "macro",
-  "macro_rules",
-  "match",
-  "meta",
-  "module",
-  "mut",
-  "mutual",
-  "namespace",
-  "nofun",
-  "nomatch",
-  "noncomputable",
-  "nonrec",
-  "notation",
-  "omit",
-  "opaque",
-  "open",
-  "partial",
-  "postfix",
-  "prefix",
-  "private",
-  "protected",
-  "public",
-  "rec",
-  "return",
-  "scoped",
-  "section",
-  "set_option",
-  "show",
-  "sorry",
-  "structure",
-  "suffices",
-  "syntax",
-  "termination_by",
-  "then",
-  "theorem",
-  "try",
-  "universe",
-  "unless",
-  "unsafe",
-  "using",
-  "variable",
-  "where",
-  "with",
-];
-
 /// A Quint name as a Lean identifier.
 pub(crate) fn ident(name: &str) -> String {
-  let plain = name.chars().next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-    && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-  if plain && !KEYWORDS.contains(&name) {
-    name.to_string()
-  } else {
+  if needs_lean_quoting(name.as_bytes()) {
     format!("«{name}»")
+  } else {
+    name.to_string()
   }
 }

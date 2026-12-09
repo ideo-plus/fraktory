@@ -7379,6 +7379,2373 @@ def mutate_model.verdict.Verdict.rejected
     | mutate_model.mbt_verdict.MbtVerdict.Differs => ok false
   else ok false
 
+/-- [fraktory_tool_decision::quint_lean::action_call_verdict::ActionCallVerdict]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/action_call_verdict.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.action_call_verdict.ActionCallVerdict where
+| PassCurrentAndNext : quint_lean.action_call_verdict.ActionCallVerdict
+| PassNextOnly : quint_lean.action_call_verdict.ActionCallVerdict
+| ForbiddenMixedAction : quint_lean.action_call_verdict.ActionCallVerdict
+
+/-- [fraktory_tool_decision::quint_lean::action_call_verdict::{fraktory_tool_decision::quint_lean::action_call_verdict::ActionCallVerdict}::is_allowed]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/action_call_verdict.rs', lines 17:2-19:3
+    Visibility: public -/
+def quint_lean.action_call_verdict.ActionCallVerdict.is_allowed
+  (self : quint_lean.action_call_verdict.ActionCallVerdict) : Result Bool := do
+  match self with
+  | quint_lean.action_call_verdict.ActionCallVerdict.PassCurrentAndNext =>
+    ok true
+  | quint_lean.action_call_verdict.ActionCallVerdict.PassNextOnly => ok true
+  | quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction =>
+    ok false
+
+/-- [fraktory_tool_decision::quint_lean::bytes::is_ascii_alphabetic]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/bytes.rs', lines 5:0-7:1 -/
+def quint_lean.bytes.is_ascii_alphabetic (b : Std.U8) : Result Bool := do
+  if b >= 97#u8
+  then
+    if b <= 122#u8
+    then ok true
+    else if b >= 65#u8
+         then ok (b <= 90#u8)
+         else ok false
+  else if b >= 65#u8
+       then ok (b <= 90#u8)
+       else ok false
+
+/-- [fraktory_tool_decision::quint_lean::bytes::is_ascii_alphanumeric]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/bytes.rs', lines 11:0-13:1 -/
+def quint_lean.bytes.is_ascii_alphanumeric (b : Std.U8) : Result Bool := do
+  let b1 ← quint_lean.bytes.is_ascii_alphabetic b
+  if b1
+  then ok true
+  else if b >= 48#u8
+       then ok (b <= 57#u8)
+       else ok false
+
+/-- [fraktory_tool_decision::quint_lean::bytes::equal]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/bytes.rs', lines 22:2-29:1 -/
+@[rust_loop_body]
+def quint_lean.bytes.equal_loop.body
+  (left : Slice Std.U8) (right : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len left
+  if index < i
+  then
+    let i1 ← Slice.index_usize left index
+    let i2 ← Slice.index_usize right index
+    if i1 != i2
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::quint_lean::bytes::equal]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/bytes.rs', lines 22:2-29:1 -/
+@[rust_loop]
+def quint_lean.bytes.equal_loop
+  (left : Slice Std.U8) (right : Slice Std.U8) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => quint_lean.bytes.equal_loop.body left right index1)
+    index
+
+/-- [fraktory_tool_decision::quint_lean::bytes::equal]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/bytes.rs', lines 17:0-29:1 -/
+def quint_lean.bytes.equal
+  (left : Slice Std.U8) (right : Slice Std.U8) : Result Bool := do
+  let i := Slice.len left
+  let i1 := Slice.len right
+  if i != i1
+  then ok false
+  else quint_lean.bytes.equal_loop left right 0#usize
+
+/-- [fraktory_tool_decision::quint_lean::translation_mode::TranslationMode]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/translation_mode.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.translation_mode.TranslationMode where
+| Pure : quint_lean.translation_mode.TranslationMode
+| Read : quint_lean.translation_mode.TranslationMode
+| Step : quint_lean.translation_mode.TranslationMode
+| Init : quint_lean.translation_mode.TranslationMode
+
+/-- [fraktory_tool_decision::quint_lean::qualifier_kind::QualifierKind]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/qualifier_kind.rs', lines 7:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.qualifier_kind.QualifierKind where
+| PureVal : quint_lean.qualifier_kind.QualifierKind
+| PureDef : quint_lean.qualifier_kind.QualifierKind
+| Val : quint_lean.qualifier_kind.QualifierKind
+| Def : quint_lean.qualifier_kind.QualifierKind
+| Action : quint_lean.qualifier_kind.QualifierKind
+| Nondet : quint_lean.qualifier_kind.QualifierKind
+| Temporal : quint_lean.qualifier_kind.QualifierKind
+| Run : quint_lean.qualifier_kind.QualifierKind
+| Unknown : quint_lean.qualifier_kind.QualifierKind
+
+/-- [fraktory_tool_decision::quint_lean::mode_verdict::ModeVerdict]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/mode_verdict.rs', lines 7:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.mode_verdict.ModeVerdict where
+| Accepted :
+  quint_lean.translation_mode.TranslationMode →
+  quint_lean.mode_verdict.ModeVerdict
+| UnsupportedSharedAction : quint_lean.mode_verdict.ModeVerdict
+| UnsupportedTemporal : quint_lean.mode_verdict.ModeVerdict
+| UnsupportedRun : quint_lean.mode_verdict.ModeVerdict
+| UnsupportedQualifier : quint_lean.mode_verdict.ModeVerdict
+
+/-- [fraktory_tool_decision::quint_lean::decide::decide_definition_mode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 11:0-24:1
+    Visibility: public -/
+def quint_lean.decide.decide_definition_mode
+  (qualifier : quint_lean.qualifier_kind.QualifierKind) (in_init : Bool)
+  (in_step : Bool) :
+  Result quint_lean.mode_verdict.ModeVerdict
+  := do
+  match qualifier with
+  | quint_lean.qualifier_kind.QualifierKind.PureVal =>
+    ok (quint_lean.mode_verdict.ModeVerdict.Accepted
+      quint_lean.translation_mode.TranslationMode.Pure)
+  | quint_lean.qualifier_kind.QualifierKind.PureDef =>
+    ok (quint_lean.mode_verdict.ModeVerdict.Accepted
+      quint_lean.translation_mode.TranslationMode.Pure)
+  | quint_lean.qualifier_kind.QualifierKind.Val =>
+    ok (quint_lean.mode_verdict.ModeVerdict.Accepted
+      quint_lean.translation_mode.TranslationMode.Read)
+  | quint_lean.qualifier_kind.QualifierKind.Def =>
+    ok (quint_lean.mode_verdict.ModeVerdict.Accepted
+      quint_lean.translation_mode.TranslationMode.Read)
+  | quint_lean.qualifier_kind.QualifierKind.Action =>
+    if in_init
+    then
+      if in_step
+      then ok quint_lean.mode_verdict.ModeVerdict.UnsupportedSharedAction
+      else
+        ok (quint_lean.mode_verdict.ModeVerdict.Accepted
+          quint_lean.translation_mode.TranslationMode.Init)
+    else
+      if in_step
+      then
+        ok (quint_lean.mode_verdict.ModeVerdict.Accepted
+          quint_lean.translation_mode.TranslationMode.Step)
+      else ok quint_lean.mode_verdict.ModeVerdict.UnsupportedSharedAction
+  | quint_lean.qualifier_kind.QualifierKind.Nondet =>
+    ok quint_lean.mode_verdict.ModeVerdict.UnsupportedQualifier
+  | quint_lean.qualifier_kind.QualifierKind.Temporal =>
+    ok quint_lean.mode_verdict.ModeVerdict.UnsupportedTemporal
+  | quint_lean.qualifier_kind.QualifierKind.Run =>
+    ok quint_lean.mode_verdict.ModeVerdict.UnsupportedRun
+  | quint_lean.qualifier_kind.QualifierKind.Unknown =>
+    ok quint_lean.mode_verdict.ModeVerdict.UnsupportedQualifier
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_invariant_definition]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 28:0-30:1
+    Visibility: public -/
+def quint_lean.decide.is_invariant_definition
+  (in_main_module : Bool) (qualifier : quint_lean.qualifier_kind.QualifierKind)
+  (is_bool_type : Bool) :
+  Result Bool
+  := do
+  if in_main_module
+  then
+    let b ←
+      match qualifier with
+      | quint_lean.qualifier_kind.QualifierKind.PureVal => ok false
+      | quint_lean.qualifier_kind.QualifierKind.PureDef => ok false
+      | quint_lean.qualifier_kind.QualifierKind.Val => ok true
+      | quint_lean.qualifier_kind.QualifierKind.Def => ok false
+      | quint_lean.qualifier_kind.QualifierKind.Action => ok false
+      | quint_lean.qualifier_kind.QualifierKind.Nondet => ok false
+      | quint_lean.qualifier_kind.QualifierKind.Temporal => ok false
+      | quint_lean.qualifier_kind.QualifierKind.Run => ok false
+      | quint_lean.qualifier_kind.QualifierKind.Unknown => ok false
+    if b
+    then ok is_bool_type
+    else ok false
+  else ok false
+
+/-- [fraktory_tool_decision::quint_lean::let_binding_verdict::LetBindingVerdict]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/let_binding_verdict.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.let_binding_verdict.LetBindingVerdict where
+| BindVal : quint_lean.let_binding_verdict.LetBindingVerdict
+| BindNondet : quint_lean.let_binding_verdict.LetBindingVerdict
+| UnsupportedNondetOutsideAction :
+  quint_lean.let_binding_verdict.LetBindingVerdict
+| UnsupportedLetOperator : quint_lean.let_binding_verdict.LetBindingVerdict
+
+/-- [fraktory_tool_decision::quint_lean::decide::decide_let_binding]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 34:0-46:1
+    Visibility: public -/
+def quint_lean.decide.decide_let_binding
+  (qualifier : quint_lean.qualifier_kind.QualifierKind) (in_action : Bool) :
+  Result quint_lean.let_binding_verdict.LetBindingVerdict
+  := do
+  match qualifier with
+  | quint_lean.qualifier_kind.QualifierKind.PureVal =>
+    ok quint_lean.let_binding_verdict.LetBindingVerdict.BindVal
+  | quint_lean.qualifier_kind.QualifierKind.PureDef =>
+    ok quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedLetOperator
+  | quint_lean.qualifier_kind.QualifierKind.Val =>
+    ok quint_lean.let_binding_verdict.LetBindingVerdict.BindVal
+  | quint_lean.qualifier_kind.QualifierKind.Def =>
+    ok quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedLetOperator
+  | quint_lean.qualifier_kind.QualifierKind.Action =>
+    ok quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedLetOperator
+  | quint_lean.qualifier_kind.QualifierKind.Nondet =>
+    if in_action
+    then ok quint_lean.let_binding_verdict.LetBindingVerdict.BindNondet
+    else
+      ok
+        quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedNondetOutsideAction
+  | quint_lean.qualifier_kind.QualifierKind.Temporal =>
+    ok quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedLetOperator
+  | quint_lean.qualifier_kind.QualifierKind.Run =>
+    ok quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedLetOperator
+  | quint_lean.qualifier_kind.QualifierKind.Unknown =>
+    ok quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedLetOperator
+
+/-- [fraktory_tool_decision::quint_lean::state_arg_verdict::StateArgVerdict]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/state_arg_verdict.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.state_arg_verdict.StateArgVerdict where
+| NoState : quint_lean.state_arg_verdict.StateArgVerdict
+| PassCurrentState : quint_lean.state_arg_verdict.StateArgVerdict
+| ForbiddenReadInPure : quint_lean.state_arg_verdict.StateArgVerdict
+| ForbiddenReadInInit : quint_lean.state_arg_verdict.StateArgVerdict
+| ForbiddenActionAsExpr : quint_lean.state_arg_verdict.StateArgVerdict
+
+/-- [fraktory_tool_decision::quint_lean::decide::decide_var_access]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 50:0-56:1
+    Visibility: public -/
+def quint_lean.decide.decide_var_access
+  (caller : quint_lean.translation_mode.TranslationMode) :
+  Result quint_lean.state_arg_verdict.StateArgVerdict
+  := do
+  match caller with
+  | quint_lean.translation_mode.TranslationMode.Pure =>
+    ok quint_lean.state_arg_verdict.StateArgVerdict.ForbiddenReadInPure
+  | quint_lean.translation_mode.TranslationMode.Read =>
+    ok quint_lean.state_arg_verdict.StateArgVerdict.PassCurrentState
+  | quint_lean.translation_mode.TranslationMode.Step =>
+    ok quint_lean.state_arg_verdict.StateArgVerdict.PassCurrentState
+  | quint_lean.translation_mode.TranslationMode.Init =>
+    ok quint_lean.state_arg_verdict.StateArgVerdict.ForbiddenReadInInit
+
+/-- [fraktory_tool_decision::quint_lean::decide::decide_state_arg]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 60:0-66:1
+    Visibility: public -/
+def quint_lean.decide.decide_state_arg
+  (callee : quint_lean.translation_mode.TranslationMode)
+  (caller : quint_lean.translation_mode.TranslationMode) :
+  Result quint_lean.state_arg_verdict.StateArgVerdict
+  := do
+  match callee with
+  | quint_lean.translation_mode.TranslationMode.Pure =>
+    ok quint_lean.state_arg_verdict.StateArgVerdict.NoState
+  | quint_lean.translation_mode.TranslationMode.Read =>
+    quint_lean.decide.decide_var_access caller
+  | quint_lean.translation_mode.TranslationMode.Step =>
+    ok quint_lean.state_arg_verdict.StateArgVerdict.ForbiddenActionAsExpr
+  | quint_lean.translation_mode.TranslationMode.Init =>
+    ok quint_lean.state_arg_verdict.StateArgVerdict.ForbiddenActionAsExpr
+
+/-- [fraktory_tool_decision::quint_lean::decide::decide_action_call]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 70:0-76:1
+    Visibility: public -/
+def quint_lean.decide.decide_action_call
+  (callee : quint_lean.translation_mode.TranslationMode)
+  (caller : quint_lean.translation_mode.TranslationMode) :
+  Result quint_lean.action_call_verdict.ActionCallVerdict
+  := do
+  match callee with
+  | quint_lean.translation_mode.TranslationMode.Pure =>
+    ok quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction
+  | quint_lean.translation_mode.TranslationMode.Read =>
+    ok quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction
+  | quint_lean.translation_mode.TranslationMode.Step =>
+    match caller with
+    | quint_lean.translation_mode.TranslationMode.Pure =>
+      ok quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction
+    | quint_lean.translation_mode.TranslationMode.Read =>
+      ok quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction
+    | quint_lean.translation_mode.TranslationMode.Step =>
+      ok quint_lean.action_call_verdict.ActionCallVerdict.PassCurrentAndNext
+    | quint_lean.translation_mode.TranslationMode.Init =>
+      ok quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction
+  | quint_lean.translation_mode.TranslationMode.Init =>
+    match caller with
+    | quint_lean.translation_mode.TranslationMode.Pure =>
+      ok quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction
+    | quint_lean.translation_mode.TranslationMode.Read =>
+      ok quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction
+    | quint_lean.translation_mode.TranslationMode.Step =>
+      ok quint_lean.action_call_verdict.ActionCallVerdict.ForbiddenMixedAction
+    | quint_lean.translation_mode.TranslationMode.Init =>
+      ok quint_lean.action_call_verdict.ActionCallVerdict.PassNextOnly
+
+/-- [fraktory_tool_decision::quint_lean::tuple_support_verdict::TupleSupportVerdict]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/tuple_support_verdict.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.tuple_support_verdict.TupleSupportVerdict where
+| Unit : quint_lean.tuple_support_verdict.TupleSupportVerdict
+| Product : quint_lean.tuple_support_verdict.TupleSupportVerdict
+| UnsupportedSingleton : quint_lean.tuple_support_verdict.TupleSupportVerdict
+
+/-- [fraktory_tool_decision::quint_lean::decide::decide_tuple_arity]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 80:0-88:1
+    Visibility: public -/
+def quint_lean.decide.decide_tuple_arity
+  (len : Std.Usize) :
+  Result quint_lean.tuple_support_verdict.TupleSupportVerdict
+  := do
+  if len = 0#usize
+  then ok quint_lean.tuple_support_verdict.TupleSupportVerdict.Unit
+  else
+    if len = 1#usize
+    then
+      ok
+        quint_lean.tuple_support_verdict.TupleSupportVerdict.UnsupportedSingleton
+    else ok quint_lean.tuple_support_verdict.TupleSupportVerdict.Product
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_valid_tuple_item_index]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 92:0-94:1
+    Visibility: public -/
+def quint_lean.decide.is_valid_tuple_item_index
+  (index : Std.Usize) (member_count : Std.Usize) : Result Bool := do
+  if index >= 1#usize
+  then ok (index <= member_count)
+  else ok false
+
+/-- [fraktory_tool_decision::quint_lean::record_match_verdict::RecordMatchVerdict]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/record_match_verdict.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.record_match_verdict.RecordMatchVerdict where
+| Unique : quint_lean.record_match_verdict.RecordMatchVerdict
+| Undeclared : quint_lean.record_match_verdict.RecordMatchVerdict
+| Ambiguous : quint_lean.record_match_verdict.RecordMatchVerdict
+
+/-- [fraktory_tool_decision::quint_lean::decide::decide_record_match]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 98:0-106:1
+    Visibility: public -/
+def quint_lean.decide.decide_record_match
+  (match_count : Std.Usize) :
+  Result quint_lean.record_match_verdict.RecordMatchVerdict
+  := do
+  if match_count = 0#usize
+  then ok quint_lean.record_match_verdict.RecordMatchVerdict.Undeclared
+  else
+    if match_count = 1#usize
+    then ok quint_lean.record_match_verdict.RecordMatchVerdict.Unique
+    else ok quint_lean.record_match_verdict.RecordMatchVerdict.Ambiguous
+
+/-- [fraktory_tool_decision::quint_lean::itf_invariant_verdict::ItfInvariantVerdict]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/itf_invariant_verdict.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.itf_invariant_verdict.ItfInvariantVerdict where
+| ExpectTrue : quint_lean.itf_invariant_verdict.ItfInvariantVerdict
+| ExpectFalse : quint_lean.itf_invariant_verdict.ItfInvariantVerdict
+| MissingRecorder : quint_lean.itf_invariant_verdict.ItfInvariantVerdict
+| SkipLastState : quint_lean.itf_invariant_verdict.ItfInvariantVerdict
+
+/-- [fraktory_tool_decision::quint_lean::decide::decide_itf_invariant]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 110:0-129:1
+    Visibility: public -/
+def quint_lean.decide.decide_itf_invariant
+  (has_next_state : Bool) (recorder_present : Bool) (recorder_value : Bool)
+  (invariants_hold_at_end : Bool) :
+  Result quint_lean.itf_invariant_verdict.ItfInvariantVerdict
+  := do
+  if has_next_state
+  then
+    if recorder_present
+    then
+      if recorder_value
+      then ok quint_lean.itf_invariant_verdict.ItfInvariantVerdict.ExpectTrue
+      else ok quint_lean.itf_invariant_verdict.ItfInvariantVerdict.ExpectFalse
+    else
+      ok quint_lean.itf_invariant_verdict.ItfInvariantVerdict.MissingRecorder
+  else
+    if invariants_hold_at_end
+    then ok quint_lean.itf_invariant_verdict.ItfInvariantVerdict.ExpectTrue
+    else ok quint_lean.itf_invariant_verdict.ItfInvariantVerdict.SkipLastState
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_plain_ascii_ident]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 142:2-150:1
+    Visibility: public -/
+@[rust_loop_body]
+def quint_lean.decide.is_plain_ascii_ident_loop0.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let b ← Slice.index_usize bytes i
+    let b1 ← quint_lean.bytes.is_ascii_alphanumeric b
+    if b1
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else
+      if b = 95#u8
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_plain_ascii_ident]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 142:2-150:1
+    Visibility: public -/
+@[rust_loop]
+def quint_lean.decide.is_plain_ascii_ident_loop0
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => quint_lean.decide.is_plain_ascii_ident_loop0.body bytes i1)
+    i
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_plain_ascii_ident]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 142:2-150:1
+    Visibility: public -/
+@[rust_loop_body]
+def quint_lean.decide.is_plain_ascii_ident_loop1.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let b ← Slice.index_usize bytes i
+    let b1 ← quint_lean.bytes.is_ascii_alphanumeric b
+    if b1
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else
+      if b = 95#u8
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_plain_ascii_ident]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 142:2-150:1
+    Visibility: public -/
+@[rust_loop]
+def quint_lean.decide.is_plain_ascii_ident_loop1
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => quint_lean.decide.is_plain_ascii_ident_loop1.body bytes i1)
+    i
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_plain_ascii_ident]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 133:0-150:1
+    Visibility: public -/
+def quint_lean.decide.is_plain_ascii_ident
+  (bytes : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok false
+  else
+    let first ← Slice.index_usize bytes 0#usize
+    let b1 ← quint_lean.bytes.is_ascii_alphabetic first
+    if b1
+    then quint_lean.decide.is_plain_ascii_ident_loop0 bytes 1#usize
+    else
+      if first = 95#u8
+      then quint_lean.decide.is_plain_ascii_ident_loop1 bytes 1#usize
+      else ok false
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_lean_keyword_a_to_f]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 152:0-240:1 -/
+def quint_lean.decide.is_lean_keyword_a_to_f
+  (bytes : Slice Std.U8) : Result Bool := do
+  let i ← Slice.index_usize bytes 0#usize
+  match i with
+  | 97#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 6#usize [ 97#u8, 98#u8, 98#u8, 114#u8, 101#u8, 118#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            97#u8, 115#u8, 115#u8, 101#u8, 114#u8, 116#u8
+            ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ← lift (Array.to_slice (Array.make 2#usize [ 97#u8, 116#u8 ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 9#usize [
+                97#u8, 116#u8, 116#u8, 114#u8, 105#u8, 98#u8, 117#u8, 116#u8,
+                101#u8
+                ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 5#usize [ 97#u8, 120#u8, 105#u8, 111#u8, 109#u8 ]))
+            quint_lean.bytes.equal bytes s4
+  | 98#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 98#u8, 114#u8, 101#u8, 97#u8, 107#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ← lift (Array.to_slice (Array.make 2#usize [ 98#u8, 121#u8 ]))
+      quint_lean.bytes.equal bytes s1
+  | 99#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 99#u8, 97#u8, 108#u8, 99#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 5#usize [ 99#u8, 97#u8, 116#u8, 99#u8, 104#u8 ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 5#usize [ 99#u8, 108#u8, 97#u8, 115#u8, 115#u8 ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 11#usize [
+                99#u8, 111#u8, 105#u8, 110#u8, 100#u8, 117#u8, 99#u8, 116#u8,
+                105#u8, 118#u8, 101#u8
+                ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 8#usize [
+                  99#u8, 111#u8, 110#u8, 116#u8, 105#u8, 110#u8, 117#u8, 101#u8
+                  ]))
+            quint_lean.bytes.equal bytes s4
+  | 100#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 13#usize [
+          100#u8, 101#u8, 99#u8, 114#u8, 101#u8, 97#u8, 115#u8, 105#u8, 110#u8,
+          103#u8, 95#u8, 98#u8, 121#u8
+          ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice (Array.make 3#usize [ 100#u8, 101#u8, 102#u8 ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 8#usize [
+              100#u8, 101#u8, 114#u8, 105#u8, 118#u8, 105#u8, 110#u8, 103#u8
+              ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice (Array.make 2#usize [ 100#u8, 111#u8 ]))
+          quint_lean.bytes.equal bytes s3
+  | 101#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 101#u8, 108#u8, 97#u8, 98#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 101#u8, 108#u8, 115#u8, 101#u8 ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice (Array.make 3#usize [ 101#u8, 110#u8, 100#u8 ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 7#usize [
+                101#u8, 120#u8, 97#u8, 109#u8, 112#u8, 108#u8, 101#u8
+                ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 6#usize [
+                  101#u8, 120#u8, 105#u8, 115#u8, 116#u8, 115#u8
+                  ]))
+            let b4 ← quint_lean.bytes.equal bytes s4
+            if b4
+            then ok true
+            else
+              let s5 ←
+                lift (Array.to_slice
+                  (Array.make 6#usize [
+                    101#u8, 120#u8, 112#u8, 111#u8, 114#u8, 116#u8
+                    ]))
+              let b5 ← quint_lean.bytes.equal bytes s5
+              if b5
+              then ok true
+              else
+                let s6 ←
+                  lift (Array.to_slice
+                    (Array.make 7#usize [
+                      101#u8, 120#u8, 116#u8, 101#u8, 110#u8, 100#u8, 115#u8
+                      ]))
+                quint_lean.bytes.equal bytes s6
+  | 102#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 7#usize [
+          102#u8, 105#u8, 110#u8, 97#u8, 108#u8, 108#u8, 121#u8
+          ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice (Array.make 3#usize [ 102#u8, 111#u8, 114#u8 ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 6#usize [
+              102#u8, 111#u8, 114#u8, 97#u8, 108#u8, 108#u8
+              ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 4#usize [ 102#u8, 114#u8, 111#u8, 109#u8 ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 3#usize [ 102#u8, 117#u8, 110#u8 ]))
+            quint_lean.bytes.equal bytes s4
+  | _ => ok false
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_lean_keyword_h_to_o]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 242:0-334:1 -/
+def quint_lean.decide.is_lean_keyword_h_to_o
+  (bytes : Slice Std.U8) : Result Bool := do
+  let i ← Slice.index_usize bytes 0#usize
+  match i with
+  | 104#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 104#u8, 97#u8, 118#u8, 101#u8 ]))
+    quint_lean.bytes.equal bytes s
+  | 105#uscalar =>
+    let s ← lift (Array.to_slice (Array.make 2#usize [ 105#u8, 102#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            105#u8, 109#u8, 112#u8, 111#u8, 114#u8, 116#u8
+            ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice (Array.make 2#usize [ 105#u8, 110#u8 ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 7#usize [
+                105#u8, 110#u8, 99#u8, 108#u8, 117#u8, 100#u8, 101#u8
+                ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 9#usize [
+                  105#u8, 110#u8, 100#u8, 117#u8, 99#u8, 116#u8, 105#u8,
+                  118#u8, 101#u8
+                  ]))
+            let b4 ← quint_lean.bytes.equal bytes s4
+            if b4
+            then ok true
+            else
+              let s5 ←
+                lift (Array.to_slice
+                  (Array.make 5#usize [
+                    105#u8, 110#u8, 102#u8, 105#u8, 120#u8
+                    ]))
+              let b5 ← quint_lean.bytes.equal bytes s5
+              if b5
+              then ok true
+              else
+                let s6 ←
+                  lift (Array.to_slice
+                    (Array.make 6#usize [
+                      105#u8, 110#u8, 102#u8, 105#u8, 120#u8, 108#u8
+                      ]))
+                let b6 ← quint_lean.bytes.equal bytes s6
+                if b6
+                then ok true
+                else
+                  let s7 ←
+                    lift (Array.to_slice
+                      (Array.make 6#usize [
+                        105#u8, 110#u8, 102#u8, 105#u8, 120#u8, 114#u8
+                        ]))
+                  let b7 ← quint_lean.bytes.equal bytes s7
+                  if b7
+                  then ok true
+                  else
+                    let s8 ←
+                      lift (Array.to_slice
+                        (Array.make 10#usize [
+                          105#u8, 110#u8, 105#u8, 116#u8, 105#u8, 97#u8,
+                          108#u8, 105#u8, 122#u8, 101#u8
+                          ]))
+                    let b8 ← quint_lean.bytes.equal bytes s8
+                    if b8
+                    then ok true
+                    else
+                      let s9 ←
+                        lift (Array.to_slice
+                          (Array.make 8#usize [
+                            105#u8, 110#u8, 115#u8, 116#u8, 97#u8, 110#u8,
+                            99#u8, 101#u8
+                            ]))
+                      quint_lean.bytes.equal bytes s9
+  | 108#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 108#u8, 101#u8, 109#u8, 109#u8, 97#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice (Array.make 3#usize [ 108#u8, 101#u8, 116#u8 ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 5#usize [ 108#u8, 111#u8, 99#u8, 97#u8, 108#u8 ]))
+        quint_lean.bytes.equal bytes s2
+  | 109#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 109#u8, 97#u8, 99#u8, 114#u8, 111#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 11#usize [
+            109#u8, 97#u8, 99#u8, 114#u8, 111#u8, 95#u8, 114#u8, 117#u8,
+            108#u8, 101#u8, 115#u8
+            ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 5#usize [ 109#u8, 97#u8, 116#u8, 99#u8, 104#u8 ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 4#usize [ 109#u8, 101#u8, 116#u8, 97#u8 ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 6#usize [
+                  109#u8, 111#u8, 100#u8, 117#u8, 108#u8, 101#u8
+                  ]))
+            let b4 ← quint_lean.bytes.equal bytes s4
+            if b4
+            then ok true
+            else
+              let s5 ←
+                lift (Array.to_slice
+                  (Array.make 3#usize [ 109#u8, 117#u8, 116#u8 ]))
+              let b5 ← quint_lean.bytes.equal bytes s5
+              if b5
+              then ok true
+              else
+                let s6 ←
+                  lift (Array.to_slice
+                    (Array.make 6#usize [
+                      109#u8, 117#u8, 116#u8, 117#u8, 97#u8, 108#u8
+                      ]))
+                quint_lean.bytes.equal bytes s6
+  | 110#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 9#usize [
+          110#u8, 97#u8, 109#u8, 101#u8, 115#u8, 112#u8, 97#u8, 99#u8, 101#u8
+          ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 5#usize [ 110#u8, 111#u8, 102#u8, 117#u8, 110#u8 ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 7#usize [
+              110#u8, 111#u8, 109#u8, 97#u8, 116#u8, 99#u8, 104#u8
+              ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 13#usize [
+                110#u8, 111#u8, 110#u8, 99#u8, 111#u8, 109#u8, 112#u8, 117#u8,
+                116#u8, 97#u8, 98#u8, 108#u8, 101#u8
+                ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 6#usize [
+                  110#u8, 111#u8, 110#u8, 114#u8, 101#u8, 99#u8
+                  ]))
+            let b4 ← quint_lean.bytes.equal bytes s4
+            if b4
+            then ok true
+            else
+              let s5 ←
+                lift (Array.to_slice
+                  (Array.make 8#usize [
+                    110#u8, 111#u8, 116#u8, 97#u8, 116#u8, 105#u8, 111#u8,
+                    110#u8
+                    ]))
+              quint_lean.bytes.equal bytes s5
+  | 111#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 111#u8, 109#u8, 105#u8, 116#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            111#u8, 112#u8, 97#u8, 113#u8, 117#u8, 101#u8
+            ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 4#usize [ 111#u8, 112#u8, 101#u8, 110#u8 ]))
+        quint_lean.bytes.equal bytes s2
+  | _ => ok false
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_lean_keyword_p_to_w]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 336:0-419:1 -/
+def quint_lean.decide.is_lean_keyword_p_to_w
+  (bytes : Slice Std.U8) : Result Bool := do
+  let i ← Slice.index_usize bytes 0#usize
+  match i with
+  | 112#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 7#usize [
+          112#u8, 97#u8, 114#u8, 116#u8, 105#u8, 97#u8, 108#u8
+          ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 7#usize [
+            112#u8, 111#u8, 115#u8, 116#u8, 102#u8, 105#u8, 120#u8
+            ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 6#usize [
+              112#u8, 114#u8, 101#u8, 102#u8, 105#u8, 120#u8
+              ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 7#usize [
+                112#u8, 114#u8, 105#u8, 118#u8, 97#u8, 116#u8, 101#u8
+                ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 9#usize [
+                  112#u8, 114#u8, 111#u8, 116#u8, 101#u8, 99#u8, 116#u8,
+                  101#u8, 100#u8
+                  ]))
+            let b4 ← quint_lean.bytes.equal bytes s4
+            if b4
+            then ok true
+            else
+              let s5 ←
+                lift (Array.to_slice
+                  (Array.make 6#usize [
+                    112#u8, 117#u8, 98#u8, 108#u8, 105#u8, 99#u8
+                    ]))
+              quint_lean.bytes.equal bytes s5
+  | 114#uscalar =>
+    let s ←
+      lift (Array.to_slice (Array.make 3#usize [ 114#u8, 101#u8, 99#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            114#u8, 101#u8, 116#u8, 117#u8, 114#u8, 110#u8
+            ]))
+      quint_lean.bytes.equal bytes s1
+  | 115#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 6#usize [ 115#u8, 99#u8, 111#u8, 112#u8, 101#u8, 100#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 7#usize [
+            115#u8, 101#u8, 99#u8, 116#u8, 105#u8, 111#u8, 110#u8
+            ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 10#usize [
+              115#u8, 101#u8, 116#u8, 95#u8, 111#u8, 112#u8, 116#u8, 105#u8,
+              111#u8, 110#u8
+              ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 4#usize [ 115#u8, 104#u8, 111#u8, 119#u8 ]))
+          let b3 ← quint_lean.bytes.equal bytes s3
+          if b3
+          then ok true
+          else
+            let s4 ←
+              lift (Array.to_slice
+                (Array.make 5#usize [ 115#u8, 111#u8, 114#u8, 114#u8, 121#u8 ]))
+            let b4 ← quint_lean.bytes.equal bytes s4
+            if b4
+            then ok true
+            else
+              let s5 ←
+                lift (Array.to_slice
+                  (Array.make 9#usize [
+                    115#u8, 116#u8, 114#u8, 117#u8, 99#u8, 116#u8, 117#u8,
+                    114#u8, 101#u8
+                    ]))
+              let b5 ← quint_lean.bytes.equal bytes s5
+              if b5
+              then ok true
+              else
+                let s6 ←
+                  lift (Array.to_slice
+                    (Array.make 8#usize [
+                      115#u8, 117#u8, 102#u8, 102#u8, 105#u8, 99#u8, 101#u8,
+                      115#u8
+                      ]))
+                let b6 ← quint_lean.bytes.equal bytes s6
+                if b6
+                then ok true
+                else
+                  let s7 ←
+                    lift (Array.to_slice
+                      (Array.make 6#usize [
+                        115#u8, 121#u8, 110#u8, 116#u8, 97#u8, 120#u8
+                        ]))
+                  quint_lean.bytes.equal bytes s7
+  | 116#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 14#usize [
+          116#u8, 101#u8, 114#u8, 109#u8, 105#u8, 110#u8, 97#u8, 116#u8,
+          105#u8, 111#u8, 110#u8, 95#u8, 98#u8, 121#u8
+          ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 116#u8, 104#u8, 101#u8, 110#u8 ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 7#usize [
+              116#u8, 104#u8, 101#u8, 111#u8, 114#u8, 101#u8, 109#u8
+              ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 3#usize [ 116#u8, 114#u8, 121#u8 ]))
+          quint_lean.bytes.equal bytes s3
+  | 117#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 8#usize [
+          117#u8, 110#u8, 105#u8, 118#u8, 101#u8, 114#u8, 115#u8, 101#u8
+          ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            117#u8, 110#u8, 108#u8, 101#u8, 115#u8, 115#u8
+            ]))
+      let b1 ← quint_lean.bytes.equal bytes s1
+      if b1
+      then ok true
+      else
+        let s2 ←
+          lift (Array.to_slice
+            (Array.make 6#usize [
+              117#u8, 110#u8, 115#u8, 97#u8, 102#u8, 101#u8
+              ]))
+        let b2 ← quint_lean.bytes.equal bytes s2
+        if b2
+        then ok true
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 5#usize [ 117#u8, 115#u8, 105#u8, 110#u8, 103#u8 ]))
+          quint_lean.bytes.equal bytes s3
+  | 118#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 8#usize [
+          118#u8, 97#u8, 114#u8, 105#u8, 97#u8, 98#u8, 108#u8, 101#u8
+          ]))
+    quint_lean.bytes.equal bytes s
+  | 119#uscalar =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 119#u8, 104#u8, 101#u8, 114#u8, 101#u8 ]))
+    let b ← quint_lean.bytes.equal bytes s
+    if b
+    then ok true
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 119#u8, 105#u8, 116#u8, 104#u8 ]))
+      quint_lean.bytes.equal bytes s1
+  | _ => ok false
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_lean_keyword]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 423:0-442:1
+    Visibility: public -/
+def quint_lean.decide.is_lean_keyword
+  (bytes : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok false
+  else
+    let i ← Slice.index_usize bytes 0#usize
+    match i with
+    | 70#uscalar =>
+      let s ←
+        lift (Array.to_slice
+          (Array.make 5#usize [ 70#u8, 97#u8, 108#u8, 115#u8, 101#u8 ]))
+      quint_lean.bytes.equal bytes s
+    | 80#uscalar =>
+      let s ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 80#u8, 114#u8, 111#u8, 112#u8 ]))
+      quint_lean.bytes.equal bytes s
+    | 83#uscalar =>
+      let s ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 83#u8, 111#u8, 114#u8, 116#u8 ]))
+      quint_lean.bytes.equal bytes s
+    | 84#uscalar =>
+      let s ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 84#u8, 114#u8, 117#u8, 101#u8 ]))
+      let b1 ← quint_lean.bytes.equal bytes s
+      if b1
+      then ok true
+      else
+        let s1 ←
+          lift (Array.to_slice
+            (Array.make 4#usize [ 84#u8, 121#u8, 112#u8, 101#u8 ]))
+        quint_lean.bytes.equal bytes s1
+    | _ =>
+      if 97#u8 <= i
+      then
+        if i <= 102#u8
+        then quint_lean.decide.is_lean_keyword_a_to_f bytes
+        else
+          if 104#u8 <= i
+          then
+            if i <= 111#u8
+            then quint_lean.decide.is_lean_keyword_h_to_o bytes
+            else
+              if 112#u8 <= i
+              then
+                if i <= 119#u8
+                then quint_lean.decide.is_lean_keyword_p_to_w bytes
+                else ok false
+              else ok false
+          else
+            if 112#u8 <= i
+            then
+              if i <= 119#u8
+              then quint_lean.decide.is_lean_keyword_p_to_w bytes
+              else ok false
+            else ok false
+      else
+        if 104#u8 <= i
+        then
+          if i <= 111#u8
+          then quint_lean.decide.is_lean_keyword_h_to_o bytes
+          else
+            if 112#u8 <= i
+            then
+              if i <= 119#u8
+              then quint_lean.decide.is_lean_keyword_p_to_w bytes
+              else ok false
+            else ok false
+        else
+          if 112#u8 <= i
+          then
+            if i <= 119#u8
+            then quint_lean.decide.is_lean_keyword_p_to_w bytes
+            else ok false
+          else ok false
+
+/-- [fraktory_tool_decision::quint_lean::decide::needs_lean_quoting]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 446:0-451:1
+    Visibility: public -/
+def quint_lean.decide.needs_lean_quoting
+  (bytes : Slice Std.U8) : Result Bool := do
+  let b ← quint_lean.decide.is_plain_ascii_ident bytes
+  if b
+  then quint_lean.decide.is_lean_keyword bytes
+  else ok true
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_generated_name]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 455:0-478:1
+    Visibility: public -/
+def quint_lean.decide.is_generated_name
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 5#usize [ 83#u8, 116#u8, 97#u8, 116#u8, 101#u8 ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok true
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 73#u8, 110#u8, 105#u8, 116#u8 ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok true
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 78#u8, 101#u8, 120#u8, 116#u8 ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 9#usize [
+              82#u8, 101#u8, 97#u8, 99#u8, 104#u8, 97#u8, 98#u8, 108#u8, 101#u8
+              ]))
+        let b3 ← quint_lean.bytes.equal bytes s3
+        if b3
+        then ok true
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 4#usize [ 81#u8, 77#u8, 97#u8, 112#u8 ]))
+          let b4 ← quint_lean.bytes.equal bytes s4
+          if b4
+          then ok true
+          else
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 5#usize [ 81#u8, 76#u8, 105#u8, 115#u8, 116#u8 ]))
+            let b5 ← quint_lean.bytes.equal bytes s5
+            if b5
+            then ok true
+            else
+              let s6 ←
+                lift (Array.to_slice
+                  (Array.make 4#usize [ 81#u8, 73#u8, 110#u8, 116#u8 ]))
+              let b6 ← quint_lean.bytes.equal bytes s6
+              if b6
+              then ok true
+              else
+                let s7 ←
+                  lift (Array.to_slice
+                    (Array.make 16#usize [
+                      73#u8, 110#u8, 105#u8, 116#u8, 95#u8, 101#u8, 120#u8,
+                      105#u8, 115#u8, 116#u8, 115#u8, 95#u8, 115#u8, 116#u8,
+                      109#u8, 116#u8
+                      ]))
+                quint_lean.bytes.equal bytes s7
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_left_angle]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 480:0-485:1 -/
+def quint_lean.decide.is_left_angle
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  let i1 := Slice.len bytes
+  let i2 ← i1 - i
+  if i2 < 3#usize
+  then ok false
+  else
+    let i3 ← Slice.index_usize bytes i
+    if i3 = 226#u8
+    then
+      let i4 ← i + 1#usize
+      let i5 ← Slice.index_usize bytes i4
+      if i5 = 159#u8
+      then
+        let i6 ← i + 2#usize
+        let i7 ← Slice.index_usize bytes i6
+        ok (i7 = 168#u8)
+      else ok false
+    else ok false
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_right_angle]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 487:0-492:1 -/
+def quint_lean.decide.is_right_angle
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  let i1 := Slice.len bytes
+  let i2 ← i1 - i
+  if i2 < 3#usize
+  then ok false
+  else
+    let i3 ← Slice.index_usize bytes i
+    if i3 = 226#u8
+    then
+      let i4 ← i + 1#usize
+      let i5 ← Slice.index_usize bytes i4
+      if i5 = 159#u8
+      then
+        let i6 ← i + 2#usize
+        let i7 ← Slice.index_usize bytes i6
+        ok (i7 = 169#u8)
+      else ok false
+    else ok false
+
+/-- [fraktory_tool_decision::quint_lean::decide::step_atomic]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 494:0-529:1 -/
+def quint_lean.decide.step_atomic
+  (bytes : Slice Std.U8) (i : Std.Usize) (depth : Std.Usize) (mode : Std.U8) :
+  Result (Std.Usize × Std.Usize × Std.U8 × Bool)
+  := do
+  let b ← Slice.index_usize bytes i
+  if mode = 2#u8
+  then let i1 ← i + 1#usize
+       ok (i1, depth, 1#u8, true)
+  else
+    if mode = 1#u8
+    then
+      if b = 92#u8
+      then let i1 ← i + 1#usize
+           ok (i1, depth, 2#u8, true)
+      else
+        if b = 34#u8
+        then let i1 ← i + 1#usize
+             ok (i1, depth, 0#u8, true)
+        else let i1 ← i + 1#usize
+             ok (i1, depth, 1#u8, true)
+    else
+      if b = 34#u8
+      then let i1 ← i + 1#usize
+           ok (i1, depth, 1#u8, true)
+      else
+        if b = 40#u8
+        then
+          let i1 ← i + 1#usize
+          let i2 ← depth + 1#usize
+          ok (i1, i2, 0#u8, true)
+        else
+          if b = 91#u8
+          then
+            let i1 ← i + 1#usize
+            let i2 ← depth + 1#usize
+            ok (i1, i2, 0#u8, true)
+          else
+            if b = 123#u8
+            then
+              let i1 ← i + 1#usize
+              let i2 ← depth + 1#usize
+              ok (i1, i2, 0#u8, true)
+            else
+              if b = 41#u8
+              then
+                let next_depth ←
+                  if depth > 0#usize
+                  then depth - 1#usize
+                  else ok 0#usize
+                let i1 ← i + 1#usize
+                ok (i1, next_depth, 0#u8, true)
+              else
+                if b = 93#u8
+                then
+                  let next_depth ←
+                    if depth > 0#usize
+                    then depth - 1#usize
+                    else ok 0#usize
+                  let i1 ← i + 1#usize
+                  ok (i1, next_depth, 0#u8, true)
+                else
+                  if b = 125#u8
+                  then
+                    let next_depth ←
+                      if depth > 0#usize
+                      then depth - 1#usize
+                      else ok 0#usize
+                    let i1 ← i + 1#usize
+                    ok (i1, next_depth, 0#u8, true)
+                  else
+                    let b1 ← quint_lean.decide.is_left_angle bytes i
+                    if b1
+                    then
+                      let i1 ← i + 3#usize
+                      let i2 ← depth + 1#usize
+                      ok (i1, i2, 0#u8, true)
+                    else
+                      let b2 ← quint_lean.decide.is_right_angle bytes i
+                      if b2
+                      then
+                        let next_depth ←
+                          if depth > 0#usize
+                          then depth - 1#usize
+                          else ok 0#usize
+                        let i1 ← i + 3#usize
+                        ok (i1, next_depth, 0#u8, true)
+                      else
+                        if b = 32#u8
+                        then
+                          if depth = 0#usize
+                          then
+                            let i1 ← i + 1#usize
+                            ok (i1, depth, 0#u8, false)
+                          else
+                            let i1 ← i + 1#usize
+                            ok (i1, depth, 0#u8, true)
+                        else let i1 ← i + 1#usize
+                             ok (i1, depth, 0#u8, true)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_atomic_term]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 550:2-560:1
+    Visibility: public -/
+@[rust_loop_body]
+def quint_lean.decide.is_atomic_term_loop0.body
+  (bytes : Slice Std.U8) (i : Std.Usize) (depth : Std.Usize) (mode : Std.U8) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Std.U8) Bool)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let (next_i, next_depth, next_mode, ok1) ←
+      quint_lean.decide.step_atomic bytes i depth mode
+    if ok1
+    then ok (cont (next_i, next_depth, next_mode))
+    else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_atomic_term]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 550:2-560:1
+    Visibility: public -/
+@[rust_loop]
+def quint_lean.decide.is_atomic_term_loop0
+  (bytes : Slice Std.U8) (i : Std.Usize) (depth : Std.Usize) (mode : Std.U8) :
+  Result Bool
+  := do
+  loop
+    (fun (i1, depth1, mode1) => quint_lean.decide.is_atomic_term_loop0.body
+      bytes i1 depth1 mode1)
+    (i, depth, mode)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_atomic_term]: loop body 1:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 550:2-560:1
+    Visibility: public -/
+@[rust_loop_body]
+def quint_lean.decide.is_atomic_term_loop1.body
+  (bytes : Slice Std.U8) (i : Std.Usize) (depth : Std.Usize) (mode : Std.U8) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Std.U8) Bool)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let (next_i, next_depth, next_mode, ok1) ←
+      quint_lean.decide.step_atomic bytes i depth mode
+    if ok1
+    then ok (cont (next_i, next_depth, next_mode))
+    else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_atomic_term]: loop 1:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 550:2-560:1
+    Visibility: public -/
+@[rust_loop]
+def quint_lean.decide.is_atomic_term_loop1
+  (bytes : Slice Std.U8) (i : Std.Usize) (depth : Std.Usize) (mode : Std.U8) :
+  Result Bool
+  := do
+  loop
+    (fun (i1, depth1, mode1) => quint_lean.decide.is_atomic_term_loop1.body
+      bytes i1 depth1 mode1)
+    (i, depth, mode)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_atomic_term]: loop body 2:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 550:2-560:1
+    Visibility: public -/
+@[rust_loop_body]
+def quint_lean.decide.is_atomic_term_loop2.body
+  (bytes : Slice Std.U8) (i : Std.Usize) (depth : Std.Usize) (mode : Std.U8) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Std.U8) Bool)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let (next_i, next_depth, next_mode, ok1) ←
+      quint_lean.decide.step_atomic bytes i depth mode
+    if ok1
+    then ok (cont (next_i, next_depth, next_mode))
+    else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_atomic_term]: loop 2:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 550:2-560:1
+    Visibility: public -/
+@[rust_loop]
+def quint_lean.decide.is_atomic_term_loop2
+  (bytes : Slice Std.U8) (i : Std.Usize) (depth : Std.Usize) (mode : Std.U8) :
+  Result Bool
+  := do
+  loop
+    (fun (i1, depth1, mode1) => quint_lean.decide.is_atomic_term_loop2.body
+      bytes i1 depth1 mode1)
+    (i, depth, mode)
+
+/-- [fraktory_tool_decision::quint_lean::decide::is_atomic_term]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/decide.rs', lines 536:0-560:1
+    Visibility: public -/
+def quint_lean.decide.is_atomic_term (bytes : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok false
+  else
+    let i ← Slice.index_usize bytes 0#usize
+    if i = 45#u8
+    then ok false
+    else
+      let i1 := Slice.len bytes
+      if i1 >= 2#usize
+      then
+        if i = 194#u8
+        then
+          let i2 ← Slice.index_usize bytes 1#usize
+          if i2 = 172#u8
+          then ok false
+          else
+            quint_lean.decide.is_atomic_term_loop0 bytes 0#usize 0#usize 0#u8
+        else quint_lean.decide.is_atomic_term_loop1 bytes 0#usize 0#usize 0#u8
+      else quint_lean.decide.is_atomic_term_loop2 bytes 0#usize 0#usize 0#u8
+
+/-- [fraktory_tool_decision::quint_lean::itf_invariant_verdict::{fraktory_tool_decision::quint_lean::itf_invariant_verdict::ItfInvariantVerdict}::emits_check]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/itf_invariant_verdict.rs', lines 19:2-21:3
+    Visibility: public -/
+def quint_lean.itf_invariant_verdict.ItfInvariantVerdict.emits_check
+  (self : quint_lean.itf_invariant_verdict.ItfInvariantVerdict) :
+  Result Bool
+  := do
+  match self with
+  | quint_lean.itf_invariant_verdict.ItfInvariantVerdict.ExpectTrue => ok true
+  | quint_lean.itf_invariant_verdict.ItfInvariantVerdict.ExpectFalse => ok true
+  | quint_lean.itf_invariant_verdict.ItfInvariantVerdict.MissingRecorder =>
+    ok false
+  | quint_lean.itf_invariant_verdict.ItfInvariantVerdict.SkipLastState =>
+    ok false
+
+/-- [fraktory_tool_decision::quint_lean::let_binding_verdict::{fraktory_tool_decision::quint_lean::let_binding_verdict::LetBindingVerdict}::is_supported]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/let_binding_verdict.rs', lines 19:2-21:3
+    Visibility: public -/
+def quint_lean.let_binding_verdict.LetBindingVerdict.is_supported
+  (self : quint_lean.let_binding_verdict.LetBindingVerdict) : Result Bool := do
+  match self with
+  | quint_lean.let_binding_verdict.LetBindingVerdict.BindVal => ok true
+  | quint_lean.let_binding_verdict.LetBindingVerdict.BindNondet => ok true
+  |
+    quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedNondetOutsideAction
+    =>
+    ok false
+  | quint_lean.let_binding_verdict.LetBindingVerdict.UnsupportedLetOperator =>
+    ok false
+
+/-- [fraktory_tool_decision::quint_lean::mode_verdict::{fraktory_tool_decision::quint_lean::mode_verdict::ModeVerdict}::is_accepted]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/mode_verdict.rs', lines 23:2-25:3
+    Visibility: public -/
+def quint_lean.mode_verdict.ModeVerdict.is_accepted
+  (self : quint_lean.mode_verdict.ModeVerdict) : Result Bool := do
+  match self with
+  | quint_lean.mode_verdict.ModeVerdict.Accepted _ => ok true
+  | quint_lean.mode_verdict.ModeVerdict.UnsupportedSharedAction => ok false
+  | quint_lean.mode_verdict.ModeVerdict.UnsupportedTemporal => ok false
+  | quint_lean.mode_verdict.ModeVerdict.UnsupportedRun => ok false
+  | quint_lean.mode_verdict.ModeVerdict.UnsupportedQualifier => ok false
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::OpcodeCategory]
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 7:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_lean.opcode_category.OpcodeCategory where
+| Arithmetic : quint_lean.opcode_category.OpcodeCategory
+| PartialArithmetic : quint_lean.opcode_category.OpcodeCategory
+| Comparison : quint_lean.opcode_category.OpcodeCategory
+| Logic : quint_lean.opcode_category.OpcodeCategory
+| Conditional : quint_lean.opcode_category.OpcodeCategory
+| Collection : quint_lean.opcode_category.OpcodeCategory
+| MatchVariant : quint_lean.opcode_category.OpcodeCategory
+| UnsupportedRecordOp : quint_lean.opcode_category.OpcodeCategory
+| UnsupportedListOp : quint_lean.opcode_category.OpcodeCategory
+| UnsupportedVariant : quint_lean.opcode_category.OpcodeCategory
+| UnsupportedOneOf : quint_lean.opcode_category.OpcodeCategory
+| UnsupportedSetFold : quint_lean.opcode_category.OpcodeCategory
+| UnsupportedActionOp : quint_lean.opcode_category.OpcodeCategory
+| UserDefined : quint_lean.opcode_category.OpcodeCategory
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::{fraktory_tool_decision::quint_lean::opcode_category::OpcodeCategory}::is_supported]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 41:2-53:3
+    Visibility: public -/
+def quint_lean.opcode_category.OpcodeCategory.is_supported
+  (self : quint_lean.opcode_category.OpcodeCategory) : Result Bool := do
+  match self with
+  | quint_lean.opcode_category.OpcodeCategory.Arithmetic => ok true
+  | quint_lean.opcode_category.OpcodeCategory.PartialArithmetic => ok true
+  | quint_lean.opcode_category.OpcodeCategory.Comparison => ok true
+  | quint_lean.opcode_category.OpcodeCategory.Logic => ok true
+  | quint_lean.opcode_category.OpcodeCategory.Conditional => ok true
+  | quint_lean.opcode_category.OpcodeCategory.Collection => ok true
+  | quint_lean.opcode_category.OpcodeCategory.MatchVariant => ok true
+  | quint_lean.opcode_category.OpcodeCategory.UnsupportedRecordOp => ok false
+  | quint_lean.opcode_category.OpcodeCategory.UnsupportedListOp => ok false
+  | quint_lean.opcode_category.OpcodeCategory.UnsupportedVariant => ok false
+  | quint_lean.opcode_category.OpcodeCategory.UnsupportedOneOf => ok false
+  | quint_lean.opcode_category.OpcodeCategory.UnsupportedSetFold => ok false
+  | quint_lean.opcode_category.OpcodeCategory.UnsupportedActionOp => ok false
+  | quint_lean.opcode_category.OpcodeCategory.UserDefined => ok true
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::is_unsupported_action_opcode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 273:0-290:1 -/
+def quint_lean.opcode_category.is_unsupported_action_opcode
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 4#usize [ 116#u8, 104#u8, 101#u8, 110#u8 ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok true
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 114#u8, 101#u8, 112#u8, 115#u8 ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok true
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            101#u8, 120#u8, 112#u8, 101#u8, 99#u8, 116#u8
+            ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 4#usize [ 102#u8, 97#u8, 105#u8, 108#u8 ]))
+        let b3 ← quint_lean.bytes.equal bytes s3
+        if b3
+        then ok true
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 6#usize [
+                97#u8, 115#u8, 115#u8, 101#u8, 114#u8, 116#u8
+                ]))
+          let b4 ← quint_lean.bytes.equal bytes s4
+          if b4
+          then ok true
+          else
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 4#usize [ 110#u8, 101#u8, 120#u8, 116#u8 ]))
+            quint_lean.bytes.equal bytes s5
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::is_unsupported_list_opcode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 248:0-271:1 -/
+def quint_lean.opcode_category.is_unsupported_list_opcode
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 5#usize [ 114#u8, 97#u8, 110#u8, 103#u8, 101#u8 ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok true
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 6#usize [ 97#u8, 112#u8, 112#u8, 101#u8, 110#u8, 100#u8 ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok true
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 104#u8, 101#u8, 97#u8, 100#u8 ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 4#usize [ 116#u8, 97#u8, 105#u8, 108#u8 ]))
+        let b3 ← quint_lean.bytes.equal bytes s3
+        if b3
+        then ok true
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 5#usize [ 115#u8, 108#u8, 105#u8, 99#u8, 101#u8 ]))
+          let b4 ← quint_lean.bytes.equal bytes s4
+          if b4
+          then ok true
+          else
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 9#usize [
+                  114#u8, 101#u8, 112#u8, 108#u8, 97#u8, 99#u8, 101#u8, 65#u8,
+                  116#u8
+                  ]))
+            let b5 ← quint_lean.bytes.equal bytes s5
+            if b5
+            then ok true
+            else
+              let s6 ←
+                lift (Array.to_slice
+                  (Array.make 6#usize [
+                    115#u8, 101#u8, 108#u8, 101#u8, 99#u8, 116#u8
+                    ]))
+              let b6 ← quint_lean.bytes.equal bytes s6
+              if b6
+              then ok true
+              else
+                let s7 ←
+                  lift (Array.to_slice
+                    (Array.make 5#usize [
+                      102#u8, 111#u8, 108#u8, 100#u8, 114#u8
+                      ]))
+                quint_lean.bytes.equal bytes s7
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::is_map_list_record_opcode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 201:0-239:1 -/
+def quint_lean.opcode_category.is_map_list_record_opcode
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ← lift (Array.to_slice (Array.make 3#usize [ 77#u8, 97#u8, 112#u8 ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok true
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 107#u8, 101#u8, 121#u8, 115#u8 ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok true
+    else
+      let s2 ←
+        lift (Array.to_slice (Array.make 3#usize [ 103#u8, 101#u8, 116#u8 ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice (Array.make 3#usize [ 115#u8, 101#u8, 116#u8 ]))
+        let b3 ← quint_lean.bytes.equal bytes s3
+        if b3
+        then ok true
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 3#usize [ 112#u8, 117#u8, 116#u8 ]))
+          let b4 ← quint_lean.bytes.equal bytes s4
+          if b4
+          then ok true
+          else
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 4#usize [ 76#u8, 105#u8, 115#u8, 116#u8 ]))
+            let b5 ← quint_lean.bytes.equal bytes s5
+            if b5
+            then ok true
+            else
+              let s6 ←
+                lift (Array.to_slice
+                  (Array.make 6#usize [
+                    108#u8, 101#u8, 110#u8, 103#u8, 116#u8, 104#u8
+                    ]))
+              let b6 ← quint_lean.bytes.equal bytes s6
+              if b6
+              then ok true
+              else
+                let s7 ←
+                  lift (Array.to_slice
+                    (Array.make 6#usize [
+                      99#u8, 111#u8, 110#u8, 99#u8, 97#u8, 116#u8
+                      ]))
+                let b7 ← quint_lean.bytes.equal bytes s7
+                if b7
+                then ok true
+                else
+                  let s8 ←
+                    lift (Array.to_slice
+                      (Array.make 3#usize [ 110#u8, 116#u8, 104#u8 ]))
+                  let b8 ← quint_lean.bytes.equal bytes s8
+                  if b8
+                  then ok true
+                  else
+                    let s9 ←
+                      lift (Array.to_slice
+                        (Array.make 7#usize [
+                          105#u8, 110#u8, 100#u8, 105#u8, 99#u8, 101#u8, 115#u8
+                          ]))
+                    let b9 ← quint_lean.bytes.equal bytes s9
+                    if b9
+                    then ok true
+                    else
+                      let s10 ←
+                        lift (Array.to_slice
+                          (Array.make 5#usize [
+                            102#u8, 111#u8, 108#u8, 100#u8, 108#u8
+                            ]))
+                      let b10 ← quint_lean.bytes.equal bytes s10
+                      if b10
+                      then ok true
+                      else
+                        let s11 ←
+                          lift (Array.to_slice
+                            (Array.make 3#usize [ 82#u8, 101#u8, 99#u8 ]))
+                        let b11 ← quint_lean.bytes.equal bytes s11
+                        if b11
+                        then ok true
+                        else
+                          let s12 ←
+                            lift (Array.to_slice
+                              (Array.make 5#usize [
+                                102#u8, 105#u8, 101#u8, 108#u8, 100#u8
+                                ]))
+                          quint_lean.bytes.equal bytes s12
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::is_set_or_tuple_opcode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 155:0-199:1 -/
+def quint_lean.opcode_category.is_set_or_tuple_opcode
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice (Array.make 3#usize [ 83#u8, 101#u8, 116#u8 ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok true
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 8#usize [
+          99#u8, 111#u8, 110#u8, 116#u8, 97#u8, 105#u8, 110#u8, 115#u8
+          ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok true
+    else
+      let s2 ← lift (Array.to_slice (Array.make 2#usize [ 105#u8, 110#u8 ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 8#usize [
+              115#u8, 117#u8, 98#u8, 115#u8, 101#u8, 116#u8, 101#u8, 113#u8
+              ]))
+        let b3 ← quint_lean.bytes.equal bytes s3
+        if b3
+        then ok true
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 5#usize [ 117#u8, 110#u8, 105#u8, 111#u8, 110#u8 ]))
+          let b4 ← quint_lean.bytes.equal bytes s4
+          if b4
+          then ok true
+          else
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 9#usize [
+                  105#u8, 110#u8, 116#u8, 101#u8, 114#u8, 115#u8, 101#u8,
+                  99#u8, 116#u8
+                  ]))
+            let b5 ← quint_lean.bytes.equal bytes s5
+            if b5
+            then ok true
+            else
+              let s6 ←
+                lift (Array.to_slice
+                  (Array.make 7#usize [
+                    101#u8, 120#u8, 99#u8, 108#u8, 117#u8, 100#u8, 101#u8
+                    ]))
+              let b6 ← quint_lean.bytes.equal bytes s6
+              if b6
+              then ok true
+              else
+                let s7 ←
+                  lift (Array.to_slice
+                    (Array.make 4#usize [ 115#u8, 105#u8, 122#u8, 101#u8 ]))
+                let b7 ← quint_lean.bytes.equal bytes s7
+                if b7
+                then ok true
+                else
+                  let s8 ←
+                    lift (Array.to_slice
+                      (Array.make 3#usize [ 109#u8, 97#u8, 112#u8 ]))
+                  let b8 ← quint_lean.bytes.equal bytes s8
+                  if b8
+                  then ok true
+                  else
+                    let s9 ←
+                      lift (Array.to_slice
+                        (Array.make 6#usize [
+                          102#u8, 105#u8, 108#u8, 116#u8, 101#u8, 114#u8
+                          ]))
+                    let b9 ← quint_lean.bytes.equal bytes s9
+                    if b9
+                    then ok true
+                    else
+                      let s10 ←
+                        lift (Array.to_slice
+                          (Array.make 6#usize [
+                            102#u8, 111#u8, 114#u8, 97#u8, 108#u8, 108#u8
+                            ]))
+                      let b10 ← quint_lean.bytes.equal bytes s10
+                      if b10
+                      then ok true
+                      else
+                        let s11 ←
+                          lift (Array.to_slice
+                            (Array.make 6#usize [
+                              101#u8, 120#u8, 105#u8, 115#u8, 116#u8, 115#u8
+                              ]))
+                        let b11 ← quint_lean.bytes.equal bytes s11
+                        if b11
+                        then ok true
+                        else
+                          let s12 ←
+                            lift (Array.to_slice
+                              (Array.make 2#usize [ 116#u8, 111#u8 ]))
+                          let b12 ← quint_lean.bytes.equal bytes s12
+                          if b12
+                          then ok true
+                          else
+                            let s13 ←
+                              lift (Array.to_slice
+                                (Array.make 3#usize [ 84#u8, 117#u8, 112#u8 ]))
+                            let b13 ← quint_lean.bytes.equal bytes s13
+                            if b13
+                            then ok true
+                            else
+                              let s14 ←
+                                lift (Array.to_slice
+                                  (Array.make 4#usize [
+                                    105#u8, 116#u8, 101#u8, 109#u8
+                                    ]))
+                              quint_lean.bytes.equal bytes s14
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::is_collection_opcode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 241:0-246:1 -/
+def quint_lean.opcode_category.is_collection_opcode
+  (bytes : Slice Std.U8) : Result Bool := do
+  let b ← quint_lean.opcode_category.is_set_or_tuple_opcode bytes
+  if b
+  then ok true
+  else quint_lean.opcode_category.is_map_list_record_opcode bytes
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::is_logic_opcode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 139:0-153:1 -/
+def quint_lean.opcode_category.is_logic_opcode
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice (Array.make 3#usize [ 97#u8, 110#u8, 100#u8 ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok true
+  else
+    let s1 ← lift (Array.to_slice (Array.make 2#usize [ 111#u8, 114#u8 ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok true
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 7#usize [
+            105#u8, 109#u8, 112#u8, 108#u8, 105#u8, 101#u8, 115#u8
+            ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice (Array.make 3#usize [ 105#u8, 102#u8, 102#u8 ]))
+        let b3 ← quint_lean.bytes.equal bytes s3
+        if b3
+        then ok true
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 3#usize [ 110#u8, 111#u8, 116#u8 ]))
+          quint_lean.bytes.equal bytes s4
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::is_comparison_opcode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 120:0-137:1 -/
+def quint_lean.opcode_category.is_comparison_opcode
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice (Array.make 3#usize [ 105#u8, 108#u8, 116#u8 ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok true
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 105#u8, 108#u8, 116#u8, 101#u8 ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok true
+    else
+      let s2 ←
+        lift (Array.to_slice (Array.make 3#usize [ 105#u8, 103#u8, 116#u8 ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 4#usize [ 105#u8, 103#u8, 116#u8, 101#u8 ]))
+        let b3 ← quint_lean.bytes.equal bytes s3
+        if b3
+        then ok true
+        else
+          let s4 ←
+            lift (Array.to_slice (Array.make 2#usize [ 101#u8, 113#u8 ]))
+          let b4 ← quint_lean.bytes.equal bytes s4
+          if b4
+          then ok true
+          else
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 3#usize [ 110#u8, 101#u8, 113#u8 ]))
+            quint_lean.bytes.equal bytes s5
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::is_arithmetic_opcode]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 107:0-118:1 -/
+def quint_lean.opcode_category.is_arithmetic_opcode
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 4#usize [ 105#u8, 97#u8, 100#u8, 100#u8 ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok true
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 105#u8, 115#u8, 117#u8, 98#u8 ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok true
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 105#u8, 109#u8, 117#u8, 108#u8 ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 7#usize [
+              105#u8, 117#u8, 109#u8, 105#u8, 110#u8, 117#u8, 115#u8
+              ]))
+        quint_lean.bytes.equal bytes s3
+
+/-- [fraktory_tool_decision::quint_lean::opcode_category::{fraktory_tool_decision::quint_lean::opcode_category::OpcodeCategory}::classify_bytes]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/opcode_category.rs', lines 57:2-104:3
+    Visibility: public -/
+def quint_lean.opcode_category.OpcodeCategory.classify_bytes
+  (bytes : Slice Std.U8) :
+  Result quint_lean.opcode_category.OpcodeCategory
+  := do
+  let b ← quint_lean.opcode_category.is_arithmetic_opcode bytes
+  if b
+  then ok quint_lean.opcode_category.OpcodeCategory.Arithmetic
+  else
+    let s ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 105#u8, 100#u8, 105#u8, 118#u8 ]))
+    let b1 ← quint_lean.bytes.equal bytes s
+    if b1
+    then ok quint_lean.opcode_category.OpcodeCategory.PartialArithmetic
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 105#u8, 109#u8, 111#u8, 100#u8 ]))
+      let b2 ← quint_lean.bytes.equal bytes s1
+      if b2
+      then ok quint_lean.opcode_category.OpcodeCategory.PartialArithmetic
+      else
+        let b3 ← quint_lean.opcode_category.is_comparison_opcode bytes
+        if b3
+        then ok quint_lean.opcode_category.OpcodeCategory.Comparison
+        else
+          let b4 ← quint_lean.opcode_category.is_logic_opcode bytes
+          if b4
+          then ok quint_lean.opcode_category.OpcodeCategory.Logic
+          else
+            let s2 ←
+              lift (Array.to_slice
+                (Array.make 3#usize [ 105#u8, 116#u8, 101#u8 ]))
+            let b5 ← quint_lean.bytes.equal bytes s2
+            if b5
+            then ok quint_lean.opcode_category.OpcodeCategory.Conditional
+            else
+              let b6 ← quint_lean.opcode_category.is_collection_opcode bytes
+              if b6
+              then ok quint_lean.opcode_category.OpcodeCategory.Collection
+              else
+                let s3 ←
+                  lift (Array.to_slice
+                    (Array.make 12#usize [
+                      109#u8, 97#u8, 116#u8, 99#u8, 104#u8, 86#u8, 97#u8,
+                      114#u8, 105#u8, 97#u8, 110#u8, 116#u8
+                      ]))
+                let b7 ← quint_lean.bytes.equal bytes s3
+                if b7
+                then ok quint_lean.opcode_category.OpcodeCategory.MatchVariant
+                else
+                  let s4 ←
+                    lift (Array.to_slice
+                      (Array.make 4#usize [ 119#u8, 105#u8, 116#u8, 104#u8 ]))
+                  let b8 ← quint_lean.bytes.equal bytes s4
+                  if b8
+                  then
+                    ok
+                      quint_lean.opcode_category.OpcodeCategory.UnsupportedRecordOp
+                  else
+                    let s5 ←
+                      lift (Array.to_slice
+                        (Array.make 10#usize [
+                          102#u8, 105#u8, 101#u8, 108#u8, 100#u8, 78#u8, 97#u8,
+                          109#u8, 101#u8, 115#u8
+                          ]))
+                    let b9 ← quint_lean.bytes.equal bytes s5
+                    if b9
+                    then
+                      ok
+                        quint_lean.opcode_category.OpcodeCategory.UnsupportedRecordOp
+                    else
+                      let b10 ←
+                        quint_lean.opcode_category.is_unsupported_list_opcode
+                          bytes
+                      if b10
+                      then
+                        ok
+                          quint_lean.opcode_category.OpcodeCategory.UnsupportedListOp
+                      else
+                        let s6 ←
+                          lift (Array.to_slice
+                            (Array.make 7#usize [
+                              118#u8, 97#u8, 114#u8, 105#u8, 97#u8, 110#u8,
+                              116#u8
+                              ]))
+                        let b11 ← quint_lean.bytes.equal bytes s6
+                        if b11
+                        then
+                          ok
+                            quint_lean.opcode_category.OpcodeCategory.UnsupportedVariant
+                        else
+                          let s7 ←
+                            lift (Array.to_slice
+                              (Array.make 5#usize [
+                                111#u8, 110#u8, 101#u8, 79#u8, 102#u8
+                                ]))
+                          let b12 ← quint_lean.bytes.equal bytes s7
+                          if b12
+                          then
+                            ok
+                              quint_lean.opcode_category.OpcodeCategory.UnsupportedOneOf
+                          else
+                            let s8 ←
+                              lift (Array.to_slice
+                                (Array.make 4#usize [
+                                  102#u8, 111#u8, 108#u8, 100#u8
+                                  ]))
+                            let b13 ← quint_lean.bytes.equal bytes s8
+                            if b13
+                            then
+                              ok
+                                quint_lean.opcode_category.OpcodeCategory.UnsupportedSetFold
+                            else
+                              let b14 ←
+                                quint_lean.opcode_category.is_unsupported_action_opcode
+                                  bytes
+                              if b14
+                              then
+                                ok
+                                  quint_lean.opcode_category.OpcodeCategory.UnsupportedActionOp
+                              else
+                                ok
+                                  quint_lean.opcode_category.OpcodeCategory.UserDefined
+
+/-- [fraktory_tool_decision::quint_lean::qualifier_kind::{fraktory_tool_decision::quint_lean::qualifier_kind::QualifierKind}::parse_bytes]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/qualifier_kind.rs', lines 31:2-51:3
+    Visibility: public -/
+def quint_lean.qualifier_kind.QualifierKind.parse_bytes
+  (bytes : Slice Std.U8) : Result quint_lean.qualifier_kind.QualifierKind := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 7#usize [
+        112#u8, 117#u8, 114#u8, 101#u8, 118#u8, 97#u8, 108#u8
+        ]))
+  let b ← quint_lean.bytes.equal bytes s
+  if b
+  then ok quint_lean.qualifier_kind.QualifierKind.PureVal
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 7#usize [
+          112#u8, 117#u8, 114#u8, 101#u8, 100#u8, 101#u8, 102#u8
+          ]))
+    let b1 ← quint_lean.bytes.equal bytes s1
+    if b1
+    then ok quint_lean.qualifier_kind.QualifierKind.PureDef
+    else
+      let s2 ←
+        lift (Array.to_slice (Array.make 3#usize [ 118#u8, 97#u8, 108#u8 ]))
+      let b2 ← quint_lean.bytes.equal bytes s2
+      if b2
+      then ok quint_lean.qualifier_kind.QualifierKind.Val
+      else
+        let s3 ←
+          lift (Array.to_slice (Array.make 3#usize [ 100#u8, 101#u8, 102#u8 ]))
+        let b3 ← quint_lean.bytes.equal bytes s3
+        if b3
+        then ok quint_lean.qualifier_kind.QualifierKind.Def
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 6#usize [
+                97#u8, 99#u8, 116#u8, 105#u8, 111#u8, 110#u8
+                ]))
+          let b4 ← quint_lean.bytes.equal bytes s4
+          if b4
+          then ok quint_lean.qualifier_kind.QualifierKind.Action
+          else
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 6#usize [
+                  110#u8, 111#u8, 110#u8, 100#u8, 101#u8, 116#u8
+                  ]))
+            let b5 ← quint_lean.bytes.equal bytes s5
+            if b5
+            then ok quint_lean.qualifier_kind.QualifierKind.Nondet
+            else
+              let s6 ←
+                lift (Array.to_slice
+                  (Array.make 8#usize [
+                    116#u8, 101#u8, 109#u8, 112#u8, 111#u8, 114#u8, 97#u8,
+                    108#u8
+                    ]))
+              let b6 ← quint_lean.bytes.equal bytes s6
+              if b6
+              then ok quint_lean.qualifier_kind.QualifierKind.Temporal
+              else
+                let s7 ←
+                  lift (Array.to_slice
+                    (Array.make 3#usize [ 114#u8, 117#u8, 110#u8 ]))
+                let b7 ← quint_lean.bytes.equal bytes s7
+                if b7
+                then ok quint_lean.qualifier_kind.QualifierKind.Run
+                else ok quint_lean.qualifier_kind.QualifierKind.Unknown
+
+/-- [fraktory_tool_decision::quint_lean::record_match_verdict::{fraktory_tool_decision::quint_lean::record_match_verdict::RecordMatchVerdict}::is_unique]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/record_match_verdict.rs', lines 17:2-19:3
+    Visibility: public -/
+def quint_lean.record_match_verdict.RecordMatchVerdict.is_unique
+  (self : quint_lean.record_match_verdict.RecordMatchVerdict) :
+  Result Bool
+  := do
+  match self with
+  | quint_lean.record_match_verdict.RecordMatchVerdict.Unique => ok true
+  | quint_lean.record_match_verdict.RecordMatchVerdict.Undeclared => ok false
+  | quint_lean.record_match_verdict.RecordMatchVerdict.Ambiguous => ok false
+
+/-- [fraktory_tool_decision::quint_lean::state_arg_verdict::{fraktory_tool_decision::quint_lean::state_arg_verdict::StateArgVerdict}::is_allowed]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/state_arg_verdict.rs', lines 21:2-23:3
+    Visibility: public -/
+def quint_lean.state_arg_verdict.StateArgVerdict.is_allowed
+  (self : quint_lean.state_arg_verdict.StateArgVerdict) : Result Bool := do
+  match self with
+  | quint_lean.state_arg_verdict.StateArgVerdict.NoState => ok true
+  | quint_lean.state_arg_verdict.StateArgVerdict.PassCurrentState => ok true
+  | quint_lean.state_arg_verdict.StateArgVerdict.ForbiddenReadInPure =>
+    ok false
+  | quint_lean.state_arg_verdict.StateArgVerdict.ForbiddenReadInInit =>
+    ok false
+  | quint_lean.state_arg_verdict.StateArgVerdict.ForbiddenActionAsExpr =>
+    ok false
+
+/-- [fraktory_tool_decision::quint_lean::translation_mode::{fraktory_tool_decision::quint_lean::translation_mode::TranslationMode}::is_action]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/translation_mode.rs', lines 19:2-21:3
+    Visibility: public -/
+def quint_lean.translation_mode.TranslationMode.is_action
+  (self : quint_lean.translation_mode.TranslationMode) : Result Bool := do
+  match self with
+  | quint_lean.translation_mode.TranslationMode.Pure => ok false
+  | quint_lean.translation_mode.TranslationMode.Read => ok false
+  | quint_lean.translation_mode.TranslationMode.Step => ok true
+  | quint_lean.translation_mode.TranslationMode.Init => ok true
+
+/-- [fraktory_tool_decision::quint_lean::tuple_support_verdict::{fraktory_tool_decision::quint_lean::tuple_support_verdict::TupleSupportVerdict}::is_supported]:
+    Source: 'crates/fraktory-tool-decision/src/quint_lean/tuple_support_verdict.rs', lines 17:2-19:3
+    Visibility: public -/
+def quint_lean.tuple_support_verdict.TupleSupportVerdict.is_supported
+  (self : quint_lean.tuple_support_verdict.TupleSupportVerdict) :
+  Result Bool
+  := do
+  match self with
+  | quint_lean.tuple_support_verdict.TupleSupportVerdict.Unit => ok true
+  | quint_lean.tuple_support_verdict.TupleSupportVerdict.Product => ok true
+  | quint_lean.tuple_support_verdict.TupleSupportVerdict.UnsupportedSingleton
+    =>
+    ok false
+
 /-- [fraktory_tool_decision::req_trace::artifact_kind::ArtifactKind]
     Source: 'crates/fraktory-tool-decision/src/req_trace/artifact_kind.rs', lines 7:0-16:1
     Visibility: public -/

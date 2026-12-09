@@ -1,2 +1,1 @@
 path	issue	alt_verification	reason
-crates/quint-lean/src/	#112	crates/quint-lean/tests/translate.rs	String/Vec/BTreeMap IR translator verified via ITF replay, controls, and quint-lean-mutants

@@ -6,6 +6,8 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktory_tool_decision::quint_lean::{decide_itf_invariant, ItfInvariantVerdict};
+
 use crate::{
   ir::Ty,
   json::Json,
@@ -54,11 +56,21 @@ pub(crate) fn checks(
     for invariant in invariants {
       let recorder = format!("lean_probe_{invariant}");
       // 状態の値は次の状態の記録にある。最後の状態は記録がないので、Quint が全部の状態で不変条件を確かめた実行でだけ真と見る。
-      let holds = match states.get(position + 1).map(|next| next.get(&recorder)) {
-        | Some(Some(Json::Bool(value))) => *value,
-        | Some(_) => return Err(format!("{label} の状態 {} に記録 {recorder} がない", position + 1)),
-        | None if invariants_hold_at_end => true,
-        | None => continue,
+      let next_state = states.get(position + 1);
+      let (has_next_state, recorder_present, recorder_value) = match next_state {
+        | Some(next) => match next.get(&recorder) {
+          | Some(Json::Bool(value)) => (true, true, *value),
+          | _ => (true, false, false),
+        },
+        | None => (false, false, false),
+      };
+      let holds = match decide_itf_invariant(has_next_state, recorder_present, recorder_value, invariants_hold_at_end) {
+        | ItfInvariantVerdict::ExpectTrue => true,
+        | ItfInvariantVerdict::ExpectFalse => false,
+        | ItfInvariantVerdict::MissingRecorder => {
+          return Err(format!("{label} の状態 {} に記録 {recorder} がない", position + 1));
+        },
+        | ItfInvariantVerdict::SkipLastState => continue,
       };
       let state = name(position);
       let value =
