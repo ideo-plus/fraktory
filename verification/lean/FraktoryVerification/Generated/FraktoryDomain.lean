@@ -1146,8 +1146,38 @@ def attractor.stage_status.StageStatus.as_bytes
   | attractor.stage_status.StageStatus.Skipped =>
     ok attractor.stage_status.SKIPPED
 
+/-- [fraktory_domain::attractor::timeout::MS]
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 9:0-9:24 -/
+@[global_simps, irreducible]
+def attractor.timeout.MS : Slice Std.U8 :=
+  Array.to_slice (Array.make 2#usize [ 109#u8, 115#u8 ])
+
+/-- [fraktory_domain::attractor::timeout::S]
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 10:0-10:22 -/
+@[global_simps, irreducible]
+def attractor.timeout.S : Slice Std.U8 :=
+  Array.to_slice (Array.make 1#usize [ 115#u8 ])
+
+/-- [fraktory_domain::attractor::timeout::M]
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 11:0-11:22 -/
+@[global_simps, irreducible]
+def attractor.timeout.M : Slice Std.U8 :=
+  Array.to_slice (Array.make 1#usize [ 109#u8 ])
+
+/-- [fraktory_domain::attractor::timeout::H]
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 12:0-12:22 -/
+@[global_simps, irreducible]
+def attractor.timeout.H : Slice Std.U8 :=
+  Array.to_slice (Array.make 1#usize [ 104#u8 ])
+
+/-- [fraktory_domain::attractor::timeout::D]
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 13:0-13:22 -/
+@[global_simps, irreducible]
+def attractor.timeout.D : Slice Std.U8 :=
+  Array.to_slice (Array.make 1#usize [ 100#u8 ])
+
 /-- [fraktory_domain::attractor::timeout::TimeUnit]
-    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 69:0-75:1 -/
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 106:0-112:1 -/
 @[discriminant isize]
 inductive attractor.timeout.TimeUnit where
 | Millisecond : attractor.timeout.TimeUnit
@@ -1157,7 +1187,7 @@ inductive attractor.timeout.TimeUnit where
 | Day : attractor.timeout.TimeUnit
 
 /-- [fraktory_domain::attractor::timeout::{fraktory_domain::attractor::timeout::TimeUnit}::millis]:
-    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 92:2-100:3 -/
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 147:2-155:3 -/
 def attractor.timeout.TimeUnit.millis
   (self : attractor.timeout.TimeUnit) : Result Std.U64 := do
   match self with
@@ -1168,7 +1198,7 @@ def attractor.timeout.TimeUnit.millis
   | attractor.timeout.TimeUnit.Day => ok 86400000#u64
 
 /-- [fraktory_domain::attractor::timeout::{fraktory_domain::attractor::timeout::TimeUnit}::millis_of]:
-    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 105:2-110:3 -/
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 160:2-165:3 -/
 def attractor.timeout.TimeUnit.millis_of
   (self : attractor.timeout.TimeUnit) (amount : Std.U64) :
   Result (core.result.Result Std.U64
@@ -1181,5 +1211,117 @@ def attractor.timeout.TimeUnit.millis_of
     ok (core.result.Result.Err
       attractor.parse_timeout_error.ParseTimeoutError.Overflow)
   | some millis => ok (core.result.Result.Ok millis)
+
+/-- [fraktory_domain::attractor::timeout::{fraktory_domain::attractor::timeout::TimeUnit}::parse_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 116:2-133:3 -/
+def attractor.timeout.TimeUnit.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result attractor.timeout.TimeUnit
+    attractor.parse_timeout_error.ParseTimeoutError)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then
+    ok (core.result.Result.Err
+      attractor.parse_timeout_error.ParseTimeoutError.MissingUnit)
+  else
+    let b1 ← attractor.bytes.equal bytes attractor.timeout.MS
+    if b1
+    then ok (core.result.Result.Ok attractor.timeout.TimeUnit.Millisecond)
+    else
+      let b2 ← attractor.bytes.equal bytes attractor.timeout.S
+      if b2
+      then ok (core.result.Result.Ok attractor.timeout.TimeUnit.Second)
+      else
+        let b3 ← attractor.bytes.equal bytes attractor.timeout.M
+        if b3
+        then ok (core.result.Result.Ok attractor.timeout.TimeUnit.Minute)
+        else
+          let b4 ← attractor.bytes.equal bytes attractor.timeout.H
+          if b4
+          then ok (core.result.Result.Ok attractor.timeout.TimeUnit.Hour)
+          else
+            let b5 ← attractor.bytes.equal bytes attractor.timeout.D
+            if b5
+            then ok (core.result.Result.Ok attractor.timeout.TimeUnit.Day)
+            else
+              ok (core.result.Result.Err
+                attractor.parse_timeout_error.ParseTimeoutError.UnknownUnit)
+
+/-- [fraktory_domain::attractor::timeout::{fraktory_domain::attractor::timeout::Timeout}::parse_millis_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 38:2-63:3
+    Visibility: public -/
+def attractor.timeout.Timeout.parse_millis_bytes
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result Std.U64
+    attractor.parse_timeout_error.ParseTimeoutError)
+  := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then
+    ok (core.result.Result.Err
+      attractor.parse_timeout_error.ParseTimeoutError.Empty)
+  else
+    let digit_count ← attractor.decimal.leading_digit_count bytes
+    if digit_count = 0#usize
+    then
+      ok (core.result.Result.Err
+        attractor.parse_timeout_error.ParseTimeoutError.NotDecimal)
+    else
+      let amount_digits ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) bytes
+          { «end» := digit_count }
+      let unit_name ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) bytes
+          { start := digit_count }
+      let r ← attractor.timeout.TimeUnit.parse_bytes unit_name
+      match r with
+      | core.result.Result.Ok unit =>
+        let o ← attractor.decimal.decimal_value amount_digits
+        match o with
+        | none =>
+          ok (core.result.Result.Err
+            attractor.parse_timeout_error.ParseTimeoutError.Overflow)
+        | some amount =>
+          let r1 ← attractor.timeout.TimeUnit.millis_of unit amount
+          match r1 with
+          | core.result.Result.Ok millis =>
+            if millis = 0#u64
+            then
+              ok (core.result.Result.Err
+                attractor.parse_timeout_error.ParseTimeoutError.ZeroAmount)
+            else ok r1
+          | core.result.Result.Err _ => ok r1
+      | core.result.Result.Err error => ok (core.result.Result.Err error)
+
+/-- [fraktory_domain::attractor::timeout::{fraktory_domain::attractor::timeout::TimeUnit}::largest_dividing]:
+    Source: 'crates/fraktory-domain/src/attractor/timeout.rs', lines 170:2-182:3 -/
+def attractor.timeout.TimeUnit.largest_dividing
+  (millis : Std.U64) : Result attractor.timeout.TimeUnit := do
+  let i ← attractor.timeout.TimeUnit.millis attractor.timeout.TimeUnit.Day
+  let i1 ← millis % i
+  if i1 = 0#u64
+  then ok attractor.timeout.TimeUnit.Day
+  else
+    let i2 ←
+      attractor.timeout.TimeUnit.millis attractor.timeout.TimeUnit.Hour
+    let i3 ← millis % i2
+    if i3 = 0#u64
+    then ok attractor.timeout.TimeUnit.Hour
+    else
+      let i4 ←
+        attractor.timeout.TimeUnit.millis attractor.timeout.TimeUnit.Minute
+      let i5 ← millis % i4
+      if i5 = 0#u64
+      then ok attractor.timeout.TimeUnit.Minute
+      else
+        let i6 ←
+          attractor.timeout.TimeUnit.millis attractor.timeout.TimeUnit.Second
+        let i7 ← millis % i6
+        if i7 = 0#u64
+        then ok attractor.timeout.TimeUnit.Second
+        else ok attractor.timeout.TimeUnit.Millisecond
 
 end fraktory_domain

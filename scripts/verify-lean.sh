@@ -16,8 +16,11 @@ charon_target_dir="$repo_root/target/charon"
 # （Iterator::find と NonZeroU64 が Aeneas のライブラリで解決できない）。理由と経緯は docs/lean-verification.md。
 domain_start_from=(
   "fraktory_domain::attractor::max_retries::MaxRetries::total_attempts"
+  "fraktory_domain::attractor::timeout::Timeout::parse_millis_bytes"
+  "fraktory_domain::attractor::timeout::TimeUnit::parse_bytes"
   "fraktory_domain::attractor::timeout::TimeUnit::millis"
   "fraktory_domain::attractor::timeout::TimeUnit::millis_of"
+  "fraktory_domain::attractor::timeout::TimeUnit::largest_dividing"
   "{impl core::cmp::Ord for fraktory_domain::attractor::edge_weight::EdgeWeight}"
   "fraktory_domain::attractor::node_id::check_identifier"
   "fraktory_domain::attractor::node_id::NodeId::parse"

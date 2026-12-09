@@ -11,7 +11,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 `crates/fraktory-domain` で変換するのは次の関数です。
 
 - `attractor::max_retries::MaxRetries::total_attempts`
-- `attractor::timeout::TimeUnit::millis` と `TimeUnit::millis_of`
+- `attractor::timeout::Timeout::parse_millis_bytes`、`TimeUnit::parse_bytes`、`TimeUnit::millis`、`TimeUnit::millis_of`、`TimeUnit::largest_dividing`（`Timeout` の `"amount + unit"` バイト列解析・単位解析・単位換算・桁あふれ／ゼロ拒否・最大割切単位選択。中で呼ぶ `attractor::bytes::equal`・`attractor::decimal::leading_digit_count`・`attractor::decimal::decimal_value` も辿られる）
 - `attractor::edge_weight::EdgeWeight` の `Ord` の実装（上位の trait の `PartialOrd` と `PartialEq` も辿られる）
 - `attractor::node_id::check_identifier`（識別子の規則の検査）と `NodeId::parse`
 - `attractor::shape::Shape::handler_type`（形から組み込み handler への対応）
@@ -47,7 +47,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `local_gate::mode::decide`（Fail Closed な実行モード判定）
 - `local_gate::evidence::decide`、`parse_exemption_line`、`has_reserved_val_invariant`（`Lean 対象外` 厳格 4 類パーサ、証拠判定、`val invariant` 予約語検査）
 
-`crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId`・`FidelityMode`・`ReasoningEffort`・`StageStatus`・`BuiltInHandlerType`・`HandlerType`・`CustomHandlerType` 以外の未移行型の `parse` は、`NonZeroU64` や文字列の関数が axiom になるため引き続きプロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は規則の検査をバイト列の `check_identifier` に切り出して証明し、`parse` 本体は中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明します。`FidelityMode`・`ReasoningEffort`・`StageStatus`・`BuiltInHandlerType` はバイト列の `parse_bytes` と `as_bytes`（および内部の `attractor::bytes::equal`）を切り出して標準 3 公理のみで証明し、`HandlerType` は組み込み／独自振り分けを `classify_bytes`、`CustomHandlerType` は独自ハンドラ名の検証を `check_bytes` として切り出して標準 3 公理のみで証明します。外側の `parse(&str)` はこれらバイト列関数へ委譲します。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのも、同じ分け方のためです。
+`crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`NodeId`・`FidelityMode`・`ReasoningEffort`・`StageStatus`・`BuiltInHandlerType`・`HandlerType`・`CustomHandlerType`・`Timeout` 以外の未移行型の `parse` は、文字列の関数が axiom になるため引き続きプロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は規則の検査をバイト列の `check_identifier` に切り出して証明し、`parse` 本体は中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明します。`FidelityMode`・`ReasoningEffort`・`StageStatus`・`BuiltInHandlerType` はバイト列の `parse_bytes` と `as_bytes`（および内部の `attractor::bytes::equal`）を切り出して標準 3 公理のみで証明し、`HandlerType` は組み込み／独自振り分けを `classify_bytes`、`CustomHandlerType` は独自ハンドラ名の検証を `check_bytes` として切り出して標準 3 公理のみで証明します。`Timeout` は `NonZeroU64` を通らない `parse_millis_bytes`・`TimeUnit::parse_bytes`・`TimeUnit::millis`・`TimeUnit::millis_of`・`TimeUnit::largest_dividing` を切り出して標準 3 公理のみで証明し、外側の `parse(&str)`・`parse_bytes(&[u8])`・`Display` はこれらへ委譲します。
 
 検証対象をテストのコードに置く案は採りませんでした。固定している Charon 0.1.332 にはテストのコードだけを変換するオプション（`--test`）がありません。`charon cargo -- --lib --tests` で試したところ、結合テストが使う `quint_connect` や `serde` まで変換対象に入り、LLBC が約33万行になりました。
 
@@ -112,6 +112,9 @@ mise run verify-lean
 | `MaxRetries::total_attempts` | 値は試す回数 + 1 で、1 以上 2^32 以下。u32::MAX でも 4294967296 を返し、桁あふれしない | `MaxRetries.lean` の `total_attempts_spec`、`total_attempts_at_u32_max` |
 | `TimeUnit::millis` | 1単位のミリ秒は、証明の側に書いた仕様の表（1、1000、60000、3600000、86400000）と一致する | `Timeout.lean` の `TimeUnit.millis_spec` |
 | `TimeUnit::millis_of` | 量×単位のミリ秒が u64 に収まるなら `Ok` でその値、収まらないなら必ず `Err(Overflow)` | `Timeout.lean` の `TimeUnit.millis_of_spec` |
+| `TimeUnit::parse_bytes` | 全 5 種の単位（`ms`/`s`/`m`/`h`/`d`）だけを受理し、空入力は `MissingUnit`、表外非空入力は `UnknownUnit` で拒否し、同じ `Ok` 単位を返す 2 入力は等しい（成功パースに対する単射性） | `Timeout.lean` の `TimeUnit.parse_bytes_spec`、`parse_bytes_accepts_known`、`parse_bytes_rejects_empty`、`parse_bytes_rejects_unknown`、`parse_bytes_injective` |
+| `TimeUnit::largest_dividing` | どのミリ秒でも panic せず、割り切る単位のうち最大のものを返し、商×単位ミリ秒が元の値と一致する（正のミリ秒なら商も 1 以上） | `Timeout.lean` の `TimeUnit.largest_dividing_spec`、`largest_dividing_exact_quotient` |
+| `Timeout::parse_millis_bytes` | どのバイト列でも panic せず、空→`Empty`、非数字開始→`NotDecimal`、単位なし→`MissingUnit`、未知単位→`UnknownUnit` の順で単位エラーを数値エラーより優先して判定し（例: `0x` や桁あふれ数値 + `x` は `UnknownUnit`）、有効な単位を認識した後にのみ桁あふれ→`Overflow`、量 0→`ZeroAmount` で拒否し、正当な入力では `1 ≤ ms` かつ `量 × 単位ミリ秒` を返す | `Timeout.lean` の `Timeout.parse_millis_bytes_spec`、`parse_millis_bytes_ok_positive`、`parse_millis_bytes_accepts_valid`、`parse_millis_bytes_rejects_empty`、`parse_millis_bytes_rejects_non_digit_start`、`parse_millis_bytes_rejects_missing_unit`、`parse_millis_bytes_rejects_zero`、`parse_millis_bytes_rejects_overflow`、`parse_millis_bytes_rejects_unknown_unit` |
 | `EdgeWeight` の `Ord::cmp` と `PartialOrd::partial_cmp` | `lt`、`eq`、`gt` は中の i64 の `<`、`=`、`>` と一致する。反射、反対称、推移、全順序。`partial_cmp` は `some (cmp a b)` | `EdgeWeight.lean` の `cmp_spec`、`cmp_refl`、`cmp_antisymm`、`cmp_trans`、`cmp_total`、`partial_cmp_spec` |
 | `node_id::check_identifier` | `Ok` を返すことと、バイト列が `[A-Za-z_][A-Za-z0-9_]*`（ASCII）に合うことは同値（`Ok` なら必ず規則を満たし、規則を満たす入力は必ず `Ok`） | `NodeId.lean` の `check_identifier_spec`（補題 `is_identifier_start_spec`、`is_identifier_continue_spec`、`check_identifier_loop_spec`） |
 | `NodeId::parse` | `as_bytes` が `b` を返し、`String` の `from` が panic しないなら、`Ok` のとき `b` は規則を満たし、`Err` のとき `b` は規則を満たさない。`check_identifier` のエラーはそのまま返す | `NodeId.lean` の `NodeId.parse_spec`、`NodeId.parse_err` |
