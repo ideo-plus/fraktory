@@ -33,16 +33,18 @@ Lean は、ビルドを伴わない証明ファイル1つの検査（`lake env l
 
 ## PR の返信
 
-- PR の返信は、ボットの要約やトップレベルのコメントへの返事も含めて、`gh pr review <N> --comment --body` で書きます。
+- ボットの要約・トップレベルのコメントへの返事や全体のまとめ報告は、`gh pr review <N> --comment --body` で書きます。
+- レビュースレッドへの返信（修正報告および確認返信）は、対象スレッド内への返信（例: GraphQL `addPullRequestReviewThreadReply` 等）で投稿します。修正報告（`対応済み`・`対応しました`・`対処しました`・`修正済み`・`修正しました`・`直しました` で始まる返信）を伴ってレビュースレッドを解決する場合は、必ずその PR のコミット履歴（PR HEAD の祖先または force-push 前の履歴）に含まれる push 済みコミット SHA（7〜40 桁の小文字 16 進数、短縮 7 桁以上またはフル SHA）をスレッド内の返信本文へ明記してから解決します。修正を伴わない確認返信は `確認しました` など修正語以外で書き出して区別します（`merge_group` の `Check resolved threads' fix commits` はスレッド内コメントのみを検査します）。
 - トップレベルで返してしまったときと、スレッドを解決した後は、PR がマージキュー外であることを確認してから `gh workflow run review-thread-resolution.yml -R ideo-plus/fraktory -f pr_number=<N>` を1回流します。トップレベルのコメントとスレッドの解決では、`Check unresolved comments` の評価が走らないためです。詳しくは [docs/takt/README.md](docs/takt/README.md) の「マージ（fraktory-merge）」と [docs/github/merge-queue.md](docs/github/merge-queue.md) にあります。
 
 ## マージキューの運用
 
-- マージキューに入っている PR に対して、`gh workflow run review-thread-resolution.yml` を手動で実行しないでください（`merge_group` 評価と concurrency group で競合し、キュー全体を詰まらせます）。
+- マージキューに入っている PR に対して、`gh workflow run review-thread-resolution.yml` を手動で実行しないでください（`workflow_dispatch` と `merge_group` は concurrency グループが分離されていますが、手動実行は PR HEAD の再評価であって進行中のキューコミット評価にならず、評価整合の乱れや再投入コストを生みます）。
 - `scripts/takt/merge-pr.sh <N>` はキュー外の PR に限って使います。内部で `isInMergeQueue` を確認する前に `review-thread-resolution.yml` を起動するため、実行前に `isInMergeQueue` が `false` であることを確認してください。
-- キュー内の PR を修正するときは、`mergeQueueEntry.state` の確認 → `dequeuePullRequest` でキューから外す → 修正を `push` して `headRefOid` を確認 → レビュー返信・スレッド解決 → キュー外で `review-thread-resolution.yml` を1回実行 → 必須チェックを確認して再投入、の順を守ります。
+- キュー内の PR を修正するときは、`mergeQueueEntry.state` の確認 → `dequeuePullRequest` でキューから外す → 修正を `push` して `headRefOid` を確認 → レビュー返信（修正報告には push 済み SHA を明記）・スレッド解決 → キュー外で `review-thread-resolution.yml` を1回実行 → 必須チェックを確認して再投入、の順を守ります。
 - キュー内 PR の状態は `autoMergeRequest` や `mergeable` ではなく、`isInMergeQueue` と `mergeQueueEntry.state` で確認します。脱落・競合時は別ブランチを作らず元のブランチで直して再投入します。
 - PR の投入作業は `gh pr merge <N> --auto --squash` の設定までで区切り、CI やキューの完了待ちで実行枠を占有しません。同一ファイルを触る並行 PR は `git merge-tree --write-tree` 等で事前に競合を確認し、競合する場合は1本目のマージ後に2本目を追従させます。
+- キュー再編成などで消滅した古い `merge_group` 実行は `Merge Group Sweep`（`.github/workflows/merge-group-sweep.yml`）が自動キャンセルします。`Main PR CI` と `Review Thread Resolution` の `merge_group` 実行は `head_sha` と `run_attempt` で concurrency グループを分離しており、`cancel-in-progress` は `Main PR CI` の `pull_request`（`synchronize`）に限定しています。`push: main` の `CI` は `ci-push-main` で直列化されます。
 - 詳しいルールセット構成と手順は [docs/github/merge-queue.md](docs/github/merge-queue.md) にあります。
 
 ## TAKT の外でも従う規則

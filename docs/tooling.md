@@ -321,7 +321,6 @@ CI は失敗した最初の段で止まるので、#88 の CI では `Review Thr
 最初は、ゲートの崩しを proptest も MBT も捕まえませんでした。5つの結果を独立に選んでいたので、「lean だけが success でない」組がほとんど選ばれなかったためです。proptest は各結果を半分の確率で `success` にし、`workflow.qnt` の `decideGate` は「全部が success」「1つだけが success でない」「自由な組」を同じくらい選ぶように直し、崩した版で両方が落ちることを確かめました。
 
 同じように、`outcomes_follow_the_subscription_and_the_entries` は、空の文字列を真にする崩しで落ちませんでした。節の並びを子の添字が自由な形で作っていたので、並びとして正しいものがほとんど作られず、演算子の性質を確かめる部分が動いていなかったためです。子を10回に9回は前の節に向けるように直し、崩した版で落ちることを確かめました。
-<<<<<<< HEAD
 
 ## 移行の記録（security と週1回の検証）
 
@@ -455,3 +454,35 @@ Ruleset `28901583` は変更せず、既存の必須チェック `Fraktory CI Ga
 - **`lean_changes::relevant` の網羅化**: `crates/<any>/src/**`・`crates/<any>/Cargo.toml`・`tools/<any>/src/**`・`tools/<any>/Cargo.toml`・ルート `Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`・`docs/lean-allowlist.tsv` を Lean 再検証対象に含め、新規クレートやツール・依存変更の素通りを封じます。
 - **`check` ジョブでの必須実行**: `check-qnt-reserved`（全イベント）、`formal-evidence`（`pull_request` では `--since` 基準日時以降の PR 本文、`merge_group` では `pull-requests: read` 権限で `merge_group.base_sha..HEAD` の PR 本文を結合し取得失敗や 0 件＋本番 Rust 変更は exit 2 で Fail Closed）、`mise run check-mutant-definitions`（`cargo xtask mutate-model --check-definitions`、Apalache なしで全 `.mutants.json` の整合と変異後 `quint typecheck` を検証）を `workspace_tests` より前で必須実行します。
 - **`lean` ジョブの公理監査と最終番兵ステップ**: `mise run lean-audit`（`cargo xtask lean-audit`、ローカルは `--kind lean` 保護）で全証明モジュールの依存公理を検査し、`sorryAx`・`Lean.ofReduceBool`・`Lean.trustCompiler`・手書き `axiom`・未登録公理を拒否します。`lean` ジョブの出力 `check-result` は `lean-build`・`lean-audit`・`quint-lean itf` の全完了後に置く最終番兵ステップ `lean_gate` の結果へ統合し、いずれの失敗も `Fraktory CI Gate` で捕捉します。
+
+## Apalache 実行の並列化方針（PR #132・#142）
+
+`cargo xtask verify-model` と `cargo xtask mutate-model` の Apalache 並列数は、`crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs` の `decide_apalache_jobs` で Fail Closed に決定します。
+
+- **GitHub Actions CI 限定（`GITHUB_ACTIONS=true`）**: 既定 3 並列（`DEFAULT_CI_APALACHE_JOBS = 3`、上限 `MAX_CI_APALACHE_JOBS = 3`）で実行します。環境変数 `QUINT_VERIFY_JOBS` で 1〜3 に調整できます。並列実行時は、既存のヒープ指定（`-Xmx` または `-XX:MaxRAMPercentage`）が無い場合に限って既定値 `-Xmx2560m` を付与し、`JVM_ARGS=-Xmx4096m` や `-XX:MaxRAMPercentage` 等の既存設定がある場合はそのまま維持します。
+- **ローカル Mac（`GITHUB_ACTIONS != true`）**: 常に 1 並列固定（`Jobs(1)`）で、`heavy-queue run --kind apalache` の単一スロットで直列実行します。`GITHUB_ACTIONS=true` が未設定のまま `CI=1` や内部ガード環境変数を指定した迂回は終了コード 2 で拒否します。
+
+## 現行 CI ワークフロー構成と Wave 1〜6 の強化
+
+`.github/workflows/` の現行ワークフロー群と、Wave 1〜6 で追加・強化した検査は次のとおりです（マージキュー周りの concurrency 分離と `Check resolved threads' fix commits` の運用規則の正本は [docs/github/merge-queue.md](github/merge-queue.md) にあります）。
+
+| ワークフロー | 実行契機 | 必須 | 主な役割と実装 |
+| --- | --- | --- | --- |
+| `main-pr-ci.yml`（`Main PR CI`） | `pull_request`（`opened`・`synchronize`・`reopened`）、`merge_group` | 必須（`Fraktory CI Gate`） | `ci.yml` を呼び出し、`cargo xtask ci-gate` で必須チェックへ集約。`merge_group` は `head_sha`＋`run_attempt` で concurrency 分離、`cancel-in-progress` は `pull_request` の `synchronize` 限定 |
+| `ci.yml`（`CI`） | `pull_request`（`main` 以外）、`push`（`main`）、`workflow_call`、`workflow_dispatch` | `main-pr-ci.yml` 経由 | `Rust and Quint`、`Quint model mutations`、`Aislop`、`Lean proofs`。`push: main` は `ci-push-main`（`cancel-in-progress: false`、1-running＋1-pending）で直列化 |
+| `review-thread-resolution.yml`（`Review Thread Resolution`） | `pull_request`、`pull_request_review`、`merge_group`、`schedule`（毎日 03:17 JST）、`workflow_dispatch` | 必須（`Check unresolved comments`） | 未解決スレッド評価に加え、`merge_group` 時に `Check resolved threads' fix commits`（`cargo xtask check-thread-fix-commits --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --require-sha-since 2026-12-09T02:00:00Z`）を実行し、3 ジョブの結果を `cargo xtask merge-group-status` で統合 |
+| `merge-group-sweep.yml`（`Merge Group Sweep`、Wave 1 / #117） | `merge_group`（`checks_requested`） | 非必須 | `cargo xtask merge-group-sweep`（判断は `workflow::sweep`）で消滅済み `gh-readonly-queue/...` ブランチの古い `merge_group` 実行を自動キャンセル |
+| `security.yml`（`Security`、Wave 2） | `pull_request`、`push`（`main`）、`schedule`（毎日 12:17 JST、`cron: "17 3 * * *"`）、`workflow_dispatch` | 非必須 | 1 ジョブ直列実行（`trivy`、`timeout-minutes: 20`、80% 枠 16 分）で `vulnerabilities`（`vuln,misconfig`）と `secrets` を走査し、`cargo xtask trivy-summary` で一括集計 |
+| `ignored-tests.yml`（`Ignored tests`、Wave 3a / #129） | `schedule`（毎日 04:31 JST、`cron: "31 19 * * *"`）、`workflow_dispatch`、`workflow_call` | 非必須 | `reasons` ジョブ（`cargo xtask check-ignored-tests --annotate`）が全 `#[ignore]` の理由・参照 issue 状態・[docs/ignored-tests-allowlist.tsv](ignored-tests-allowlist.tsv) の陳腐化を監査し、`run` ジョブが `cargo test --workspace --locked -- --ignored --nocapture` を全件実行 |
+| `requirements-trace-daily.yml`（`Requirements trace daily`、Wave 3b / #133） | `schedule`（毎日 10:17 JST、`cron: "17 1 * * *"`）、`workflow_dispatch` | 非必須 | `main` に対して `cargo xtask requirements-trace-daily` で要求トレーサビリティと Attractor 仕様節照合を実行し、破綻時は自動 issue 起票・更新、回復時は自動クローズ |
+| `bug-pr-mbt.yml`（`Bug PR MBT`、Wave 4 / #135） | `pull_request`、`merge_group`、`workflow_dispatch` | 非必須 | `cargo xtask bug-pr-mbt triage` で非バグ PR を早期スキップし、カットオフ（`SHIFT_LEFT_SINCE=2026-12-09T00:00:00Z`）以降のバグ修正 PR は `cargo xtask bug-pr-mbt judge` で shift-left 証跡を検証 |
+| `lean-cache-keepalive.yml`（`Lean Cache Keepalive`） | `schedule`（5日ごと 03:23 JST、`cron: "23 18 */5 * *"`）、`workflow_dispatch` | 非必須 | `ci.yml` を `lean-only: true` で呼び出し、`main` の Lean（mathlib・Aeneas）依存キャッシュが 7 日失効するのを防ぐ |
+| `verification-weekly.yml`（`Verification Weekly`） | `schedule`（毎週月曜 02:41 JST、`cron: "41 17 * * 0"` / UTC 日曜 17:41）、`workflow_dispatch` | 非必須 | `schedule` では前回実行から `main` が進んだ場合のみランダム種 MBT・Veil 全状態検査・変異検査・キャッシュなし Lean 検証を実行。`workflow_dispatch` 手動実行では `main` の更新有無にかかわらず深い検査（`required` ジョブ経由の必須 CI と変異検査を含む）を実行する。自動 issue 起票（`report` ジョブ）は `schedule` 実行限定で、`workflow_dispatch` 手動実行の失敗では issue を作成しないため実行結果で直接確認する |
+
+### `ci.yml` の追加検査と手動実行（Wave 6 / PR #149）
+
+- **`no_std` クロスビルド検査**: `check` ジョブ内の `Cargo check (no_std, thumbv7em-none-eabi)` で `RUSTFLAGS=-D warnings` を付け、`fraktory-domain`・`fraktory-tool-decision`・`quint-lean` の `--target thumbv7em-none-eabi --no-default-features` ビルドを検証します（`workflow_dispatch` で `jobs=lean`・`aislop`・`qnt-mutants` を選んだ場合は `check` ジョブごと省略されるため、実行には `jobs=all` または `jobs=check` が必要です）。
+- **`syn-check:` 抑制コメント禁止と base 差分検査**: `check` ジョブ内の `Syn-check suppression and base guard`（`cargo xtask syn-check-guard`）が `crates/` 配下の `syn-check:` 抑制コメントを禁止し、現行の `scripts/syn-check.sh` と base コミットの `scripts/syn-check.sh` の両方で `crates/` を検査します（`pull_request`・`merge_group`・`push`・`workflow_dispatch` の 4 イベント対応）。
+- **80% 時間枠マージン警告**: `Check job time margin (80% budget)`（`cargo xtask ci-time-margin`）が、`check` ジョブの経過時間が `timeout-minutes`（25 分）の 80%（1,200 秒）を超えた場合に `::warning::` を出します。
+- **`merge_group` の第 1 親検証**: `Verify merge group head`（`cargo xtask ci-checkout merge-group`）は `merge_group.head_sha` の一致に加え、`merge_group.base_sha` が `HEAD` の第 1 親系列上にあることを検証します。
+- **`workflow_dispatch` の入力**: `inputs.jobs`（`all`・`check`・`aislop`・`lean`・`qnt-mutants`）で単一ジョブのみを手動実行でき、`inputs.syn-check-base` で `syn-check-guard` の基準コミットを指定できます（空なら base 比較をスキップ）。`no_std` クロスビルド検査と `syn-check-base` 比較はいずれも `check` ジョブ限定のため、`jobs=lean`・`aislop`・`qnt-mutants` では省略され、実行には `jobs=all` または `jobs=check` が必要です。
