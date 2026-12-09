@@ -6,9 +6,10 @@
 //! the headings that quint-connect 0.1.2 and the drivers print, so the command reads them as it reads the real ones.
 
 use std::{
+  collections::HashSet,
   env, fs,
   os::unix::fs::PermissionsExt,
-  path::PathBuf,
+  path::{Path, PathBuf},
   process::{Command, Output},
 };
 
@@ -120,16 +121,44 @@ impl Repo {
     Repo { dir }
   }
 
-  fn run(&self, args: &[&str]) -> Output {
+  fn cmd(&self, args: &[&str]) -> Command {
     let path = format!("{}:{}", self.dir.join("bin").display(), env::var("PATH").unwrap_or_default());
-    Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    cmd
       .args(args)
       .current_dir(&self.dir)
       .env("PATH", path)
-      .env("GITHUB_ACTIONS", "true")
+      .env_remove("CI")
+      .env_remove("GITHUB_ACTIONS")
       .env_remove("FRAKTORY_HEAVY_QUEUE")
-      .output()
-      .expect("xtask runs")
+      .env_remove("HEAVY_QUEUE_HELD")
+      .env_remove("FRAKTORY_APALACHE_SLOT")
+      .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
+      .env_remove("QUINT_VERIFY_JOBS")
+      .env_remove("QUINT_HOME")
+      .env_remove("JVM_ARGS");
+    cmd
+  }
+
+  fn run(&self, args: &[&str]) -> Output {
+    let mut cmd = self.cmd(args);
+    cmd.env("GITHUB_ACTIONS", "true");
+    cmd.output().expect("xtask runs")
+  }
+
+  fn write_quint_stub(&self, body: &str) {
+    let path = self.dir.join("bin/quint");
+    fs::write(&path, body).expect("custom quint stub is written");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("custom quint stub is executable");
+  }
+
+  fn create_cached_home(&self) -> PathBuf {
+    let home = self.dir.join("cached-home");
+    let apalache_bin = home.join(".quint/apalache-dist-test/apalache/bin/apalache-mc");
+    fs::create_dir_all(apalache_bin.parent().expect("parent")).expect("apalache dir created");
+    fs::write(&apalache_bin, "#!/bin/sh\nexit 0\n").expect("apalache-mc created");
+    fs::set_permissions(&apalache_bin, fs::Permissions::from_mode(0o755)).expect("apalache-mc executable");
+    home
   }
 }
 
@@ -140,15 +169,27 @@ fn text(bytes: &[u8]) -> String {
 #[test]
 fn mutants_rejected_at_the_declared_invariants_and_divergence_pass() {
   let repo = Repo::new("rejected", SPEC, &definition(&rejected_mutants()));
-  let output = repo.run(&["mutate-model", "def.json"]);
-  assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-  assert_eq!(
-    text(&output.stdout),
-    "action の出現回数（seed 42、32 本 × 16 手）:\n  init: 1\n  a: 1\n  b: 1\n\
+  let expected_prefix = "action の出現回数（seed 42、32 本 × 16 手）:\n  init: 1\n  a: 1\n  b: 1\n\
      拒否できた: m1（違反 [i1]、MBT の食い違い a/f1）\n\
      拒否できた: m2（違反 [i1, i2]、MBT の食い違い b/f2）\n\
      拒否できた: m3（違反 []、MBT の食い違い a/parse）\n\
-     自己検査: 対照1、1b、2、3、4 はどれも期待どおり「拒否できない」か「定義の誤り」と判定された\n"
+     自己検査: 対照1、1b、2、3、4 はどれも期待どおり「拒否できない」か「定義の誤り」と判定された\n";
+
+  // Serial mode (QUINT_VERIFY_JOBS=1) preserves exact line-for-line output.
+  let mut serial_cmd = repo.cmd(&["mutate-model", "def.json"]);
+  serial_cmd.env("GITHUB_ACTIONS", "true").env("QUINT_VERIFY_JOBS", "1");
+  let serial_output = serial_cmd.output().expect("xtask runs");
+  assert_eq!(serial_output.status.code(), Some(0), "{}", text(&serial_output.stderr));
+  assert_eq!(text(&serial_output.stdout), expected_prefix);
+
+  // Parallel CI mode (default 3 jobs) preserves deterministic definition order and appends the summary line.
+  let output = repo.run(&["mutate-model", "def.json"]);
+  assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+  let stdout = text(&output.stdout);
+  let rest = stdout.strip_prefix(expected_prefix).unwrap_or_else(|| panic!("unexpected stdout:\n{stdout}"));
+  assert!(
+    rest.starts_with("mutate-model: 並列数 3、変異 3 件・不変条件検査 6 件（") && rest.ends_with("s）\n"),
+    "unexpected summary line: {rest:?}"
   );
 }
 
@@ -415,4 +456,408 @@ fn nondet_picks_containing_markers_do_not_shadow_real_mbt_failure() {
   let stdout = text(&output.stdout);
   assert!(stdout.contains("拒否できた: m1（違反 [i1, i2]、MBT の食い違い a/f1）"), "stdout:\n{stdout}");
   assert!(stdout.contains("拒否できた: m2（違反 [i1]、MBT の食い違い a/parse）"), "stdout:\n{stdout}");
+}
+
+#[test]
+fn github_actions_parallel_fails_when_one_mutant_survives_among_passing_mutants() {
+  let mutants = vec![
+    mutant(1, "VIOLATE-i1 MBT-DIVERGE-a-f1", &["i1"], "a", "f1"),
+    // m2 declares i1 and i2, but only violates i1 (survived / mis-passed).
+    mutant(2, "VIOLATE-i1 MBT-DIVERGE-b-f2", &["i1", "i2"], "b", "f2"),
+    mutant(3, "MBT-PARSE-a", &[], "a", "parse"),
+  ];
+  let repo = Repo::new("ci-parallel-one-survivor", SPEC, &definition(&mutants));
+  let home = repo.create_cached_home();
+  let mut cmd = repo.cmd(&["mutate-model", "def.json"]);
+  cmd.env("GITHUB_ACTIONS", "true").env("HOME", &home);
+  let output = cmd.output().expect("xtask runs");
+  assert_eq!(output.status.code(), Some(1), "stderr: {}", text(&output.stderr));
+  let stdout = text(&output.stdout);
+  let m1 = stdout.find("拒否できた: m1（違反 [i1]、MBT の食い違い a/f1）").expect("m1 line");
+  let m2 = stdout.find("拒否できない: m2（違反 [i1]、MBT の食い違い b/f2）").expect("m2 line");
+  let m3 = stdout.find("拒否できた: m3（違反 []、MBT の食い違い a/parse）").expect("m3 line");
+  assert!(m1 < m2 && m2 < m3, "output must stay in deterministic definition order:\n{stdout}");
+  let stderr = text(&output.stderr);
+  assert!(stderr.contains("違反した不変条件 [i1] が宣言 [i1, i2] と一致しない"), "stderr:\n{stderr}");
+}
+
+#[test]
+fn github_actions_parallel_fails_on_process_crash_signal_and_timeout_even_when_others_succeed() {
+  let cases = [
+    ("crash", "CRASH", "違反の報告なしに失敗した（終了コード 1）"),
+    ("timeout", "TIMEOUT", "時間切れになった（終了コード 124）"),
+    ("signal", "SIGNAL", "シグナル 9 で異常終了した"),
+  ];
+
+  for (name, mode, expected_err) in cases {
+    let repo = Repo::new(&format!("ci-parallel-{name}"), SPEC, &definition(&rejected_mutants()));
+    let home = repo.create_cached_home();
+    repo.write_quint_stub(
+      r#"#!/bin/sh
+cmd=$1; shift
+case "$cmd" in
+  run)
+    out=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in --out-itf) out=$2; shift 2 ;; --*) shift 2 ;; *) spec=$1; shift ;; esac
+    done
+    file=$(printf '%s' "$out" | sed 's/{seq}/0/')
+    states=$(for a in $(sed -n 's/^ACTIONS \(.*\)$/\1/p' "$spec"); do printf '{"mbt::actionTaken":"%s"},' "$a"; done)
+    printf '{"states":[%s]}' "${states%,}" >"$file" ;;
+  typecheck)
+    exit 0 ;;
+  verify)
+    inv=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in --invariant) inv=$2; shift 2 ;; --*) shift 2 ;; *) spec=$1; shift ;; esac
+    done
+    if grep -q "MBT-DIVERGE-b-f2" "$spec" && [ "$inv" = "i2" ]; then
+      case "$FAIL_MODE" in
+        CRASH) echo "unexpected apalache crash" >&2; exit 1 ;;
+        TIMEOUT) echo "timed out" >&2; exit 124 ;;
+        SIGNAL) echo "[violation] partial output before OOM"; kill -9 $$ ;;
+      esac
+    fi
+    grep -q "VIOLATE-$inv\b" "$spec" && { echo "[violation] Found an issue"; exit 1; }
+    echo "[ok] No violation found" ;;
+  *) exit 2 ;;
+esac
+"#,
+    );
+
+    let mut cmd = repo.cmd(&["mutate-model", "def.json"]);
+    cmd.env("GITHUB_ACTIONS", "true").env("HOME", &home).env("FAIL_MODE", mode);
+    let output = cmd.output().expect("xtask runs");
+    assert_eq!(output.status.code(), Some(1), "case {name} stderr: {}", text(&output.stderr));
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("m2: quint verify --invariant i2"), "case {name} stderr missing task id:\n{stderr}");
+    assert!(stderr.contains(expected_err), "case {name} stderr missing {expected_err:?}:\n{stderr}");
+  }
+}
+
+#[test]
+fn local_environment_stays_serial_and_rejects_spoofed_ci_or_invalid_jobs() {
+  let repo = Repo::new("local-serial-and-reject", SPEC, &definition(&rejected_mutants()));
+  let log = repo.dir.join("hq.log");
+  let hq = repo.dir.join("bin/heavy-queue");
+  fs::write(
+    &hq,
+    "#!/bin/sh\n\
+     if [ -n \"${HEAVY_QUEUE_HELD:-}\" ]; then\n\
+       printf 'held:%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
+     else\n\
+       printf 'new:%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
+       export HEAVY_QUEUE_HELD=\"stub-apalache-ticket\"\n\
+     fi\n\
+     while [ $# -gt 0 ]; do\n\
+       if [ \"$1\" = \"--\" ]; then shift; break; fi\n\
+       shift\n\
+     done\n\
+     exec \"$@\"\n",
+  )
+  .expect("heavy-queue stub");
+  fs::set_permissions(&hq, fs::Permissions::from_mode(0o755)).expect("heavy-queue exec");
+  let timeout_stub = repo.dir.join("bin/timeout");
+  fs::write(&timeout_stub, "#!/bin/sh\nshift\nexec \"$@\"\n").expect("timeout stub");
+  fs::set_permissions(&timeout_stub, fs::Permissions::from_mode(0o755)).expect("timeout exec");
+
+  // 1. Local with QUINT_VERIFY_JOBS=3 must stay serial (1 outer ticket, no --server-endpoint).
+  let mut local_cmd = repo.cmd(&["mutate-model", "def.json"]);
+  local_cmd.env("FRAKTORY_HEAVY_QUEUE", &hq).env("HQ_LOG", &log).env("QUINT_VERIFY_JOBS", "3");
+  let local_out = local_cmd.output().expect("xtask runs");
+  assert_eq!(local_out.status.code(), Some(0), "stderr: {}", text(&local_out.stderr));
+  let calls = fs::read_to_string(&log).expect("hq log");
+  assert_eq!(calls.lines().filter(|l| l.starts_with("new:")).count(), 1, "log:\n{calls}");
+  assert_eq!(calls.lines().filter(|l| l.starts_with("held:")).count(), 6, "log:\n{calls}");
+  assert!(!calls.contains("--server-endpoint"), "local serial path must not use parallel endpoints:\n{calls}");
+
+  // 2. Spoofed CI=1 or GITHUB_ACTIONS=false + CI=true must fail closed with exit code 2 without invoking heavy-queue.
+  let _ = fs::remove_file(&log);
+  for (ga, ci) in [(None, "1"), (Some("false"), "true")] {
+    let mut spoof_cmd = repo.cmd(&["mutate-model", "def.json"]);
+    spoof_cmd.env("FRAKTORY_HEAVY_QUEUE", &hq).env("HQ_LOG", &log).env("CI", ci).env("QUINT_VERIFY_JOBS", "3");
+    if let Some(ga_val) = ga {
+      spoof_cmd.env("GITHUB_ACTIONS", ga_val);
+    }
+    let spoof_out = spoof_cmd.output().expect("xtask runs");
+    assert_eq!(spoof_out.status.code(), Some(2), "stderr: {}", text(&spoof_out.stderr));
+    assert!(!log.exists(), "spoofed CI must not invoke heavy-queue");
+  }
+
+  // 3. Invalid QUINT_VERIFY_JOBS fails closed with exit code 2 both locally and in CI.
+  for bad in ["0", "-1", "abc"] {
+    let mut ci_cmd = repo.cmd(&["mutate-model", "def.json"]);
+    ci_cmd.env("GITHUB_ACTIONS", "true").env("QUINT_VERIFY_JOBS", bad);
+    assert_eq!(ci_cmd.output().expect("xtask runs").status.code(), Some(2), "bad CI jobs={bad}");
+
+    let mut loc_cmd = repo.cmd(&["mutate-model", "def.json"]);
+    loc_cmd.env("FRAKTORY_HEAVY_QUEUE", &hq).env("QUINT_VERIFY_JOBS", bad);
+    assert_eq!(loc_cmd.output().expect("xtask runs").status.code(), Some(2), "bad local jobs={bad}");
+  }
+}
+
+#[test]
+fn github_actions_cache_miss_warms_up_serially_and_fails_closed_on_first_failure() {
+  // 1. Cache miss success: task 0 (m1, i1) finishes before any other task starts.
+  let miss_repo = Repo::new("ci-cache-miss-ok", SPEC, &definition(&rejected_mutants()));
+  let empty_home = miss_repo.dir.join("empty-home");
+  fs::create_dir_all(&empty_home).expect("empty home");
+  let timeline = miss_repo.dir.join("timeline.log");
+  miss_repo.write_quint_stub(
+    r#"#!/bin/sh
+cmd=$1; shift
+case "$cmd" in
+  run)
+    out=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in --out-itf) out=$2; shift 2 ;; --*) shift 2 ;; *) spec=$1; shift ;; esac
+    done
+    file=$(printf '%s' "$out" | sed 's/{seq}/0/')
+    states=$(for a in $(sed -n 's/^ACTIONS \(.*\)$/\1/p' "$spec"); do printf '{"mbt::actionTaken":"%s"},' "$a"; done)
+    printf '{"states":[%s]}' "${states%,}" >"$file" ;;
+  typecheck) exit 0 ;;
+  verify)
+    inv=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in --invariant) inv=$2; shift 2 ;; --*) shift 2 ;; *) spec=$1; shift ;; esac
+    done
+    tag="other"
+    if grep -q "MBT-DIVERGE-a-f1" "$spec"; then tag="m1-$inv"; fi
+    printf 'START:%s\n' "$tag" >> "$TIMELINE"
+    if [ "$tag" = "m1-i1" ]; then sleep 0.2; fi
+    printf 'END:%s\n' "$tag" >> "$TIMELINE"
+    grep -q "VIOLATE-$inv\b" "$spec" && { echo "[violation] Found an issue"; exit 1; }
+    echo "[ok] No violation found" ;;
+  *) exit 2 ;;
+esac
+"#,
+  );
+
+  let mut miss_cmd = miss_repo.cmd(&["mutate-model", "def.json"]);
+  miss_cmd.env("GITHUB_ACTIONS", "true").env("HOME", &empty_home).env("TIMELINE", &timeline);
+  let miss_out = miss_cmd.output().expect("xtask runs");
+  assert_eq!(miss_out.status.code(), Some(0), "stderr: {}", text(&miss_out.stderr));
+  let log = fs::read_to_string(&timeline).expect("read timeline");
+  let lines: Vec<&str> = log.lines().collect();
+  assert_eq!(lines.first().copied(), Some("START:m1-i1"), "timeline:\n{log}");
+  assert_eq!(lines.get(1).copied(), Some("END:m1-i1"), "first task must finish before fan-out:\n{log}");
+
+  // 2. Cache miss first-task failure: Fail Closed immediately without launching subsequent tasks.
+  let fail_repo = Repo::new("ci-cache-miss-fail", SPEC, &definition(&rejected_mutants()));
+  let fail_home = fail_repo.dir.join("empty-home");
+  fs::create_dir_all(&fail_home).expect("empty home");
+  let calls_log = fail_repo.dir.join("verify-calls.log");
+  fail_repo.write_quint_stub(
+    r#"#!/bin/sh
+cmd=$1; shift
+case "$cmd" in
+  run)
+    out=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in --out-itf) out=$2; shift 2 ;; --*) shift 2 ;; *) spec=$1; shift ;; esac
+    done
+    file=$(printf '%s' "$out" | sed 's/{seq}/0/')
+    states=$(for a in $(sed -n 's/^ACTIONS \(.*\)$/\1/p' "$spec"); do printf '{"mbt::actionTaken":"%s"},' "$a"; done)
+    printf '{"states":[%s]}' "${states%,}" >"$file" ;;
+  typecheck) exit 0 ;;
+  verify)
+    printf 'verify-call\n' >> "$CALLS_LOG"
+    echo "jar download failed" >&2
+    exit 1 ;;
+  *) exit 2 ;;
+esac
+"#,
+  );
+
+  let mut fail_cmd = fail_repo.cmd(&["mutate-model", "def.json"]);
+  fail_cmd.env("GITHUB_ACTIONS", "true").env("HOME", &fail_home).env("CALLS_LOG", &calls_log);
+  let fail_out = fail_cmd.output().expect("xtask runs");
+  assert_eq!(fail_out.status.code(), Some(1), "stderr: {}", text(&fail_out.stderr));
+  let verify_calls = fs::read_to_string(&calls_log).expect("read calls log").lines().count();
+  assert_eq!(verify_calls, 1, "cache-miss warmup failure must not launch any subsequent verify tasks");
+
+  // 3. Cache hit: tasks launch concurrently (>= 2 active simultaneously).
+  let hit_repo = Repo::new("ci-cache-hit-parallel", SPEC, &definition(&rejected_mutants()));
+  let cached_home = hit_repo.create_cached_home();
+  let active_dir = hit_repo.dir.join("active");
+  let max_file = hit_repo.dir.join("max-active.log");
+  fs::create_dir_all(&active_dir).expect("active dir");
+  hit_repo.write_quint_stub(
+    r#"#!/bin/sh
+cmd=$1; shift
+case "$cmd" in
+  run)
+    out=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in --out-itf) out=$2; shift 2 ;; --*) shift 2 ;; *) spec=$1; shift ;; esac
+    done
+    file=$(printf '%s' "$out" | sed 's/{seq}/0/')
+    states=$(for a in $(sed -n 's/^ACTIONS \(.*\)$/\1/p' "$spec"); do printf '{"mbt::actionTaken":"%s"},' "$a"; done)
+    printf '{"states":[%s]}' "${states%,}" >"$file" ;;
+  typecheck) exit 0 ;;
+  verify)
+    inv=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in --invariant) inv=$2; shift 2 ;; --*) shift 2 ;; *) spec=$1; shift ;; esac
+    done
+    slot="$ACTIVE_DIR/$$"
+    mkdir "$slot"
+    count=$(ls -1 "$ACTIVE_DIR" | wc -l | tr -d ' ')
+    printf '%s\n' "$count" >> "$MAX_FILE"
+    sleep 0.2
+    rmdir "$slot"
+    grep -q "VIOLATE-$inv\b" "$spec" && { echo "[violation] Found an issue"; exit 1; }
+    echo "[ok] No violation found" ;;
+  *) exit 2 ;;
+esac
+"#,
+  );
+
+  let mut hit_cmd = hit_repo.cmd(&["mutate-model", "def.json"]);
+  hit_cmd
+    .env("GITHUB_ACTIONS", "true")
+    .env("HOME", &cached_home)
+    .env("ACTIVE_DIR", &active_dir)
+    .env("MAX_FILE", &max_file);
+  let hit_out = hit_cmd.output().expect("xtask runs");
+  assert_eq!(hit_out.status.code(), Some(0), "stderr: {}", text(&hit_out.stderr));
+  let max_log = fs::read_to_string(&max_file).expect("read max-active");
+  let max_concurrent = max_log.lines().filter_map(|line| line.trim().parse::<usize>().ok()).max().unwrap_or(0);
+  assert!(
+    max_concurrent >= 2,
+    "expected concurrent execution (>=2) on cache hit, observed max={max_concurrent}\n{max_log}"
+  );
+}
+
+#[test]
+fn github_actions_parallel_isolates_ports_scratch_jvm_args_and_resolves_relative_quint_home() {
+  let repo = Repo::new("ci-parallel-isolation", SPEC, &definition(&rejected_mutants()));
+  let empty_home = repo.dir.join("empty-home");
+  fs::create_dir_all(&empty_home).expect("empty home");
+  let rel_cache = ".quint-cache";
+  let apalache_bin = repo.dir.join(rel_cache).join("apalache-dist-test/apalache/bin/apalache-mc");
+  fs::create_dir_all(apalache_bin.parent().expect("parent")).expect("apalache dir");
+  fs::write(&apalache_bin, "#!/bin/sh\nexit 0\n").expect("apalache-mc");
+  fs::set_permissions(&apalache_bin, fs::Permissions::from_mode(0o755)).expect("apalache-mc exec");
+
+  let records_dir = repo.dir.join("records");
+  fs::create_dir_all(&records_dir).expect("records dir");
+  repo.write_quint_stub(
+    r#"#!/bin/sh
+set -eu
+cmd=$1; shift
+case "$cmd" in
+  run)
+    out=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in --out-itf) out=$2; shift 2 ;; --*) shift 2 ;; *) spec=$1; shift ;; esac
+    done
+    file=$(printf '%s' "$out" | sed 's/{seq}/0/')
+    states=$(for a in $(sed -n 's/^ACTIONS \(.*\)$/\1/p' "$spec"); do printf '{"mbt::actionTaken":"%s"},' "$a"; done)
+    printf '{"states":[%s]}' "${states%,}" >"$file" ;;
+  typecheck) exit 0 ;;
+  verify)
+    inv=; endpoint=; spec=
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --invariant) inv=$2; shift 2 ;;
+        --server-endpoint) endpoint=$2; shift 2 ;;
+        --*) shift 2 ;;
+        *) spec=$1; shift ;;
+      esac
+    done
+    mkdir -p _apalache-out
+    printf 'artifact' > _apalache-out/run.txt
+    printf 'tmp' > "$TMPDIR/run.txt"
+    dir_name="${PWD##*/}"
+    rec="$RECORDS_DIR/${dir_name}.record"
+    printf 'PWD=%s\nTMPDIR=%s\nENDPOINT=%s\nJVM_ARGS=%s\nQUINT_HOME=%s\nSPEC=%s\n' \
+      "$PWD" "$TMPDIR" "$endpoint" "${JVM_ARGS:-}" "${QUINT_HOME:-}" "$spec" > "$rec"
+    grep -q "VIOLATE-$inv\b" "$spec" && { echo "[violation] Found an issue"; exit 1; }
+    echo "[ok] No violation found" ;;
+  *) exit 2 ;;
+esac
+"#,
+  );
+
+  let mut cmd = repo.cmd(&["mutate-model", "def.json"]);
+  cmd
+    .env("GITHUB_ACTIONS", "true")
+    .env("HOME", &empty_home)
+    .env("QUINT_HOME", rel_cache)
+    .env("RECORDS_DIR", &records_dir);
+  let out = cmd.output().expect("xtask runs");
+  assert_eq!(out.status.code(), Some(0), "stderr: {}", text(&out.stderr));
+
+  let expected_qh = repo.dir.join(rel_cache);
+  let expected_qh_str = expected_qh.to_string_lossy();
+  let expected_qh_norm = expected_qh_str.strip_prefix("/private").unwrap_or(&expected_qh_str);
+
+  let mut pwds = HashSet::new();
+  let mut tmpdirs = HashSet::new();
+  let mut endpoints = HashSet::new();
+  let mut count = 0usize;
+
+  for entry in fs::read_dir(&records_dir).expect("read records") {
+    let content = fs::read_to_string(entry.expect("entry").path()).expect("read record");
+    count += 1;
+    let mut pwd = String::new();
+    let mut tmpdir = String::new();
+    let mut endpoint = String::new();
+    let mut jvm_args = String::new();
+    let mut quint_home = String::new();
+    let mut spec = String::new();
+    for line in content.lines() {
+      if let Some(v) = line.strip_prefix("PWD=") {
+        pwd = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("TMPDIR=") {
+        tmpdir = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("ENDPOINT=") {
+        endpoint = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("JVM_ARGS=") {
+        jvm_args = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("QUINT_HOME=") {
+        quint_home = v.to_owned();
+      } else if let Some(v) = line.strip_prefix("SPEC=") {
+        spec = v.to_owned();
+      }
+    }
+    assert!(!pwd.is_empty() && Path::new(&pwd) != repo.dir, "PWD must be isolated scratch: {pwd}");
+    assert!(!Path::new(&pwd).exists(), "scratch dir must be cleaned up after exit: {pwd}");
+    let norm_pwd = pwd.strip_prefix("/private").unwrap_or(&pwd);
+    let norm_tmpdir = tmpdir.strip_prefix("/private").unwrap_or(&tmpdir);
+    assert_eq!(Path::new(norm_tmpdir), Path::new(norm_pwd).join("tmp"), "TMPDIR must be <scratch>/tmp");
+    assert!(endpoint.starts_with("127.0.0.1:"), "expected 127.0.0.1:<port>, got {endpoint}");
+    assert!(jvm_args.contains("-Xmx2560m"), "expected -Xmx2560m in JVM_ARGS, got {jvm_args:?}");
+    assert!(Path::new(&quint_home).is_absolute(), "QUINT_HOME must be absolute, got {quint_home}");
+    let norm_qh = quint_home.strip_prefix("/private").unwrap_or(&quint_home);
+    assert_eq!(norm_qh, expected_qh_norm, "QUINT_HOME must resolve relative to launch cwd");
+    assert!(Path::new(&spec).is_absolute(), "spec path must be absolute, got {spec}");
+    pwds.insert(pwd);
+    tmpdirs.insert(tmpdir);
+    endpoints.insert(endpoint);
+  }
+
+  assert_eq!(count, 6, "expected 6 verify tasks (3 mutants x 2 invariants)");
+  assert_eq!(pwds.len(), 6, "all 6 tasks must have distinct PWDs");
+  assert_eq!(tmpdirs.len(), 6, "all 6 tasks must have distinct TMPDIRs");
+  assert_eq!(endpoints.len(), 6, "all 6 tasks must have distinct ports, got {endpoints:?}");
+  assert!(!repo.dir.join("_apalache-out").exists(), "repo root must not contain _apalache-out");
+
+  // Existing JVM_ARGS with -Xmx must be respected.
+  let _ = fs::remove_dir_all(&records_dir);
+  fs::create_dir_all(&records_dir).expect("recreate records dir");
+  let mut custom_jvm_cmd = repo.cmd(&["mutate-model", "def.json"]);
+  custom_jvm_cmd
+    .env("GITHUB_ACTIONS", "true")
+    .env("HOME", &empty_home)
+    .env("QUINT_HOME", rel_cache)
+    .env("JVM_ARGS", "-Xmx4096m")
+    .env("RECORDS_DIR", &records_dir);
+  let custom_out = custom_jvm_cmd.output().expect("xtask runs");
+  assert_eq!(custom_out.status.code(), Some(0), "stderr: {}", text(&custom_out.stderr));
+  for entry in fs::read_dir(&records_dir).expect("read records") {
+    let content = fs::read_to_string(entry.expect("entry").path()).expect("read record");
+    assert!(content.contains("JVM_ARGS=-Xmx4096m\n"), "existing JVM_ARGS -Xmx must be respected:\n{content}");
+  }
 }

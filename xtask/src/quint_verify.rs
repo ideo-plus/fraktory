@@ -179,32 +179,55 @@ fn enter_kind_slot(kind: &str, guard_env: &str, subcommand: &str, args: &[String
   }
 }
 
-/// Runs all `verify-model` checks under a single `--kind apalache` ticket (or `heavy-queue-quint-verify`
-/// when invoked outside a slot) on local machines, or in parallel (up to 3 workers) on genuine GitHub Actions.
-pub(crate) fn run_verify_model() -> ExitCode {
-  if let Err(code) = enforce_no_local_bypass(Some(APALACHE_SLOT_ENV)) {
-    return code;
-  }
+/// Resolves the allowed Apalache parallelism for `verify-model` / `mutate-model` (Fail Closed).
+pub(crate) fn resolve_apalache_jobs(subcommand: &str) -> Result<u8, ExitCode> {
+  enforce_no_local_bypass(Some(APALACHE_SLOT_ENV))?;
   let requested_jobs = match parse_requested_jobs(env::var_os(JOBS_ENV).as_deref()) {
     | Ok(jobs) => jobs,
     | Err(message) => {
       eprintln!("Fail Closed: {message}");
-      return ExitCode::from(2);
+      return Err(ExitCode::from(2));
     },
   };
-  let github_actions = is_github_actions();
-  let decided_jobs = match decide_apalache_jobs(
-    github_actions,
+  match decide_apalache_jobs(
+    is_github_actions(),
     is_ci_env_set(),
     is_guard_env_spoofed(Some(APALACHE_SLOT_ENV)),
     requested_jobs,
   ) {
-    | ParallelismDecision::Jobs(jobs) => jobs,
+    | ParallelismDecision::Jobs(jobs) => Ok(jobs),
     | ParallelismDecision::Reject(reason) => {
-      eprintln!("Fail Closed: verify-model の実行が拒否されました（{reason:?}）。");
-      return ExitCode::from(2);
+      eprintln!("Fail Closed: {subcommand} の実行が拒否されました（{reason:?}）。");
+      Err(ExitCode::from(2))
     },
+  }
+}
+
+/// Process-level settings resolved once before dispatching parallel `quint verify` workers.
+pub(crate) struct ParallelVerifyEnv {
+  pub(crate) jvm_args: String,
+  pub(crate) quint_home: Option<PathBuf>,
+  pub(crate) apalache_cached: bool,
+}
+
+impl ParallelVerifyEnv {
+  pub(crate) fn from_process_env() -> Self {
+    let jvm_args = jvm_args_with_heap_limit(env::var("JVM_ARGS").ok().as_deref());
+    let quint_home = resolved_quint_home(env::var_os("QUINT_HOME").as_deref());
+    let apalache_cached =
+      has_cached_apalache(quint_home.as_deref().map(Path::as_os_str), env::var_os("HOME").as_deref());
+    Self { jvm_args, quint_home, apalache_cached }
+  }
+}
+
+/// Runs all `verify-model` checks under a single `--kind apalache` ticket (or `heavy-queue-quint-verify`
+/// when invoked outside a slot) on local machines, or in parallel (up to 3 workers) on genuine GitHub Actions.
+pub(crate) fn run_verify_model() -> ExitCode {
+  let decided_jobs = match resolve_apalache_jobs("verify-model") {
+    | Ok(jobs) => jobs,
+    | Err(code) => return code,
   };
+  let github_actions = is_github_actions();
   if let Ok(root) = quint_lean::repository_root() {
     if let Err(message) = evidence::check_reserved_in_dir(&root.join("models")) {
       eprintln!("{message}");
@@ -372,7 +395,7 @@ fn jvm_args_with_heap_limit(existing: Option<&str>) -> String {
   }
 }
 
-fn allocate_distinct_ports(count: usize) -> Result<Vec<u16>, io::Error> {
+pub(crate) fn allocate_distinct_ports(count: usize) -> Result<Vec<u16>, io::Error> {
   let mut listeners = Vec::with_capacity(count);
   let mut ports = Vec::with_capacity(count);
   for _ in 0..count {
@@ -384,15 +407,15 @@ fn allocate_distinct_ports(count: usize) -> Result<Vec<u16>, io::Error> {
   Ok(ports)
 }
 
-struct Scratch {
-  dir: PathBuf,
-  tmp_dir: PathBuf,
+pub(crate) struct Scratch {
+  pub(crate) dir: PathBuf,
+  pub(crate) tmp_dir: PathBuf,
 }
 
 impl Scratch {
-  fn new() -> Result<Self, io::Error> {
+  pub(crate) fn new_with_prefix(prefix: &str) -> Result<Self, io::Error> {
     let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
-    let dir = env::temp_dir().join(format!("fraktory-quint-verify-{}-{seq}", std::process::id()));
+    let dir = env::temp_dir().join(format!("{prefix}{}-{seq}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let tmp_dir = dir.join("tmp");
     fs::create_dir_all(&tmp_dir)?;
@@ -402,6 +425,10 @@ impl Scratch {
       fs::set_permissions(&tmp_dir, fs::Permissions::from_mode(0o700))?;
     }
     Ok(Self { dir, tmp_dir })
+  }
+
+  fn new() -> Result<Self, io::Error> {
+    Self::new_with_prefix("fraktory-quint-verify-")
   }
 }
 
@@ -566,8 +593,7 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
     })
     .collect();
 
-  let jvm_args = jvm_args_with_heap_limit(env::var("JVM_ARGS").ok().as_deref());
-  let quint_home = resolved_quint_home(env::var_os("QUINT_HOME").as_deref());
+  let verify_env = ParallelVerifyEnv::from_process_env();
   let outcomes: Mutex<Vec<Option<TaskOutcome>>> = Mutex::new((0..tasks.len()).map(|_| None).collect());
   let ports = match allocate_distinct_ports(tasks.len()) {
     | Ok(ports) => ports,
@@ -577,10 +603,8 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
     },
   };
 
-  let start_index = if !has_cached_apalache(quint_home.as_deref().map(Path::as_os_str), env::var_os("HOME").as_deref())
-    && !tasks.is_empty()
-  {
-    let first = run_parallel_task(&tasks[0], ports[0], &jvm_args, quint_home.as_deref());
+  let start_index = if !verify_env.apalache_cached && !tasks.is_empty() {
+    let first = run_parallel_task(&tasks[0], ports[0], &verify_env.jvm_args, verify_env.quint_home.as_deref());
     if let Ok(mut guard) = outcomes.lock() {
       guard[0] = Some(first);
     }
@@ -597,8 +621,8 @@ fn run_verify_model_parallel(checks: &[Vec<String>], jobs: u8) -> ExitCode {
     let tasks_ref = &tasks;
     let ports_ref = &ports;
     let outcomes_ref = &outcomes;
-    let jvm_args_ref = jvm_args.as_str();
-    let quint_home_ref = quint_home.as_deref();
+    let jvm_args_ref = verify_env.jvm_args.as_str();
+    let quint_home_ref = verify_env.quint_home.as_deref();
     let next_idx_ref = &next_idx;
     thread::scope(|scope| {
       let mut handles = Vec::with_capacity(worker_count);
