@@ -238,7 +238,7 @@ pub(crate) fn run_verify_model() -> ExitCode {
     .ok()
     .filter(|value| !value.is_empty())
     .unwrap_or_else(|| DEFAULT_MAX_STEPS.to_owned());
-  let checks: [Vec<String>; 10] = [
+  let checks: [Vec<String>; 11] = [
     vec![
       "--max-steps".into(),
       max_steps.clone(),
@@ -301,6 +301,14 @@ pub(crate) fn run_verify_model() -> ExitCode {
       "--invariant".into(),
       "threadFixCommitsInvariant".into(),
       "models/tooling/thread_fix_commits.qnt".into(),
+    ],
+    // req_trace.qnt の手も直前の状態を読まないので、同じく1手で足りる。
+    vec![
+      "--max-steps".into(),
+      "1".into(),
+      "--invariant".into(),
+      "reqTraceInvariant".into(),
+      "models/tooling/req_trace.qnt".into(),
     ],
   ];
   if github_actions && decided_jobs > 1 {

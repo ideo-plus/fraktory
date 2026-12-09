@@ -12,6 +12,7 @@ use std::{
   str::FromStr,
 };
 
+use fraktory_tool_decision::req_trace::{is_running_test, TestAttributesInput};
 use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
 
 #[derive(Debug)]
@@ -72,14 +73,12 @@ impl SourceTokens {
     let Some(start) = tokens.iter().position(|token| token.line > tag_line) else {
       return false;
     };
-    if tokens[start].conditional {
-      return false;
-    }
+    let conditional = tokens[start].conditional;
     let (attributes, next) = outer_attributes(tokens, start);
     if is_function_at(tokens, next) {
-      return runs(&attributes, &["test", "quint_run"]);
+      return runs(conditional, &attributes, &["test", "quint_run"]);
     }
-    is_driver_branch_at(tokens, start) && self.runs_quint_test()
+    !conditional && is_driver_branch_at(tokens, start) && self.runs_quint_test()
   }
 
   /// Whether a function with `#[quint_run]` and without `#[ignore]` is in the file, so that its driver runs. Each run
@@ -88,12 +87,13 @@ impl SourceTokens {
     let tokens = &self.tokens;
     let mut index = 0;
     while index < tokens.len() {
-      if tokens[index].conditional || !matches!(tokens[index].kind, Kind::Attribute { inner: false, .. }) {
+      let conditional = tokens[index].conditional;
+      if !matches!(tokens[index].kind, Kind::Attribute { inner: false, .. }) {
         index += 1;
         continue;
       }
       let (attributes, next) = outer_attributes(tokens, index);
-      if is_function_at(tokens, next) && runs(&attributes, &["quint_run"]) {
+      if is_function_at(tokens, next) && runs(conditional, &attributes, &["quint_run"]) {
         return true;
       }
       index = next;
@@ -102,11 +102,15 @@ impl SourceTokens {
   }
 }
 
-/// Whether the attributes make a test that runs: one of `tests` is there, and nothing can skip or compile out the
-/// function (`#[ignore]`, `#[cfg]`, `#[cfg_attr]`).
-fn runs(attributes: &[&str], tests: &[&str]) -> bool {
-  attributes.iter().any(|path| tests.contains(path))
-    && !attributes.iter().any(|path| matches!(*path, "ignore" | "cfg" | "cfg_attr"))
+/// Delegates running-test attribute evaluation to `fraktory_tool_decision::req_trace::is_running_test`.
+fn runs(conditional: bool, attributes: &[&str], tests: &[&str]) -> bool {
+  is_running_test(TestAttributesInput::new(
+    conditional,
+    attributes.iter().any(|path| tests.contains(path)),
+    attributes.contains(&"ignore"),
+    attributes.contains(&"cfg"),
+    attributes.contains(&"cfg_attr"),
+  ))
 }
 
 /// Whether the line `line` (from 1) of `text` is a line comment of its own: it starts with `//` and is not a doc

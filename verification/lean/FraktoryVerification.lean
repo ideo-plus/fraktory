@@ -15,6 +15,7 @@ import FraktoryVerification.Tooling.Gate
 import FraktoryVerification.Tooling.LocalGate
 import FraktoryVerification.Tooling.MergePr
 import FraktoryVerification.Tooling.MutateModel
+import FraktoryVerification.Tooling.ReqTrace
 import FraktoryVerification.Tooling.SecurityWeekly
 import FraktoryVerification.Tooling.ThreadFixCommits
 import FraktoryVerification.Tooling.Workflow

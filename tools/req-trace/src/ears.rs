@@ -1,50 +1,23 @@
-//! The form of a requirement statement: one Japanese sentence in one of the five EARS templates of
-//! `docs/requirements/README.md`.
+//! Thin formatting wrapper around `fraktory_tool_decision::req_trace` EARS checks.
 
 use std::fmt;
 
-/// The EARS template a requirement names in its `EARS の型` line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EarsType {
-  Ubiquitous,
-  EventDriven,
-  StateDriven,
-  Optional,
-  Unwanted,
+use fraktory_tool_decision::req_trace::check_ears_statement;
+pub use fraktory_tool_decision::req_trace::EarsType;
+
+/// Parses a Japanese EARS template name by delegating to `fraktory_tool_decision`.
+pub fn parse_ears_type(name: &str) -> Option<EarsType> {
+  EarsType::parse_bytes(name.as_bytes())
 }
 
-impl EarsType {
-  const ALL: [Self; 5] = [Self::Ubiquitous, Self::EventDriven, Self::StateDriven, Self::Optional, Self::Unwanted];
-
-  pub fn parse(name: &str) -> Option<Self> {
-    Self::ALL.into_iter().find(|ears| ears.name() == name)
-  }
-
-  const fn name(self) -> &'static str {
-    match self {
-      | Self::Ubiquitous => "常時",
-      | Self::EventDriven => "事象",
-      | Self::StateDriven => "状態",
-      | Self::Optional => "任意の機能",
-      | Self::Unwanted => "望まない振る舞い",
-    }
-  }
-
-  /// The words that end the clause before the system in the template. The ubiquitous template has no such clause.
-  const fn opening(self) -> Option<&'static str> {
-    match self {
-      | Self::Ubiquitous => None,
-      | Self::EventDriven => Some("とき、"),
-      | Self::StateDriven => Some("の間、"),
-      | Self::Optional => Some("を持つ場合、"),
-      | Self::Unwanted => Some("ならば、"),
-    }
-  }
-}
-
-impl fmt::Display for EarsType {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.write_str(self.name())
+/// Japanese display label for `EarsType`.
+pub const fn ears_type_label(ears: EarsType) -> &'static str {
+  match ears {
+    | EarsType::Ubiquitous => "常時",
+    | EarsType::EventDriven => "事象",
+    | EarsType::StateDriven => "状態",
+    | EarsType::Optional => "任意の機能",
+    | EarsType::Unwanted => "望まない振る舞い",
   }
 }
 
@@ -63,48 +36,28 @@ impl fmt::Display for FormProblem {
       | Self::NotOneSentence { full_stops } => write!(f, "の文が1文でない（「。」が {full_stops} 個ある）"),
       | Self::NotShall => write!(f, "の文が「なければならない。」で終わらない"),
       | Self::Parenthetical => write!(f, "の文に括弧の補足がある"),
-      | Self::Opening(ears) => write!(f, "の文の書き出しが EARS の型（{ears}）と合わない"),
+      | Self::Opening(ears) => write!(f, "の文の書き出しが EARS の型（{}）と合わない", ears_type_label(*ears)),
     }
   }
 }
 
-/// Checks the statement against the form. Inline code is left out first, so that a `。` or a parenthesis in a code
-/// span does not count. The opening is checked only when the EARS type is known.
+/// Checks the statement against the form by delegating to `fraktory_tool_decision::req_trace::check_ears_statement`.
 pub fn check(statement: &str, ears: Option<EarsType>) -> Vec<FormProblem> {
-  let prose = without_inline_code(statement);
+  let report = check_ears_statement(statement.as_bytes(), ears);
   let mut problems = Vec::new();
-  let full_stops = prose.matches('。').count();
-  if full_stops != 1 || !prose.ends_with('。') {
-    problems.push(FormProblem::NotOneSentence { full_stops });
+  if report.not_one_sentence {
+    problems.push(FormProblem::NotOneSentence { full_stops: report.full_stops });
   }
-  if !prose.ends_with("なければならない。") {
+  if report.not_shall {
     problems.push(FormProblem::NotShall);
   }
-  if prose.contains(['（', '）', '(', ')']) {
+  if report.parenthetical {
     problems.push(FormProblem::Parenthetical);
   }
-  if let Some(ears) = ears {
-    if !opens_as(&prose, ears) {
+  if report.opening_mismatch {
+    if let Some(ears) = ears {
       problems.push(FormProblem::Opening(ears));
     }
   }
   problems
-}
-
-/// Whether the text before the system (`<システム>は、`) ends its clause with the words of `ears` and of no other
-/// template. The text before the first `は、` holds the opening clause and the system; a list with `、` inside the
-/// opening clause does not move it.
-fn opens_as(prose: &str, ears: EarsType) -> bool {
-  let Some(system_end) = prose.find("は、") else {
-    return false;
-  };
-  let head = &prose[..system_end];
-  EarsType::ALL
-    .into_iter()
-    .filter_map(|other| other.opening().map(|words| (other, words)))
-    .all(|(other, words)| head.contains(words) == (other == ears))
-}
-
-fn without_inline_code(text: &str) -> String {
-  text.split('`').enumerate().map(|(index, part)| if index % 2 == 0 { part } else { "X" }).collect()
 }
