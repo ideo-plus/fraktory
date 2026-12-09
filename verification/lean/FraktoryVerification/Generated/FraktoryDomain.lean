@@ -293,6 +293,44 @@ def attractor.built_in_handler_type.BuiltInHandlerType.as_bytes
   | attractor.built_in_handler_type.BuiltInHandlerType.StackManagerLoop =>
     ok attractor.built_in_handler_type.STACK_MANAGER_LOOP
 
+/-- [fraktory_domain::attractor::parse_custom_handler_type_error::ParseCustomHandlerTypeError]
+    Source: 'crates/fraktory-domain/src/attractor/parse_custom_handler_type_error.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.parse_custom_handler_type_error.ParseCustomHandlerTypeError
+  where
+| Empty : attractor.parse_custom_handler_type_error.ParseCustomHandlerTypeError
+| BuiltInName :
+  attractor.built_in_handler_type.BuiltInHandlerType →
+  attractor.parse_custom_handler_type_error.ParseCustomHandlerTypeError
+
+/-- [fraktory_domain::attractor::custom_handler_type::{fraktory_domain::attractor::custom_handler_type::CustomHandlerType}::check_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/custom_handler_type.rs', lines 19:2-25:3
+    Visibility: public -/
+def attractor.custom_handler_type.CustomHandlerType.check_bytes
+  (bytes : Slice Std.U8) :
+  Result (core.result.Result Unit
+    attractor.parse_custom_handler_type_error.ParseCustomHandlerTypeError)
+  := do
+  let r ←
+    attractor.built_in_handler_type.BuiltInHandlerType.parse_bytes bytes
+  match r with
+  | core.result.Result.Ok built_in =>
+    ok (core.result.Result.Err
+      (attractor.parse_custom_handler_type_error.ParseCustomHandlerTypeError.BuiltInName
+      built_in))
+  | core.result.Result.Err pbihte =>
+    match pbihte with
+    |
+      attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError.Empty
+      =>
+      ok (core.result.Result.Err
+        attractor.parse_custom_handler_type_error.ParseCustomHandlerTypeError.Empty)
+    |
+      attractor.parse_built_in_handler_type_error.ParseBuiltInHandlerTypeError.UnlistedName
+      =>
+      ok (core.result.Result.Ok ())
+
 /-- [fraktory_domain::attractor::edge_weight::EdgeWeight]
     Source: 'crates/fraktory-domain/src/attractor/edge_weight.rs', lines 10:0-10:27
     Visibility: public -/

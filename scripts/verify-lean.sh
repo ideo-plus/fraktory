@@ -30,6 +30,7 @@ domain_start_from=(
   "fraktory_domain::attractor::stage_status::StageStatus::as_bytes"
   "fraktory_domain::attractor::built_in_handler_type::BuiltInHandlerType::parse_bytes"
   "fraktory_domain::attractor::built_in_handler_type::BuiltInHandlerType::as_bytes"
+  "fraktory_domain::attractor::custom_handler_type::CustomHandlerType::check_bytes"
   "fraktory_domain::attractor::handler_type::HandlerType::classify_bytes"
 )
 # ツールの判断のライブラリ。入出力を持たないので、判断の関数をそのまま変換する。組み方は docs/tooling.md。
