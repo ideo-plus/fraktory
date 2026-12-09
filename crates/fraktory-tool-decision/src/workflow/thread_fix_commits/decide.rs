@@ -81,7 +81,7 @@ const fn skip_leading_ws(body: &[u8]) -> usize {
     let b = body[i];
     if b == b' ' || b == b'\t' || b == b'\r' || b == b'\n' {
       i += 1;
-    } else if i + 2 < body.len() && b == 0xE3 && body[i + 1] == 0x80 && body[i + 2] == 0x80 {
+    } else if body.len() - i >= 3 && b == 0xE3 && body[i + 1] == 0x80 && body[i + 2] == 0x80 {
       i += 3;
     } else {
       break;
@@ -91,7 +91,7 @@ const fn skip_leading_ws(body: &[u8]) -> usize {
 }
 
 const fn starts_with_at(body: &[u8], offset: usize, prefix: &[u8]) -> bool {
-  if offset + prefix.len() > body.len() {
+  if offset > body.len() || body.len() - offset < prefix.len() {
     return false;
   }
   let mut i = 0;

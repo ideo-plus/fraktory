@@ -150,4 +150,39 @@ theorem checkFailClosedAndExitCode
         simp [hunr_eq, hviol_eq]
   · simp
 
+@[step]
+theorem skip_leading_ws_spec (body : Slice Std.U8) :
+    workflow.thread_fix_commits.decide.skip_leading_ws body ⦃ r => r.val ≤ body.length ⦄ := by
+  unfold workflow.thread_fix_commits.decide.skip_leading_ws workflow.thread_fix_commits.decide.skip_leading_ws_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => body.length - i.val)
+    (fun (i : Std.Usize) => i.val ≤ body.length)
+  · intro i hi
+    unfold workflow.thread_fix_commits.decide.skip_leading_ws_loop.body
+    step*
+  · scalar_tac
+
+@[step]
+theorem starts_with_at_loop_spec (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8) (i : Std.Usize)
+    (_hb : offset.val + «prefix».length ≤ body.length) (hi : i.val ≤ «prefix».length) :
+    workflow.thread_fix_commits.decide.starts_with_at_loop body offset «prefix» i ⦃ _ => True ⦄ := by
+  unfold workflow.thread_fix_commits.decide.starts_with_at_loop
+  apply loop.spec_decr_nat (fun (idx : Std.Usize) => «prefix».length - idx.val)
+    (fun (idx : Std.Usize) => idx.val ≤ «prefix».length)
+  · intro idx hidx
+    unfold workflow.thread_fix_commits.decide.starts_with_at_loop.body
+    step*
+  · exact hi
+
+@[step]
+theorem starts_with_at_no_panic (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8) :
+    workflow.thread_fix_commits.decide.starts_with_at body offset «prefix» ⦃ _ => True ⦄ := by
+  unfold workflow.thread_fix_commits.decide.starts_with_at
+  step*
+
+/-- `starts_with_fix_word` は任意のバイト列で panic せずに終了する。 -/
+theorem starts_with_fix_word_no_panic (body : Slice Std.U8) :
+    workflow.thread_fix_commits.decide.starts_with_fix_word body ⦃ _ => True ⦄ := by
+  unfold workflow.thread_fix_commits.decide.starts_with_fix_word
+  step*
+
 end fraktory_tool_decision.ThreadFixCommits

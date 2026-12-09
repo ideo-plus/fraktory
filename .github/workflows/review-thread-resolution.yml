@@ -151,6 +151,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
+        id: cache
       - name: Build xtask
         id: build
         run: cargo build --quiet --locked --package xtask
@@ -180,6 +181,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DESCRIPTION: >-
             ${{ steps.checkout.outcome != 'success' && 'The checkout failed before the review state was published.'
+            || steps.cache.outcome != 'success' && 'Restoring the Rust cache failed before the review state was published.'
             || steps.build.outcome != 'success' && 'Building cargo xtask failed before the review state was published.'
             || 'Publishing the review state failed.' }}
         run: |

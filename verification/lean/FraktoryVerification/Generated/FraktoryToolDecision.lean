@@ -11301,9 +11301,9 @@ def workflow.thread_fix_commits.decide.skip_leading_ws_loop.body
           then let i2 ← i + 1#usize
                ok (cont i2)
           else
-            let i2 ← i + 2#usize
-            let i3 := Slice.len body
-            if i2 < i3
+            let i2 := Slice.len body
+            let i3 ← i2 - i
+            if i3 >= 3#usize
             then
               if b = 227#u8
               then
@@ -11311,10 +11311,11 @@ def workflow.thread_fix_commits.decide.skip_leading_ws_loop.body
                 let i5 ← Slice.index_usize body i4
                 if i5 = 128#u8
                 then
-                  let i6 ← Slice.index_usize body i2
-                  if i6 = 128#u8
-                  then let i7 ← i + 3#usize
-                       ok (cont i7)
+                  let i6 ← i + 2#usize
+                  let i7 ← Slice.index_usize body i6
+                  if i7 = 128#u8
+                  then let i8 ← i + 3#usize
+                       ok (cont i8)
                   else ok (done i)
                 else ok (done i)
               else ok (done i)
@@ -11377,14 +11378,18 @@ def workflow.thread_fix_commits.decide.starts_with_at
   (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8) :
   Result Bool
   := do
-  let i := Slice.len «prefix»
-  let i1 ← offset + i
-  let i2 := Slice.len body
-  if i1 > i2
+  let i := Slice.len body
+  if offset > i
   then ok false
   else
-    workflow.thread_fix_commits.decide.starts_with_at_loop body offset
-      «prefix» 0#usize
+    let i1 := Slice.len body
+    let i2 ← i1 - offset
+    let i3 := Slice.len «prefix»
+    if i2 < i3
+    then ok false
+    else
+      workflow.thread_fix_commits.decide.starts_with_at_loop body offset
+        «prefix» 0#usize
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_fix_word]:
     Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 109:0-117:1

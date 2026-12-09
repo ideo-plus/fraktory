@@ -6,7 +6,7 @@
 //! `fraktory_tool_decision::local_gate::evidence::since`. This module is the thin I/O shell.
 
 use std::{
-  collections::HashSet,
+  collections::{HashMap, HashSet},
   env,
   process::{Command, ExitCode, Stdio},
 };
@@ -86,6 +86,13 @@ struct ReviewThread {
   comments: Vec<ThreadComment>,
 }
 
+struct ReplyAnalysis {
+  claims_fix: bool,
+  effective_cited_count: u64,
+  effective_unpushed: Vec<String>,
+  is_clean_rescue: bool,
+}
+
 /// Runs `cargo xtask check-thread-fix-commits`.
 pub(crate) fn run(args: &[String]) -> ExitCode {
   let options = match parse_args(args) {
@@ -159,42 +166,42 @@ fn is_owner_repo(repo: &str) -> bool {
   !owner.is_empty() && !name.is_empty() && !name.contains('/')
 }
 
+fn fail_api_error(message: &str) -> ExitCode {
+  eprintln!("error: {message}");
+  ExitCode::from(decide_check(true, 0, 0).exit_code())
+}
+
 fn run_with_options(options: &Options) -> ExitCode {
   let head = match &options.head {
     | Some(head) => head.clone(),
     | None => match fetch_pr_head(&options.repo, options.pr) {
       | Ok(head) => head,
-      | Err(message) => {
-        eprintln!("error: {message}");
-        return ExitCode::from(decide_check(true, 0, 0).exit_code());
-      },
+      | Err(message) => return fail_api_error(&message),
     },
   };
 
-  if !has_commit(&head, Some(&options.repo)) {
-    eprintln!("error: head {head} を GitHub からも取れない");
-    return ExitCode::from(decide_check(true, 0, 0).exit_code());
+  match has_commit(&head, Some(&options.repo)) {
+    | Ok(true) => {},
+    | Ok(false) => return fail_api_error(&format!("head {head} を GitHub からも取れない")),
+    | Err(message) => return fail_api_error(&message),
   }
 
   let threads = match fetch_threads(&options.repo, options.pr) {
     | Ok(threads) => threads,
-    | Err(message) => {
-      eprintln!("error: {message}");
-      return ExitCode::from(decide_check(true, 0, 0).exit_code());
-    },
+    | Err(message) => return fail_api_error(&message),
   };
 
   let force_pushes = match fetch_force_pushes(&options.repo, options.pr) {
     | Ok(pushes) => pushes,
-    | Err(message) => {
-      eprintln!("error: {message}");
-      return ExitCode::from(decide_check(true, 0, 0).exit_code());
-    },
+    | Err(message) => return fail_api_error(&message),
   };
 
-  let history = PushedHistory::up_to(&head, &force_pushes, Some(&options.repo));
-  let head_short: String = head.chars().take(9).collect();
+  let mut history = match PushedHistory::up_to(&head, &force_pushes, Some(&options.repo)) {
+    | Ok(history) => history,
+    | Err(message) => return fail_api_error(&message),
+  };
 
+  let head_short: String = head.chars().take(9).collect();
   let mut resolved_threads: usize = 0;
   let mut unread_threads: u64 = 0;
   let mut violation_count: u64 = 0;
@@ -213,40 +220,43 @@ fn run_with_options(options: &Options) -> ExitCode {
       );
     }
 
-    for reply in thread.comments.iter().skip(1) {
-      let claims_fix = starts_with_fix_word(reply.body.as_bytes());
-      if reply.is_bot || !claims_fix {
-        let _ = decide_reply(ReplyInput::new(
-          thread.is_resolved,
-          reply.is_bot,
-          claims_fix,
-          0,
-          0,
-          check_since(reply.created_at.as_bytes(), options.require_sha_since.as_bytes()),
-        ));
+    let replies = thread.comments.get(1..).unwrap_or(&[]);
+    let analyses = match analyze_replies(replies, &mut history) {
+      | Ok(analyses) => analyses,
+      | Err(message) => return fail_api_error(&message),
+    };
+
+    for (index, (reply, analysis)) in replies.iter().zip(analyses.iter()).enumerate() {
+      let since_verdict = check_since(reply.created_at.as_bytes(), options.require_sha_since.as_bytes());
+      if reply.is_bot || !analysis.claims_fix {
+        let _ =
+          decide_reply(ReplyInput::new(thread.is_resolved, reply.is_bot, analysis.claims_fix, 0, 0, since_verdict));
         continue;
       }
 
-      let cited = cited_commits(&reply.body, |sha| history.exists(sha));
-      let unpushed: Vec<&String> = cited.iter().filter(|sha| !history.pushed(sha)).collect();
-      let since_verdict = check_since(reply.created_at.as_bytes(), options.require_sha_since.as_bytes());
+      // 同一スレッド内の後続の非 Bot 返信が有効な push 済み SHA のみを引用している場合は、先行返信の不備を救済する。
+      let rescued_by_followup = analyses[index + 1..].iter().any(|later| later.is_clean_rescue);
+      if rescued_by_followup {
+        continue;
+      }
+
       let verdict = decide_reply(ReplyInput::new(
         thread.is_resolved,
         reply.is_bot,
-        claims_fix,
-        u64::try_from(cited.len()).unwrap_or(u64::MAX),
-        u64::try_from(unpushed.len()).unwrap_or(u64::MAX),
+        analysis.claims_fix,
+        analysis.effective_cited_count,
+        u64::try_from(analysis.effective_unpushed.len()).unwrap_or(u64::MAX),
         since_verdict,
       ));
 
       match verdict {
         | ReplyVerdict::Skip | ReplyVerdict::Pass => {},
         | ReplyVerdict::FailUnpushedCommit => {
-          for sha in unpushed {
+          for sha in &analysis.effective_unpushed {
             violation_count += 1;
             eprintln!(
               "error: 解決済みのスレッドの返信が直しの {sha} を引いているが、{head_short} までに push されていない（{}）。\
-               直しを push してから解決し直す（順は 直す→検査→push→返信して解決）",
+               直しを push してから該当返信を編集するか、同一スレッドに有効な SHA を追記して解決し直す（順は 直す→検査→push→返信して解決）",
               reply.url
             );
           }
@@ -255,7 +265,8 @@ fn run_with_options(options: &Options) -> ExitCode {
           violation_count += 1;
           eprintln!(
             "error: 解決済みのスレッドの返信が直しを主張しているが、直しのコミットの SHA を書いていない（{}）。\
-             直しなら push した SHA を書き、説明だけなら「{}」で始める",
+             該当返信を編集して push 済みの SHA を追記するか、同一スレッドに有効な SHA を追記する。\
+             説明だけなら先頭を「{}」で始める",
             reply.url, options.explain_word
           );
         },
@@ -280,36 +291,89 @@ fn run_with_options(options: &Options) -> ExitCode {
   ExitCode::from(verdict.exit_code())
 }
 
-/// Extracts commit SHAs cited by `body`:
-/// - Every lowercase hex token (`[0-9a-f]{7,40}` containing at least one `[a-f]`) in the first sentence
-///   (up to the first `。` or `\n`).
-/// - Every lowercase hex token after the first sentence that `exists` recognizes as a commit of this repository.
-/// - Every all-digit token (`[0-9]{7,40}`) anywhere in `body` that `exists` recognizes as a commit of this repository.
-fn cited_commits<F>(body: &str, mut exists: F) -> Vec<String>
-where
-  F: FnMut(&str) -> bool,
-{
-  let first_sentence = match body.find(['。', '\n']) {
-    | Some(end) => &body[..end],
-    | None => body,
-  };
-  let in_first: HashSet<&str> = scan_alnum_tokens(first_sentence).into_iter().filter(|t| is_hex_sha(t)).collect();
+fn analyze_replies(replies: &[ThreadComment], history: &mut PushedHistory<'_>) -> Result<Vec<ReplyAnalysis>, String> {
+  let mut analyses = Vec::with_capacity(replies.len());
+  for reply in replies {
+    let claims_fix = starts_with_fix_word(reply.body.as_bytes());
+    if reply.is_bot {
+      analyses.push(ReplyAnalysis {
+        claims_fix,
+        effective_cited_count: 0,
+        effective_unpushed: Vec::new(),
+        is_clean_rescue: false,
+      });
+      continue;
+    }
 
-  let mut result = Vec::new();
-  for token in scan_alnum_tokens(body) {
-    if is_hex_sha(token) && (in_first.contains(token) || exists(token)) {
-      result.push(token.to_owned());
+    let cited = cited_commits(&reply.body, |sha| history.exists(sha))?;
+    let mut pushed_count: u64 = 0;
+    let mut existing_unpushed = Vec::new();
+    let mut nonexistent = Vec::new();
+
+    for sha in &cited {
+      if history.pushed(sha)? {
+        pushed_count += 1;
+      } else if history.exists(sha)? {
+        existing_unpushed.push(sha.clone());
+      } else {
+        nonexistent.push(sha.clone());
+      }
     }
+
+    // 同一返信内に有効な push 済み SHA が 1 件以上ある場合、リポジトリに存在しない hex トークン
+    // （例: テスト値 `deadbeef` 等）は未 push コミット扱いしない。実在する未 push コミットは引き続き拒否する。
+    let (effective_cited_count, effective_unpushed) = if pushed_count > 0 {
+      let total = pushed_count.saturating_add(u64::try_from(existing_unpushed.len()).unwrap_or(u64::MAX));
+      (total, existing_unpushed)
+    } else {
+      let mut all_unpushed = existing_unpushed;
+      all_unpushed.extend(nonexistent);
+      (u64::try_from(cited.len()).unwrap_or(u64::MAX), all_unpushed)
+    };
+
+    let is_clean_rescue = pushed_count > 0 && effective_unpushed.is_empty();
+    analyses.push(ReplyAnalysis { claims_fix, effective_cited_count, effective_unpushed, is_clean_rescue });
   }
-  for token in scan_alnum_tokens(body) {
-    if is_all_digits_sha(token) && exists(token) {
-      result.push(token.to_owned());
-    }
-  }
-  result
+  Ok(analyses)
 }
 
-fn scan_alnum_tokens(text: &str) -> Vec<&str> {
+/// Extracts unique commit SHAs cited by `body` (in first-seen order):
+/// - Every lowercase hex token (`[0-9a-f]{7,40}` containing at least one `[a-f]`) in the first sentence
+///   (up to the first `。` or `\n`) that is not part of a `_` or `-` identifier.
+/// - Every lowercase hex token after the first sentence that `exists` recognizes as a commit of this repository.
+/// - Every all-digit token (`[0-9]{7,40}`) anywhere in `body` that `exists` recognizes as a commit of this repository.
+fn cited_commits<F>(body: &str, mut exists: F) -> Result<Vec<String>, String>
+where
+  F: FnMut(&str) -> Result<bool, String>,
+{
+  let trimmed = body.trim_start();
+  let first_sentence = match trimmed.find(['。', '\n']) {
+    | Some(end) => &trimmed[..end],
+    | None => trimmed,
+  };
+  let in_first: HashSet<&str> =
+    scan_sha_candidate_tokens(first_sentence).into_iter().filter(|token| is_hex_sha(token)).collect();
+
+  let mut seen = HashSet::new();
+  let mut result = Vec::new();
+  for token in scan_sha_candidate_tokens(body) {
+    if is_hex_sha(token) && (in_first.contains(token) || exists(token)?) && seen.insert(token.to_owned()) {
+      result.push(token.to_owned());
+    }
+  }
+  for token in scan_sha_candidate_tokens(body) {
+    if is_all_digits_sha(token) && exists(token)? && seen.insert(token.to_owned()) {
+      result.push(token.to_owned());
+    }
+  }
+  Ok(result)
+}
+
+fn is_identifier_connector(byte: u8) -> bool {
+  byte == b'_' || byte == b'-'
+}
+
+fn scan_sha_candidate_tokens(text: &str) -> Vec<&str> {
   let bytes = text.as_bytes();
   let mut tokens = Vec::new();
   let mut i = 0;
@@ -319,7 +383,11 @@ fn scan_alnum_tokens(text: &str) -> Vec<&str> {
       while i < bytes.len() && bytes[i].is_ascii_alphanumeric() {
         i += 1;
       }
-      tokens.push(&text[start..i]);
+      let prev_connector = start > 0 && is_identifier_connector(bytes[start - 1]);
+      let next_connector = i < bytes.len() && is_identifier_connector(bytes[i]);
+      if !prev_connector && !next_connector {
+        tokens.push(&text[start..i]);
+      }
     } else {
       i += 1;
     }
@@ -354,63 +422,114 @@ fn is_all_digits_sha(token: &str) -> bool {
 struct PushedHistory<'a> {
   heads: Vec<String>,
   repo: Option<&'a str>,
+  exists_cache: HashMap<String, bool>,
+  compare_cache: HashMap<(String, String), bool>,
 }
 
 impl<'a> PushedHistory<'a> {
-  fn up_to(head: &str, force_pushes: &[(String, String)], repo: Option<&'a str>) -> Self {
-    Self { heads: history_heads(head, force_pushes, repo), repo }
+  fn up_to(head: &str, force_pushes: &[(String, String)], repo: Option<&'a str>) -> Result<Self, String> {
+    let mut history =
+      Self { heads: vec![head.to_owned()], repo, exists_cache: HashMap::new(), compare_cache: HashMap::new() };
+    history.expand_force_pushes(force_pushes)?;
+    Ok(history)
   }
 
-  fn exists(&self, sha: &str) -> bool {
-    has_commit(sha, self.repo)
-  }
-
-  fn pushed(&self, sha: &str) -> bool {
-    self.exists(sha) && self.heads.iter().any(|known| is_ancestor(sha, known))
-  }
-}
-
-fn history_heads(head: &str, force_pushes: &[(String, String)], repo: Option<&str>) -> Vec<String> {
-  let mut heads = vec![head.to_owned()];
-  let mut pending: Vec<(String, String)> =
-    force_pushes.iter().filter(|(_, after)| has_commit(after, repo)).cloned().collect();
-  let mut grew = true;
-  while grew {
-    grew = false;
-    let mut next_pending = Vec::with_capacity(pending.len());
-    for (before, after) in pending {
-      if heads.iter().any(|known| is_ancestor(&after, known)) && has_commit(&before, repo) {
-        heads.push(before);
-        grew = true;
-      } else {
-        next_pending.push((before, after));
+  fn expand_force_pushes(&mut self, force_pushes: &[(String, String)]) -> Result<(), String> {
+    let mut pending = Vec::new();
+    for (before, after) in force_pushes {
+      if self.exists(after)? {
+        pending.push((before.clone(), after.clone()));
       }
     }
-    pending = next_pending;
+    let mut grew = true;
+    while grew {
+      grew = false;
+      let mut next_pending = Vec::with_capacity(pending.len());
+      for (before, after) in pending {
+        let known_heads = self.heads.clone();
+        let mut reaches_head = false;
+        for known in &known_heads {
+          if self.is_ancestor(&after, known)? {
+            reaches_head = true;
+            break;
+          }
+        }
+        if reaches_head && self.exists(&before)? {
+          self.heads.push(before);
+          grew = true;
+        } else {
+          next_pending.push((before, after));
+        }
+      }
+      pending = next_pending;
+    }
+    Ok(())
   }
-  heads
+
+  fn exists(&mut self, sha: &str) -> Result<bool, String> {
+    if let Some(&cached) = self.exists_cache.get(sha) {
+      return Ok(cached);
+    }
+    let found = has_commit(sha, self.repo)?;
+    self.exists_cache.insert(sha.to_owned(), found);
+    Ok(found)
+  }
+
+  fn is_ancestor(&mut self, rev: &str, of: &str) -> Result<bool, String> {
+    if rev == of {
+      return Ok(true);
+    }
+    if git_commit_exists(rev) && git_commit_exists(of) {
+      return Ok(git_is_ancestor(rev, of));
+    }
+    let key = (rev.to_owned(), of.to_owned());
+    if let Some(&cached) = self.compare_cache.get(&key) {
+      return Ok(cached);
+    }
+    let result = compare_is_ancestor(rev, of, self.repo)?;
+    self.compare_cache.insert(key, result);
+    Ok(result)
+  }
+
+  fn pushed(&mut self, sha: &str) -> Result<bool, String> {
+    if !self.exists(sha)? {
+      return Ok(false);
+    }
+    let known_heads = self.heads.clone();
+    for known in &known_heads {
+      if self.is_ancestor(sha, known)? {
+        return Ok(true);
+      }
+    }
+    Ok(false)
+  }
 }
 
-fn has_commit(rev: &str, repo: Option<&str>) -> bool {
+fn is_not_found_http_error(stderr: &str) -> bool {
+  stderr.contains("HTTP 404") || stderr.contains("HTTP 422")
+}
+
+fn has_commit(rev: &str, repo: Option<&str>) -> Result<bool, String> {
   if git_commit_exists(rev) {
-    return true;
+    return Ok(true);
   }
   let Some(repo) = repo else {
-    return false;
+    return Ok(false);
   };
   let output = Command::new("gh")
     .args(["api", &format!("repos/{repo}/commits/{rev}"), "--jq", ".sha"])
-    .stderr(Stdio::null())
-    .output();
-  let Ok(output) = output else {
-    return false;
-  };
+    .output()
+    .map_err(|error| format!("gh api repos/{repo}/commits/{rev} を起動できない: {error}"))?;
   if !output.status.success() {
-    return false;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if is_not_found_http_error(&stderr) {
+      return Ok(false);
+    }
+    return Err(format!("gh api repos/{repo}/commits/{rev} が失敗した: {}", stderr.trim()));
   }
   let full = String::from_utf8_lossy(&output.stdout).trim().to_owned();
   if full.is_empty() {
-    return false;
+    return Err(format!("gh api repos/{repo}/commits/{rev} が空の SHA を返した"));
   }
   let mut fetch = Command::new("git");
   if let Some(header) = github_auth_header() {
@@ -421,7 +540,31 @@ fn has_commit(rev: &str, repo: Option<&str>) -> bool {
     .stdout(Stdio::null())
     .stderr(Stdio::null())
     .status();
-  git_commit_exists(&full)
+  // git fetch が孤立コミット等で失敗しても、GitHub API がコミット存在を確認済みなので true を返し、
+  // 祖先判定は is_ancestor 内の compare API フォールバックに委ねる。
+  Ok(true)
+}
+
+fn compare_is_ancestor(rev: &str, of: &str, repo: Option<&str>) -> Result<bool, String> {
+  let Some(repo) = repo else {
+    return Ok(false);
+  };
+  let output = Command::new("gh")
+    .args(["api", &format!("repos/{repo}/compare/{rev}...{of}"), "--jq", ".status"])
+    .output()
+    .map_err(|error| format!("gh api repos/{repo}/compare/{rev}...{of} を起動できない: {error}"))?;
+  if !output.status.success() {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if is_not_found_http_error(&stderr) {
+      return Ok(false);
+    }
+    return Err(format!("gh api repos/{repo}/compare/{rev}...{of} が失敗した: {}", stderr.trim()));
+  }
+  match String::from_utf8_lossy(&output.stdout).trim() {
+    | "ahead" | "identical" => Ok(true),
+    | "behind" | "diverged" => Ok(false),
+    | other => Err(format!("gh api repos/{repo}/compare/{rev}...{of} が未知の status を返した: {other:?}")),
+  }
 }
 
 fn github_auth_header() -> Option<String> {
@@ -463,7 +606,7 @@ fn git_commit_exists(rev: &str) -> bool {
     .is_ok_and(|status| status.success())
 }
 
-fn is_ancestor(rev: &str, of: &str) -> bool {
+fn git_is_ancestor(rev: &str, of: &str) -> bool {
   Command::new("git")
     .args(["merge-base", "--is-ancestor", rev, of])
     .stdout(Stdio::null())
@@ -495,15 +638,15 @@ fn fetch_graphql_pages(query: &str, repo: &str, pr: u64) -> Result<Vec<Json>, St
   loop {
     let mut cmd = Command::new("gh");
     cmd.args(["api", "graphql", "-f", &format!("query={query}")]).args([
-      "-F",
+      "-f",
       &format!("owner={owner}"),
-      "-F",
+      "-f",
       &format!("name={name}"),
       "-F",
       &format!("number={pr}"),
     ]);
     if let Some(ref c) = cursor {
-      cmd.args(["-F", &format!("cursor={c}")]);
+      cmd.args(["-f", &format!("cursor={c}")]);
     }
     let output = cmd.output().map_err(|error| format!("gh api graphql を起動できない: {error}"))?;
     if !output.status.success() {
@@ -550,8 +693,10 @@ fn fetch_threads(repo: &str, pr: u64) -> Result<Vec<ReviewThread>, String> {
       .and_then(Json::as_array)
       .ok_or_else(|| "reviewThread.comments に nodes が無い".to_owned())?;
     let total_count = match comments_obj.get("totalCount") {
-      | Some(Json::Number(raw)) => raw.parse::<usize>().unwrap_or(comment_nodes.len()),
-      | _ => comment_nodes.len(),
+      | Some(Json::Number(raw)) => {
+        raw.parse::<usize>().map_err(|_| format!("reviewThread.comments.totalCount が不正です: {raw:?}"))?
+      },
+      | _ => return Err("reviewThread.comments.totalCount が欠損または数値ではありません".to_owned()),
     };
     let mut comments = Vec::with_capacity(comment_nodes.len());
     for comment in comment_nodes {

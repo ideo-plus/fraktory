@@ -7,6 +7,7 @@ use fraktory_tool_decision::{
     ReplyInput, ReplyVerdict,
   },
 };
+use proptest::prelude::*;
 
 #[test]
 fn merge_group_status_requires_all_three_jobs_to_succeed() {
@@ -100,5 +101,62 @@ fn starts_with_fix_word_matches_all_configured_prefixes_and_leading_whitespace()
     ["確認しました（直さない）：既存仕様のため。", "これは対応済みではありません。", "", "   ", "fixed in 1f667e72d"]
   {
     assert!(!starts_with_fix_word(body.as_bytes()), "expected no match for {body:?}");
+  }
+}
+
+proptest! {
+  #[test]
+  fn starts_with_fix_word_matches_reference_on_arbitrary_bytes(bytes in prop::collection::vec(any::<u8>(), 0..96)) {
+    let mut i = 0;
+    while i < bytes.len() {
+      let b = bytes[i];
+      if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
+        i += 1;
+      } else if i + 2 < bytes.len() && b == 0xE3 && bytes[i + 1] == 0x80 && bytes[i + 2] == 0x80 {
+        i += 3;
+      } else {
+        break;
+      }
+    }
+    let rest = &bytes[i..];
+    let expected = ["対応済み", "対応しました", "対処しました", "修正済み", "修正しました", "直しました"]
+      .iter()
+      .any(|word| rest.starts_with(word.as_bytes()));
+    prop_assert_eq!(starts_with_fix_word(&bytes), expected);
+  }
+
+  #[test]
+  fn starts_with_fix_word_accepts_any_leading_ws_and_rejects_truncated_prefixes(
+    ws in prop::collection::vec(
+      prop_oneof![
+        Just(b" ".as_slice()),
+        Just(b"\t".as_slice()),
+        Just(b"\r".as_slice()),
+        Just(b"\n".as_slice()),
+        Just("\u{3000}".as_bytes()),
+      ],
+      0..8
+    ),
+    word_idx in 0usize..6,
+    suffix in prop::collection::vec(any::<u8>(), 0..32),
+  ) {
+    let words = ["対応済み", "対応しました", "対処しました", "修正済み", "修正しました", "直しました"];
+    let word = words[word_idx].as_bytes();
+    let mut full = Vec::new();
+    for chunk in &ws {
+      full.extend_from_slice(chunk);
+    }
+    full.extend_from_slice(word);
+    full.extend_from_slice(&suffix);
+    prop_assert!(starts_with_fix_word(&full));
+
+    for cut in 0..word.len() {
+      let mut truncated = Vec::new();
+      for chunk in &ws {
+        truncated.extend_from_slice(chunk);
+      }
+      truncated.extend_from_slice(&word[..cut]);
+      prop_assert!(!starts_with_fix_word(&truncated));
+    }
   }
 }

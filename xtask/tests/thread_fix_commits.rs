@@ -4,9 +4,11 @@
 //!    `skip_status_for_dependabot: "false"`, and `concurrency` group isolation (`pull_request` / `workflow_dispatch` /
 //!    `merge_group` / `schedule` / `run_attempt`, `cancel-in-progress: false`).
 //! 2. `REQUIRE_SHA_SINCE` cutoff before vs at/after enforcement.
-//! 3. `check-thread-fix-commits` rejection of missing SHA, malformed SHA, unpushed SHA, and unread replies, plus
-//!    acceptance of valid pushed SHAs, force-push chains, explanations, bot replies, and unresolved threads.
-//! 4. `merge-group-status` Fail Closed publication when `fix-commits` fails, is skipped, or is cancelled.
+//! 3. `fix-commits` rejection of missing SHA, malformed SHA, unpushed SHA, and unread replies, plus
+//!    acceptance of valid pushed SHAs, force-push chains, same-thread follow-up rescue, identifier boundaries,
+//!    duplicate SHA deduplication, non-local compare fallback, explanations, bot replies, and unresolved threads.
+//! 4. API failure Fail Closed (exit 2) for head/threads/pushes/commits/compare and missing `totalCount`.
+//! 5. `merge-group-status` Fail Closed publication when `fix-commits` fails, is skipped, or is cancelled.
 
 use std::{
   env, fs,
@@ -52,6 +54,34 @@ if [ "$1" = "api" ] && [ "$2" = "--method" ] && [ "$3" = "POST" ]; then
   exit 0
 fi
 if [ "$1" = "api" ]; then
+  case "$2" in
+    repos/*/commits/*)
+      if [ -n "${STUB_COMMIT_API_FAIL:-}" ]; then
+        echo "gh: Internal Server Error (HTTP 500)" >&2
+        exit 1
+      fi
+      rev="${2##*/}"
+      if [ -n "${STUB_REMOTE_COMMIT:-}" ] && [ "$rev" = "$STUB_REMOTE_COMMIT" ]; then
+        printf '%s\n' "$rev"
+        exit 0
+      fi
+      echo "gh: No commit found for SHA: ${rev} (HTTP 422)" >&2
+      exit 1
+      ;;
+    repos/*/compare/*)
+      if [ -n "${STUB_COMPARE_FAIL:-}" ]; then
+        echo "gh: Bad Gateway (HTTP 502)" >&2
+        exit 1
+      fi
+      if [ -n "${STUB_COMPARE_STATUS:-}" ]; then
+        printf '%s\n' "$STUB_COMPARE_STATUS"
+        exit 0
+      fi
+      echo "gh: Not Found (HTTP 404)" >&2
+      exit 1
+      ;;
+  esac
+  echo "gh: Not Found (HTTP 404)" >&2
   exit 1
 fi
 echo "unexpected gh invocation: $*" >&2
@@ -65,6 +95,7 @@ struct Fixture {
   old_head: String,
   fix_head: String,
   rebased_head: String,
+  side_commit: String,
 }
 
 impl Fixture {
@@ -87,15 +118,24 @@ impl Fixture {
     git(&work, &["switch", "-q", "-c", "pr"]);
     let old_head = commit(&work, "b.txt", "old\n", "change");
     let fix_head = commit(&work, "c.txt", "fix\n", "fix");
+    git(&work, &["switch", "-q", "-c", "side", "main"]);
+    let side_commit = commit(&work, "side.txt", "side\n", "side");
     git(&work, &["switch", "-q", "-c", "rebased", "main"]);
     commit(&work, "d.txt", "main moved\n", "main moved");
     git(&work, &["cherry-pick", &old_head, &fix_head]);
     let rebased_head = git(&work, &["rev-parse", "HEAD"]);
 
-    Self { dir, work, base, old_head, fix_head, rebased_head }
+    Self { dir, work, base, old_head, fix_head, rebased_head, side_commit }
   }
 
-  fn run_check(&self, threads_json: &str, pushes_json: &str, head: &str, extra_args: &[&str]) -> Output {
+  fn run_check_env(
+    &self,
+    threads_json: &str,
+    pushes_json: &str,
+    head: Option<&str>,
+    extra_args: &[&str],
+    extra_env: &[(&str, &str)],
+  ) -> Output {
     let threads_file = self.dir.join("threads.json");
     let pushes_file = self.dir.join("pushes.json");
     fs::write(&threads_file, threads_json).expect("write threads json");
@@ -108,11 +148,20 @@ impl Fixture {
       .env("PATH", path)
       .env("STUB_THREADS_JSON", &threads_file)
       .env("STUB_PUSHES_JSON", &pushes_file)
-      .env("STUB_HEAD_SHA", head)
-      .args(["check-thread-fix-commits", "--repo", "ideo-plus/fraktory", "--pr", "143", "--head", head])
-      .args(["--require-sha-since", SINCE])
-      .args(extra_args);
+      .env("STUB_HEAD_SHA", head.unwrap_or(&self.fix_head))
+      .args(["check-thread-fix-commits", "--repo", "ideo-plus/fraktory", "--pr", "143"]);
+    if let Some(h) = head {
+      cmd.args(["--head", h]);
+    }
+    cmd.args(["--require-sha-since", SINCE]).args(extra_args);
+    for (k, v) in extra_env {
+      cmd.env(k, v);
+    }
     cmd.output().expect("xtask runs")
+  }
+
+  fn run_check(&self, threads_json: &str, pushes_json: &str, head: &str, extra_args: &[&str]) -> Output {
+    self.run_check_env(threads_json, pushes_json, Some(head), extra_args, &[])
   }
 }
 
@@ -145,10 +194,33 @@ fn force_push_json(before: &str, after: &str) -> String {
   )
 }
 
+fn escape_json(text: &str) -> String {
+  text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+}
+
 fn thread_json(is_resolved: bool, author_type: &str, body: &str, created_at: &str, total_count: usize) -> String {
-  let escaped = body.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+  let escaped = escape_json(body);
   format!(
     r#"{{"data":{{"repository":{{"pullRequest":{{"items":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{{"isResolved":{is_resolved},"comments":{{"totalCount":{total_count},"nodes":[{{"author":{{"__typename":"Bot"}},"body":"指摘の本文","url":"https://example.test/c0","createdAt":"{created_at}"}},{{"author":{{"__typename":"{author_type}"}},"body":"{escaped}","url":"https://example.test/c1","createdAt":"{created_at}"}}]}}}}]}}}}}}}}}}"#
+  )
+}
+
+fn thread_with_replies_json(replies: &[(&str, &str, &str)]) -> String {
+  let mut nodes = vec![
+    r#"{"author":{"__typename":"Bot"},"body":"指摘の本文","url":"https://example.test/c0","createdAt":"2026-12-09T03:00:00Z"}"#
+      .to_owned(),
+  ];
+  for (i, (author, body, created)) in replies.iter().enumerate() {
+    let escaped = escape_json(body);
+    nodes.push(format!(
+      r#"{{"author":{{"__typename":"{author}"}},"body":"{escaped}","url":"https://example.test/c{}","createdAt":"{created}"}}"#,
+      i + 1
+    ));
+  }
+  let total = nodes.len();
+  format!(
+    r#"{{"data":{{"repository":{{"pullRequest":{{"items":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{{"isResolved":true,"comments":{{"totalCount":{total},"nodes":[{}]}}}}]}}}}}}}}}}"#,
+    nodes.join(",")
   )
 }
 
@@ -207,6 +279,10 @@ fn workflow_keeps_on_triggers_unchanged_and_hardens_permissions_and_concurrency(
   assert!(!text.contains("python3"), "Python must not be introduced");
   assert!(text.contains("needs: [merge-group-pr, merge-group-review, fix-commits]"));
   assert!(text.contains("if: ${{ always() && github.event_name == 'merge_group' }}"));
+  assert!(
+    text.contains("steps.cache.outcome != 'success'"),
+    "fallback description must distinguish rust-cache failure"
+  );
   assert!(text.contains("REQUIRE_SHA_SINCE: \"2026-12-09T02:00:00Z\""));
 }
 
@@ -223,7 +299,9 @@ fn cutoff_grandfathers_missing_sha_before_since_and_rejects_at_or_after_since() 
   let at_cutoff = thread_json(true, "User", "対応済み：SHA なしで修正した。", "2026-12-09T02:00:00Z", 2);
   let out_at = fx.run_check(&at_cutoff, empty_pushes(), &fx.fix_head, &[]);
   assert_eq!(out_at.status.code(), Some(1), "at cutoff must fail");
-  assert!(String::from_utf8_lossy(&out_at.stderr).contains("SHA を書いていない"));
+  let stderr = String::from_utf8_lossy(&out_at.stderr);
+  assert!(stderr.contains("SHA を書いていない"));
+  assert!(stderr.contains("該当返信を編集して"), "error message must explain edit/append recovery");
 
   let after = thread_json(true, "User", "修正しました：SHA なし。", "2026-12-09T02:00:01Z", 2);
   let out_after = fx.run_check(&after, empty_pushes(), &fx.fix_head, &[]);
@@ -247,10 +325,18 @@ fn fix_commits_rejects_unpushed_malformed_and_missing_sha_and_accepts_valid_and_
   assert_eq!(out_old.status.code(), Some(1), "old head missing fix must fail");
   assert!(String::from_utf8_lossy(&out_old.stderr).contains(fix_short));
 
-  // Non-existent SHA in first sentence fails even before cutoff.
+  // Non-existent SHA in first sentence fails even before cutoff (including with leading newline).
   let nonexistent = thread_json(true, "User", "修正しました（abcdef123）。", "2026-12-08T00:00:00Z", 2);
   let out_nonexistent = fx.run_check(&nonexistent, empty_pushes(), &fx.fix_head, &[]);
   assert_eq!(out_nonexistent.status.code(), Some(1), "non-existent SHA must fail even before cutoff");
+
+  let leading_nl = thread_json(true, "User", "\n修正しました（abcdef123）。", "2026-12-08T00:00:00Z", 2);
+  let out_leading_nl = fx.run_check(&leading_nl, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(
+    out_leading_nl.status.code(),
+    Some(1),
+    "leading newline before fix word must not bypass first-sentence SHA check"
+  );
 
   // Malformed SHA (6 chars / uppercase / non-hex) after cutoff fails as missing SHA.
   for bad_body in ["対応済み（abcdef）", "対応済み（ABCDEF123）", "対応済み（zzzzzzz）"] {
@@ -285,7 +371,141 @@ fn fix_commits_rejects_unpushed_malformed_and_missing_sha_and_accepts_valid_and_
   let _ = &fx.base;
 }
 
-// ---------- 4. merge-group-status Fail Closed on fix-commits failure/skip/cancel ----------
+// ---------- 4. Review-finding regressions: rescue, identifier boundary, deduplication, API Fail Closed ----------
+
+#[test]
+fn same_thread_followup_reply_rescues_missing_or_amended_sha_only_forward() {
+  let fx = Fixture::new("rescue");
+  let fix_short = &fx.fix_head[..9];
+
+  // Missing SHA in reply 1, rescued by valid pushed SHA in reply 2.
+  let rescued_missing = thread_with_replies_json(&[
+    ("User", "対応済み：修正しました。", "2026-12-09T03:00:00Z"),
+    ("User", &format!("追記: {fix_short}"), "2026-12-09T03:01:00Z"),
+  ]);
+  let out1 = fx.run_check(&rescued_missing, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(out1.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out1.stderr));
+
+  // Pre-amend SHA in reply 1, rescued by valid pushed SHA in reply 2.
+  let rescued_amended = thread_with_replies_json(&[
+    ("User", "対応済み（abcdef123）。", "2026-12-09T03:00:00Z"),
+    ("User", &format!("対応済み（{fix_short}）。"), "2026-12-09T03:01:00Z"),
+  ]);
+  let out2 = fx.run_check(&rescued_amended, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(out2.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out2.stderr));
+
+  // Reverse order: earlier valid SHA must NOT rescue a later fix claim without SHA.
+  let later_unverified = thread_with_replies_json(&[
+    ("User", &format!("対応済み（{fix_short}）。"), "2026-12-09T03:00:00Z"),
+    ("User", "対応済み：追加指摘も直した。", "2026-12-09T03:05:00Z"),
+  ]);
+  let out3 = fx.run_check(&later_unverified, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(out3.status.code(), Some(1), "later fix claim without SHA must still fail");
+}
+
+#[test]
+fn hex_identifiers_and_test_literals_with_valid_sha_do_not_false_reject_and_duplicates_dedup() {
+  let fx = Fixture::new("ident");
+  let fix_short = &fx.fix_head[..9];
+  let side_short = &fx.side_commit[..9];
+
+  // `_` / `-` identifier parts and backticked test hex literals alongside a valid pushed SHA pass.
+  let with_ident = thread_json(
+    true,
+    "User",
+    &format!("修正しました: `test_deadbeef` と `foo-cafebabe` と `deadbeef` のテストを修正（{fix_short}）。"),
+    "2026-12-09T03:00:00Z",
+    2,
+  );
+  let out_ident = fx.run_check(&with_ident, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(out_ident.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out_ident.stderr));
+
+  // Identifier-only reply without a real SHA after cutoff fails as missing SHA.
+  let ident_only = thread_json(true, "User", "修正しました: test_deadbeef を修正。", "2026-12-09T03:00:00Z", 2);
+  let out_only = fx.run_check(&ident_only, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(out_only.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&out_only.stderr).contains("SHA を書いていない"));
+
+  // Real unpushed commit from another branch alongside a valid pushed SHA still fails.
+  let mixed_real_unpushed =
+    thread_json(true, "User", &format!("修正しました（{fix_short}, {side_short}）。"), "2026-12-09T03:00:00Z", 2);
+  let out_mixed = fx.run_check(&mixed_real_unpushed, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(out_mixed.status.code(), Some(1), "real unpushed commit must still be rejected");
+  assert!(String::from_utf8_lossy(&out_mixed.stderr).contains(side_short));
+
+  // Duplicate SHA in the same reply is deduplicated to 1 violation.
+  let dup = thread_json(true, "User", "対応済み（abcdef123、再掲 abcdef123）。", "2026-12-09T03:00:00Z", 2);
+  let out_dup = fx.run_check(&dup, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(out_dup.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&out_dup.stdout).contains("violations 1"));
+}
+
+#[test]
+fn api_failures_missing_total_count_and_non_local_compare_fallback_behave_fail_closed() {
+  let fx = Fixture::new("api-fail");
+  let fix_short = &fx.fix_head[..9];
+  let valid = thread_json(true, "User", &format!("対応済み（{fix_short}）。"), "2026-12-09T03:00:00Z", 2);
+
+  // STUB_HEAD_FAIL (no --head) -> exit 2
+  let out_head = fx.run_check_env(&valid, empty_pushes(), None, &[], &[("STUB_HEAD_FAIL", "1")]);
+  assert_eq!(out_head.status.code(), Some(2), "STUB_HEAD_FAIL must exit 2");
+
+  // STUB_THREADS_FAIL -> exit 2
+  let out_threads = fx.run_check_env(&valid, empty_pushes(), Some(&fx.fix_head), &[], &[("STUB_THREADS_FAIL", "1")]);
+  assert_eq!(out_threads.status.code(), Some(2), "STUB_THREADS_FAIL must exit 2");
+
+  // STUB_PUSHES_FAIL -> exit 2
+  let out_pushes = fx.run_check_env(&valid, empty_pushes(), Some(&fx.fix_head), &[], &[("STUB_PUSHES_FAIL", "1")]);
+  assert_eq!(out_pushes.status.code(), Some(2), "STUB_PUSHES_FAIL must exit 2");
+
+  // Missing totalCount -> exit 2 (Fail Closed)
+  let missing_total = r#"{"data":{"repository":{"pullRequest":{"items":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"isResolved":true,"comments":{"nodes":[{"author":{"__typename":"Bot"},"body":"q","url":"u0","createdAt":"2026-12-09T03:00:00Z"}]}}]}}}}}"#;
+  let out_missing = fx.run_check(missing_total, empty_pushes(), &fx.fix_head, &[]);
+  assert_eq!(out_missing.status.code(), Some(2), "missing totalCount must exit 2");
+
+  // Transient HTTP 500 on commits API -> exit 2 (NOT exit 1 or pass)
+  let remote_sha = "abcdef1234567890abcdef1234567890abcdef12";
+  let remote_reply = thread_json(true, "User", &format!("対応済み（{remote_sha}）。"), "2026-12-08T00:00:00Z", 2);
+  let out_500 =
+    fx.run_check_env(&remote_reply, empty_pushes(), Some(&fx.fix_head), &[], &[("STUB_COMMIT_API_FAIL", "1")]);
+  assert_eq!(out_500.status.code(), Some(2), "HTTP 500 on commits API must exit 2");
+
+  // Non-local commit confirmed by commits API + compare API fallback:
+  // ahead -> pass (0), diverged -> reject (1), HTTP 502 -> Fail Closed (2).
+  let out_ahead = fx.run_check_env(
+    &remote_reply,
+    empty_pushes(),
+    Some(&fx.fix_head),
+    &[],
+    &[("STUB_REMOTE_COMMIT", remote_sha), ("STUB_COMPARE_STATUS", "ahead")],
+  );
+  assert_eq!(
+    out_ahead.status.code(),
+    Some(0),
+    "non-local compare=ahead must pass: {}",
+    String::from_utf8_lossy(&out_ahead.stderr)
+  );
+
+  let out_diverged = fx.run_check_env(
+    &remote_reply,
+    empty_pushes(),
+    Some(&fx.fix_head),
+    &[],
+    &[("STUB_REMOTE_COMMIT", remote_sha), ("STUB_COMPARE_STATUS", "diverged")],
+  );
+  assert_eq!(out_diverged.status.code(), Some(1), "non-local compare=diverged must reject");
+
+  let out_cmp_fail = fx.run_check_env(
+    &remote_reply,
+    empty_pushes(),
+    Some(&fx.fix_head),
+    &[],
+    &[("STUB_REMOTE_COMMIT", remote_sha), ("STUB_COMPARE_FAIL", "1")],
+  );
+  assert_eq!(out_cmp_fail.status.code(), Some(2), "compare API failure must exit 2");
+}
+
+// ---------- 5. merge-group-status Fail Closed on fix-commits failure/skip/cancel ----------
 
 #[test]
 fn merge_group_status_publishes_failure_when_fix_commits_fails_skips_or_cancels() {
