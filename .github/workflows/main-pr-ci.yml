@@ -59,7 +59,9 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           CI_RESULT: ${{ needs.ci.result }}
           CHECK_RESULT: ${{ needs.ci.outputs.check-result }}
+          QUINT_RESULT: ${{ needs.ci.outputs.quint-result }}
+          VEIL_RESULT: ${{ needs.ci.outputs.veil-result }}
           AISLOP_RESULT: ${{ needs.ci.outputs.aislop-result }}
           LEAN_RESULT: ${{ needs.ci.outputs.lean-result }}
           QNT_MUTANTS_RESULT: ${{ needs.ci.outputs.qnt-mutants-result }}
-        run: cargo xtask ci-gate "$EVENT_NAME" "$CI_RESULT" "$CHECK_RESULT" "$AISLOP_RESULT" "$LEAN_RESULT" "$QNT_MUTANTS_RESULT"
+        run: cargo xtask ci-gate "$EVENT_NAME" "$CI_RESULT" "$CHECK_RESULT" "$QUINT_RESULT" "$VEIL_RESULT" "$AISLOP_RESULT" "$LEAN_RESULT" "$QNT_MUTANTS_RESULT"

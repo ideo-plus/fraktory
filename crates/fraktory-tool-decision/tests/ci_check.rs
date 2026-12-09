@@ -103,17 +103,29 @@ fn push_main_queue_keeps_one_running_and_replaces_intermediate_pending() {
 fn workflow_dispatch_job_selection_does_not_affect_workflow_call_or_push() {
   // Direct CI workflow_dispatch filters strictly by inputs.jobs.
   assert!(should_run_ci_job(CiJob::Check, true, b"workflow_dispatch", false, DispatchJobFilter::Check));
+  assert!(!should_run_ci_job(CiJob::Quint, true, b"workflow_dispatch", false, DispatchJobFilter::Check));
+  assert!(!should_run_ci_job(CiJob::Veil, true, b"workflow_dispatch", false, DispatchJobFilter::Check));
   assert!(!should_run_ci_job(CiJob::Aislop, true, b"workflow_dispatch", false, DispatchJobFilter::Check));
   assert!(!should_run_ci_job(CiJob::Lean, true, b"workflow_dispatch", false, DispatchJobFilter::Check));
   assert!(!should_run_ci_job(CiJob::QntMutants, true, b"workflow_dispatch", false, DispatchJobFilter::Check));
+  assert!(should_run_ci_job(CiJob::Quint, true, b"workflow_dispatch", false, DispatchJobFilter::Quint));
+  assert!(!should_run_ci_job(CiJob::Check, true, b"workflow_dispatch", false, DispatchJobFilter::Quint));
+  assert!(should_run_ci_job(CiJob::Veil, true, b"workflow_dispatch", false, DispatchJobFilter::Veil));
+  assert!(!should_run_ci_job(CiJob::Quint, true, b"workflow_dispatch", false, DispatchJobFilter::Veil));
+  assert_eq!(DispatchJobFilter::parse(b"quint"), DispatchJobFilter::Quint);
+  assert_eq!(DispatchJobFilter::parse(b"veil"), DispatchJobFilter::Veil);
   assert!(!should_run_ci_job(CiJob::Check, true, b"workflow_dispatch", false, DispatchJobFilter::Invalid));
 
   // Lean Cache Keepalive (workflow_is_ci == false, lean_only == true) via workflow_dispatch still runs Lean.
   assert!(should_run_ci_job(CiJob::Lean, false, b"workflow_dispatch", true, DispatchJobFilter::Invalid));
   assert!(!should_run_ci_job(CiJob::Check, false, b"workflow_dispatch", true, DispatchJobFilter::All));
+  assert!(!should_run_ci_job(CiJob::Quint, false, b"workflow_dispatch", true, DispatchJobFilter::All));
+  assert!(!should_run_ci_job(CiJob::Veil, false, b"workflow_dispatch", true, DispatchJobFilter::All));
 
-  // merge_group via workflow_call skips qnt-mutants and runs check/aislop/lean.
+  // merge_group via workflow_call skips qnt-mutants and runs check/quint/veil/aislop/lean.
   assert!(should_run_ci_job(CiJob::Check, false, b"merge_group", false, DispatchJobFilter::Invalid));
+  assert!(should_run_ci_job(CiJob::Quint, false, b"merge_group", false, DispatchJobFilter::Invalid));
+  assert!(should_run_ci_job(CiJob::Veil, false, b"merge_group", false, DispatchJobFilter::Invalid));
   assert!(!should_run_ci_job(CiJob::QntMutants, false, b"merge_group", false, DispatchJobFilter::All));
 }
 

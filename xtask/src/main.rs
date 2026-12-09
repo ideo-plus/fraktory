@@ -38,7 +38,8 @@ const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] [--p
                      syn-check-guard [--root <ディレクトリ>] <イベント名> <PR の base> <マージキューの base> <push の前のコミット> <dispatch の base> | \
                      ci-time-margin <ジョブ名> <開始UNIX秒> <制限分数> [--now <現在UNIX秒>] | \
                      lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット> | \
-                     ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants> | merge-group-pr <head ref> | \
+                     veil-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット> | \
+                     ci-gate <event> <workflow> <tests> <quint> <veil> <aislop> <lean> <qnt-mutants> | merge-group-pr <head ref> | \
                      merge-group-status <PR 解決の結果> <再評価の結果> <fix-commits の結果> <PR 番号> <head の SHA> <run の URL> | \
                      check-thread-fix-commits [--repo <owner/name>] --pr <PR番号> [--head <SHA>] [--require-sha-since <RFC3339-UTC>] | \
                      merge-group-sweep | \
@@ -69,6 +70,7 @@ fn main() -> ExitCode {
     | Some("syn-check-guard") => ci::run_syn_check_guard(&args.collect::<Vec<_>>()),
     | Some("ci-time-margin") => ci::run_time_margin(&args.collect::<Vec<_>>()),
     | Some("lean-changes") => ci::run_lean_changes(&args.collect::<Vec<_>>()),
+    | Some("veil-changes") => ci::run_veil_changes(&args.collect::<Vec<_>>()),
     | Some("ci-gate") => ci::run_gate(&args.collect::<Vec<_>>()),
     | Some("merge-group-pr") => ci::run_queue_pr(&args.collect::<Vec<_>>()),
     | Some("merge-group-status") => ci::run_status(&args.collect::<Vec<_>>()),

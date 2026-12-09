@@ -74,10 +74,11 @@ const GATE: &str = r#"qnt_ok=false
 if [[ "$QNT_MUTANTS_RESULT" == success ]] || [[ "$EVENT_NAME" == merge_group && -z "$QNT_MUTANTS_RESULT" ]]; then
   qnt_ok=true
 fi
-if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$AISLOP_RESULT" != success \
-  || "$LEAN_RESULT" != success || "$qnt_ok" != true ]]; then
-  printf 'Required CI returned event=%s, workflow=%s, tests=%s, aislop=%s, lean=%s, qnt-mutants=%s\n' \
+if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success || "$QUINT_RESULT" != success \
+  || "$VEIL_RESULT" != success || "$AISLOP_RESULT" != success || "$LEAN_RESULT" != success || "$qnt_ok" != true ]]; then
+  printf 'Required CI returned event=%s, workflow=%s, tests=%s, quint=%s, veil=%s, aislop=%s, lean=%s, qnt-mutants=%s\n' \
     "${EVENT_NAME:-<missing>}" "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" \
+    "${QUINT_RESULT:-<missing>}" "${VEIL_RESULT:-<missing>}" \
     "${AISLOP_RESULT:-<missing>}" "${LEAN_RESULT:-<missing>}" "${QNT_MUTANTS_RESULT:-<missing>}" >&2
   exit 1
 fi
@@ -364,18 +365,21 @@ fn the_gate_decides_and_prints_as_before() {
     for (index, ci) in results.iter().enumerate() {
       for check in results {
         for aislop in results {
-          // 5^5 組のうち、lean と qnt-mutants は ci の添字でずらして選び、組の数を抑える。
+          let quint = results[(index + 2) % results.len()];
+          let veil = results[(index + 3) % results.len()];
           let lean = results[(index + 1) % results.len()];
           for qnt_mutants in ["success", results[index]] {
             let env = [
               ("EVENT_NAME", event),
               ("CI_RESULT", *ci),
               ("CHECK_RESULT", check),
+              ("QUINT_RESULT", quint),
+              ("VEIL_RESULT", veil),
               ("AISLOP_RESULT", aislop),
               ("LEAN_RESULT", lean),
               ("QNT_MUTANTS_RESULT", qnt_mutants),
             ];
-            let args = ["ci-gate", event, ci, check, aislop, lean, qnt_mutants];
+            let args = ["ci-gate", event, ci, check, quint, veil, aislop, lean, qnt_mutants];
             assert_eq!(new(&dir.0, &dir.0, &args, &env), old(&dir.0, &dir.0, GATE, &env), "{env:?}");
             compared += 1;
           }
@@ -389,45 +393,115 @@ fn the_gate_decides_and_prints_as_before() {
     ("EVENT_NAME", "pull_request"),
     ("CI_RESULT", "success"),
     ("CHECK_RESULT", "success"),
+    ("QUINT_RESULT", "success"),
+    ("VEIL_RESULT", "success"),
     ("AISLOP_RESULT", "success"),
     ("LEAN_RESULT", "success"),
     ("QNT_MUTANTS_RESULT", "success"),
   ];
-  let passed =
-    new(&dir.0, &dir.0, &["ci-gate", "pull_request", "success", "success", "success", "success", "success"], &pr_all);
+  let passed = new(
+    &dir.0,
+    &dir.0,
+    &["ci-gate", "pull_request", "success", "success", "success", "success", "success", "success", "success"],
+    &pr_all,
+  );
   assert_eq!(passed, old(&dir.0, &dir.0, GATE, &pr_all));
   assert!(passed.success);
 
   // pull_request で qnt-mutants が空（未起動）は必ず拒否する。
-  let pr_missing_qnt =
-    new(&dir.0, &dir.0, &["ci-gate", "pull_request", "success", "success", "success", "success", ""], &[]);
+  let pr_missing_qnt = new(
+    &dir.0,
+    &dir.0,
+    &["ci-gate", "pull_request", "success", "success", "success", "success", "success", "success", ""],
+    &[],
+  );
   assert!(!pr_missing_qnt.success);
   assert_eq!(
     pr_missing_qnt.stderr,
-    "Required CI returned event=pull_request, workflow=success, tests=success, aislop=success, lean=success, qnt-mutants=<missing>\n"
+    "Required CI returned event=pull_request, workflow=success, tests=success, quint=success, veil=success, aislop=success, lean=success, qnt-mutants=<missing>\n"
   );
 
   // merge_group で qnt-mutants が空（未起動）のときだけ許容し、skipped・failure・cancelled は拒否する。
-  let mg_empty_qnt =
-    new(&dir.0, &dir.0, &["ci-gate", "merge_group", "success", "success", "success", "success", ""], &[]);
+  let mg_empty_qnt = new(
+    &dir.0,
+    &dir.0,
+    &["ci-gate", "merge_group", "success", "success", "success", "success", "success", "success", ""],
+    &[],
+  );
   assert!(mg_empty_qnt.success);
   assert!(mg_empty_qnt.stderr.is_empty());
 
   for bad in ["skipped", "failure", "cancelled"] {
-    let rejected =
-      new(&dir.0, &dir.0, &["ci-gate", "merge_group", "success", "success", "success", "success", bad], &[]);
+    let rejected = new(
+      &dir.0,
+      &dir.0,
+      &["ci-gate", "merge_group", "success", "success", "success", "success", "success", "success", bad],
+      &[],
+    );
     assert!(!rejected.success, "merge_group should reject qnt-mutants={bad}");
   }
 
-  // merge_group でも先頭 4 件のいずれかが非 success なら拒否する。
+  // merge_group でも先頭 6 件のいずれかが非 success なら拒否する。
   for args in [
-    ["ci-gate", "merge_group", "failure", "success", "success", "success", ""],
-    ["ci-gate", "merge_group", "success", "", "success", "success", ""],
-    ["ci-gate", "merge_group", "success", "success", "skipped", "success", ""],
-    ["ci-gate", "merge_group", "success", "success", "success", "cancelled", ""],
+    ["ci-gate", "merge_group", "failure", "success", "success", "success", "success", "success", ""],
+    ["ci-gate", "merge_group", "success", "", "success", "success", "success", "success", ""],
+    ["ci-gate", "merge_group", "success", "success", "failure", "success", "success", "success", ""],
+    ["ci-gate", "merge_group", "success", "success", "success", "skipped", "success", "success", ""],
+    ["ci-gate", "merge_group", "success", "success", "success", "success", "skipped", "success", ""],
+    ["ci-gate", "merge_group", "success", "success", "success", "success", "success", "cancelled", ""],
   ] {
     assert!(!new(&dir.0, &dir.0, &args, &[]).success, "merge_group should reject {args:?}");
   }
+}
+
+#[test]
+fn veil_changes_runs_on_relevant_or_missing_base_and_skips_unrelated_pr() {
+  let dir = Dir::new("veil-changes");
+  let work = repository(&dir.0);
+  let put = |rel: &str, body: &str| {
+    let full = work.join(rel);
+    if let Some(parent) = full.parent() {
+      fs::create_dir_all(parent).expect("parent dir");
+    }
+    fs::write(full, body).expect("write file");
+  };
+  put("docs/tooling.md", "v1\n");
+  put("models/attractor/value_rules.qnt", "module v {}\n");
+  git(&work, &["add", "."]);
+  git(&work, &["commit", "-m", "base"]);
+  let base = git(&work, &["rev-parse", "HEAD"]);
+
+  // Unrelated docs change on pull_request -> changed=false.
+  put("docs/tooling.md", "v2\n");
+  git(&work, &["add", "docs/tooling.md"]);
+  git(&work, &["commit", "-m", "docs only"]);
+  let pr_docs = new(&dir.0, &work, &["veil-changes", "pull_request", &base, "", ""], &[]);
+  assert!(pr_docs.success);
+  assert_eq!(pr_docs.github_output, "changed=false\n");
+
+  // Push and workflow_dispatch fail closed -> changed=true even for docs-only change.
+  let push_run = new(&dir.0, &work, &["veil-changes", "push", "", "", &base], &[]);
+  assert!(push_run.success);
+  assert_eq!(push_run.github_output, "changed=true\n");
+  let dispatch_run = new(&dir.0, &work, &["veil-changes", "workflow_dispatch", "", "", ""], &[]);
+  assert!(dispatch_run.success);
+  assert_eq!(dispatch_run.github_output, "changed=true\n");
+
+  // Missing base on pull_request fails closed -> changed=true.
+  let missing_base = new(&dir.0, &work, &["veil-changes", "pull_request", "", "", ""], &[]);
+  assert!(missing_base.success);
+  assert_eq!(missing_base.github_output, "changed=true\n");
+
+  // Relevant model change on pull_request and merge_group -> changed=true.
+  put("models/attractor/value_rules.qnt", "module v { val x = 1 }\n");
+  git(&work, &["add", "models/attractor/value_rules.qnt"]);
+  git(&work, &["commit", "-m", "touch value_rules"]);
+  let pr_model = new(&dir.0, &work, &["veil-changes", "pull_request", &base, "", ""], &[]);
+  assert!(pr_model.success);
+  assert_eq!(pr_model.github_output, "changed=true\n");
+  let mg_model = new(&dir.0, &work, &["veil-changes", "merge_group", "", &base, ""], &[]);
+  assert!(mg_model.success);
+  assert_eq!(mg_model.github_output, "changed=true\n");
 }
 
 #[test]

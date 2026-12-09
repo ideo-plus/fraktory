@@ -9,6 +9,10 @@ pub enum DispatchJobFilter {
   All,
   /// Run only the `check` job (`check`).
   Check,
+  /// Run only the `quint` job (`quint`).
+  Quint,
+  /// Run only the `veil` job (`veil`).
+  Veil,
   /// Run only the `aislop` job (`aislop`).
   Aislop,
   /// Run only the `lean` job (`lean`).
@@ -27,6 +31,10 @@ impl DispatchJobFilter {
       Self::All
     } else if equal(raw, b"check") {
       Self::Check
+    } else if equal(raw, b"quint") {
+      Self::Quint
+    } else if equal(raw, b"veil") {
+      Self::Veil
     } else if equal(raw, b"aislop") {
       Self::Aislop
     } else if equal(raw, b"lean") {

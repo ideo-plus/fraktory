@@ -203,28 +203,84 @@ fn the_lean_checks_compare_with_the_base_of_the_event() {
 #[test]
 fn the_gate_allows_omitted_qnt_mutants_only_on_merge_group() {
   let ok = b"success";
-  assert!(all_succeeded(b"pull_request", ok, ok, ok, ok, ok));
-  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, b""));
-  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, b"skipped"));
-  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, b"failure"));
-  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, b"cancelled"));
+  assert!(all_succeeded(b"pull_request", ok, ok, ok, ok, ok, ok, ok));
+  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, ok, ok, b"skipped"));
+  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, ok, ok, b"failure"));
+  assert!(!all_succeeded(b"pull_request", ok, ok, ok, ok, ok, ok, b"cancelled"));
 
-  assert!(all_succeeded(b"merge_group", ok, ok, ok, ok, ok));
-  assert!(all_succeeded(b"merge_group", ok, ok, ok, ok, b""));
-  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, b"skipped"));
-  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, b"failure"));
-  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, b"cancelled"));
+  assert!(all_succeeded(b"merge_group", ok, ok, ok, ok, ok, ok, ok));
+  assert!(all_succeeded(b"merge_group", ok, ok, ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, ok, ok, b"skipped"));
+  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, ok, ok, b"failure"));
+  assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, ok, ok, b"cancelled"));
 
   for bad in [b"".as_slice(), b"skipped", b"failure", b"cancelled"] {
-    assert!(!all_succeeded(b"merge_group", bad, ok, ok, ok, b""));
-    assert!(!all_succeeded(b"merge_group", ok, bad, ok, ok, b""));
-    assert!(!all_succeeded(b"merge_group", ok, ok, bad, ok, b""));
-    assert!(!all_succeeded(b"merge_group", ok, ok, ok, bad, b""));
+    assert!(!all_succeeded(b"merge_group", bad, ok, ok, ok, ok, ok, b""));
+    assert!(!all_succeeded(b"merge_group", ok, bad, ok, ok, ok, ok, b""));
+    assert!(!all_succeeded(b"merge_group", ok, ok, bad, ok, ok, ok, b""));
+    assert!(!all_succeeded(b"merge_group", ok, ok, ok, bad, ok, ok, b""));
+    assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, bad, ok, b""));
+    assert!(!all_succeeded(b"merge_group", ok, ok, ok, ok, ok, bad, b""));
+    assert!(!all_succeeded(b"pull_request", ok, ok, bad, ok, ok, ok, ok));
+    assert!(!all_succeeded(b"pull_request", ok, ok, ok, bad, ok, ok, ok));
   }
 
-  assert!(!all_succeeded(b"", ok, ok, ok, ok, b""));
-  assert!(!all_succeeded(b"push", ok, ok, ok, ok, b""));
-  assert!(!all_succeeded(b"merge_group ", ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"", ok, ok, ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"push", ok, ok, ok, ok, ok, ok, b""));
+  assert!(!all_succeeded(b"merge_group ", ok, ok, ok, ok, ok, ok, b""));
+}
+
+#[test]
+fn veil_changes_selects_base_only_for_pr_and_merge_group_and_detects_relevant_paths() {
+  use fraktory_tool_decision::workflow::veil_changes::{self, VeilBaseSource};
+
+  assert_eq!(VeilBaseSource::of(b"pull_request"), VeilBaseSource::PullRequest);
+  assert_eq!(VeilBaseSource::of(b"merge_group"), VeilBaseSource::MergeGroup);
+  assert_eq!(VeilBaseSource::of(b"push"), VeilBaseSource::None);
+  assert_eq!(VeilBaseSource::of(b"workflow_dispatch"), VeilBaseSource::None);
+  assert_eq!(VeilBaseSource::of(b"schedule"), VeilBaseSource::None);
+
+  for relevant_path in [
+    "models/attractor/value_rules.qnt",
+    "models/attractor/types.qnt",
+    "mise.toml",
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/config.toml",
+    "rust-toolchain.toml",
+    "xtask/src/weekly.rs",
+    "xtask/src/ci.rs",
+    "crates/fraktory-tool-decision/src/lib.rs",
+    "crates/fraktory-tool-decision/src/workflow.rs",
+    "crates/fraktory-tool-decision/src/workflow/veil_changes/relevant.rs",
+    "crates/fraktory-tool-decision/src/mutate_model.rs",
+    "crates/fraktory-tool-decision/src/mutate_model/changes.rs",
+    "crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs",
+    "crates/fraktory-tool-decision/src/gate.rs",
+    "crates/fraktory-tool-decision/src/gate/bytes.rs",
+    "crates/fraktory-tool-decision/Cargo.toml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/main-pr-ci.yml",
+  ] {
+    assert!(
+      veil_changes::relevant(relevant_path.as_bytes(), 0, relevant_path.len()),
+      "expected Veil-relevant: {relevant_path}"
+    );
+  }
+  for unrelated_path in [
+    "docs/tooling.md",
+    "models/tooling/gate.qnt",
+    "models/attractor/value_rules.mutants.json",
+    "crates/fraktory-domain/src/attractor/timeout.rs",
+    ".github/workflows/security.yml",
+    "mise.toml.bak",
+  ] {
+    assert!(
+      !veil_changes::relevant(unrelated_path.as_bytes(), 0, unrelated_path.len()),
+      "expected Veil-unrelated: {unrelated_path}"
+    );
+  }
 }
 
 #[test]
@@ -450,11 +506,11 @@ proptest! {
         Just("success"),
         proptest::sample::select(vec!["failure", "cancelled", "skipped", "", "Success", "success "]),
       ],
-      5,
+      7,
     ),
   ) {
-    let qnt_ok = results[4] == "success" || (event == "merge_group" && results[4].is_empty());
-    let want = results[..4].iter().all(|result| *result == "success") && qnt_ok;
+    let qnt_ok = results[6] == "success" || (event == "merge_group" && results[6].is_empty());
+    let want = results[..6].iter().all(|result| *result == "success") && qnt_ok;
     prop_assert_eq!(
       all_succeeded(
         event.as_bytes(),
@@ -463,6 +519,8 @@ proptest! {
         results[2].as_bytes(),
         results[3].as_bytes(),
         results[4].as_bytes(),
+        results[5].as_bytes(),
+        results[6].as_bytes(),
       ),
       want
     );

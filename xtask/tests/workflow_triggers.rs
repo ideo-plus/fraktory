@@ -804,22 +804,43 @@ fn check_ci_yml_guardrails(yaml: &str) -> Result<(), String> {
   ) {
     return Err("ci.yml cancel-in-progress must require github.workflow == 'CI' && pull_request synchronize".to_owned());
   }
-  if !yaml.contains("timeout-minutes: 25") || !yaml.contains("CHECK_TIMEOUT_MINUTES: 25") {
-    return Err("ci.yml check job must set timeout-minutes: 25 and CHECK_TIMEOUT_MINUTES: 25".to_owned());
+  if !yaml.contains("timeout-minutes: 18") || !yaml.contains("CHECK_TIMEOUT_MINUTES: 18") {
+    return Err("ci.yml check job must set timeout-minutes: 18 and CHECK_TIMEOUT_MINUTES: 18".to_owned());
+  }
+  if !yaml.contains("timeout-minutes: 15") || !yaml.contains("QUINT_TIMEOUT_MINUTES: 15") {
+    return Err("ci.yml quint job must set timeout-minutes: 15 and QUINT_TIMEOUT_MINUTES: 15".to_owned());
+  }
+  if !yaml.contains("timeout-minutes: 35") || !yaml.contains("VEIL_TIMEOUT_MINUTES: 35") {
+    return Err("ci.yml veil job must set timeout-minutes: 35 and VEIL_TIMEOUT_MINUTES: 35".to_owned());
   }
   for required in [
     "workflow_dispatch:",
     "thumbv7em-none-eabi",
     "cargo xtask syn-check-guard",
-    "cargo xtask ci-time-margin",
+    "cargo xtask ci-time-margin check",
+    "cargo xtask ci-time-margin quint",
+    "cargo xtask ci-time-margin veil",
+    "cargo xtask ci-time-margin qnt-mutants",
+    "cargo xtask ci-time-margin aislop",
+    "cargo xtask ci-time-margin lean",
+    "cargo xtask veil-changes",
+    "cargo xtask veil-check",
+    "prefix-key: \"v1-check\"",
+    "prefix-key: \"v1-quint\"",
+    "prefix-key: \"v1-veil\"",
+    "prefix-key: \"v1-qnt-mutants\"",
+    "path: ${{ runner.temp }}/lean-diagnostics/*.log",
+    "retention-days: 7",
     "steps.checkout.outcome == 'success'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check'",
+    "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint'",
+    "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'veil'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'aislop'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'lean'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'qnt-mutants'",
   ] {
     if !yaml.contains(required) {
-      return Err(format!("ci.yml is missing required Wave 6 guardrail: {required}"));
+      return Err(format!("ci.yml is missing required Wave 7 guardrail: {required}"));
     }
   }
   Ok(())
@@ -848,9 +869,88 @@ fn wave6_ci_and_main_pr_ci_guardrails_hold_and_negative_controls_fail() {
     ci_yml.replace("github.workflow == 'CI' && github.event_name == 'push'", "github.event_name == 'push'");
   assert!(check_ci_yml_guardrails(&bad_ci_workflow_guard).is_err(), "dropping workflow == 'CI' guard must fail");
 
-  let bad_ci_timeout = ci_yml.replace("timeout-minutes: 25", "timeout-minutes: 18");
+  let bad_ci_timeout = ci_yml.replace("timeout-minutes: 18", "timeout-minutes: 25");
   assert!(check_ci_yml_guardrails(&bad_ci_timeout).is_err(), "changing check timeout-minutes must fail");
 
-  let bad_ci_dispatch = ci_yml.replace("inputs.jobs == 'lean'", "inputs.jobs == 'other'");
+  let bad_ci_dispatch = ci_yml.replace("inputs.jobs == 'veil'", "inputs.jobs == 'other'");
   assert!(check_ci_yml_guardrails(&bad_ci_dispatch).is_err(), "breaking inputs.jobs dispatch filter must fail");
+
+  let bad_ci_cache = ci_yml.replace("prefix-key: \"v1-quint\"", "prefix-key: \"v1-check\"");
+  assert!(check_ci_yml_guardrails(&bad_ci_cache).is_err(), "colliding rust-cache prefix-key must fail");
+}
+
+fn extract_qnt_block(src: &str, header: &str) -> Result<String, String> {
+  let lines: Vec<&str> = src.lines().collect();
+  let start = lines
+    .iter()
+    .position(|line| line.trim_start().starts_with(header))
+    .ok_or_else(|| format!("missing Quint definition starting with `{header}`"))?;
+  let mut block = vec![lines[start].trim().to_owned()];
+  for line in &lines[start + 1..] {
+    let trimmed = line.trim();
+    if trimmed.is_empty()
+      || trimmed.starts_with("//")
+      || trimmed.starts_with("pure ")
+      || trimmed.starts_with("val ")
+      || trimmed.starts_with("var ")
+      || trimmed.starts_with("action ")
+      || trimmed == "}"
+    {
+      break;
+    }
+    block.push(trimmed.to_owned());
+  }
+  Ok(block.join("\n"))
+}
+
+fn check_workflow_gate_veil_model_sync(workflow_qnt: &str, gate_veil_qnt: &str) -> Result<(), String> {
+  for header in [
+    "pure def veilBaseSource(",
+    "pure val VEIL_PATH_RELEVANT:",
+    "pure def veilDecision(",
+    "pure def gateResults(",
+    "pure def gatePasses(",
+    "pure val CI_CHECK_JOBS:",
+    "pure val CI_CHECK_DISPATCH_FILTERS:",
+    "pure def ciJobRuns(",
+    "val veilNoBaseRuns =",
+    "val veilOtherEventsRun =",
+    "val veilSkipNeedsNoRelevantChange =",
+    "val veilUnchangedSkips =",
+    "val gatePassesOnlyWhenAllSucceed =",
+    "val ciJobLeanOnlySkipsNonLean =",
+    "val ciJobMergeGroupSkipsQntMutants =",
+    "val ciJobWorkflowCallUnaffectedByDispatchFilter =",
+  ] {
+    let left = extract_qnt_block(workflow_qnt, header)?;
+    let right = extract_qnt_block(gate_veil_qnt, header)?;
+    if left != right {
+      return Err(format!(
+        "drift detected for `{header}`:\n--- workflow.qnt ---\n{left}\n--- workflow_gate_veil.qnt ---\n{right}"
+      ));
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn workflow_and_workflow_gate_veil_models_stay_in_sync() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
+  let workflow_qnt = fs::read_to_string(root.join("models/tooling/workflow.qnt")).expect("read workflow.qnt");
+  let gate_veil_qnt =
+    fs::read_to_string(root.join("models/tooling/workflow_gate_veil.qnt")).expect("read workflow_gate_veil.qnt");
+
+  check_workflow_gate_veil_model_sync(&workflow_qnt, &gate_veil_qnt).expect("shared Veil/Gate definitions must match");
+
+  // Negative controls: drifting VEIL_PATH_RELEVANT or gatePasses must be caught.
+  let drifted_veil = gate_veil_qnt.replace("\"crates/fraktory-tool-decision/src/lib.rs\" -> true,", "");
+  assert!(
+    check_workflow_gate_veil_model_sync(&workflow_qnt, &drifted_veil).is_err(),
+    "drifted VEIL_PATH_RELEVANT must fail sync check"
+  );
+  let drifted_gate = gate_veil_qnt.replace("results.length() == 7", "results.length() == 6");
+  assert!(
+    check_workflow_gate_veil_model_sync(&workflow_qnt, &drifted_gate).is_err(),
+    "drifted gatePasses must fail sync check"
+  );
 }
