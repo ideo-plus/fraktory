@@ -81,6 +81,7 @@ jobs:
         shell: bash
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
+        id: checkout
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -181,9 +182,12 @@ jobs:
         id: workspace_tests
         run: mise exec -- cargo test --workspace --locked
       - name: Check job time margin (80% budget)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         shell: bash
-        run: cargo xtask ci-time-margin check "$CHECK_STARTED_AT" "$CHECK_TIMEOUT_MINUTES"
+        run: |
+          if [[ -n "${CHECK_STARTED_AT:-}" ]]; then
+            cargo xtask ci-time-margin check "$CHECK_STARTED_AT" "$CHECK_TIMEOUT_MINUTES"
+          fi
 
   # .qnt の変異検査は CI で約25分（Attractor の値の規則）と、手元で約4分（検査ゲートの判断）かかるので、check と並べて
   # 別のジョブで動かし、関係するファイルが変わったときだけ走らせる。トリガーの paths で絞ると、スキップされたジョブが

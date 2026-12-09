@@ -666,6 +666,7 @@ module workflow {
   var ci_dispatch_filter: str
   var ci_job_runs: bool
   var ci_syn_suppression: bool
+  var ci_syn_base_named: bool
   var ci_syn_base_plan: str
   var ci_syn_verdict: str
   var ci_syn_passes: bool
@@ -762,6 +763,7 @@ module workflow {
     ci_dispatch_filter' = "",
     ci_job_runs' = false,
     ci_syn_suppression' = false,
+    ci_syn_base_named' = false,
     ci_syn_base_plan' = "",
     ci_syn_verdict' = "",
     ci_syn_passes' = false,
@@ -871,6 +873,7 @@ module workflow {
     ci_dispatch_filter' = ci_dispatch_filter,
     ci_job_runs' = ci_job_runs,
     ci_syn_suppression' = ci_syn_suppression,
+    ci_syn_base_named' = ci_syn_base_named,
     ci_syn_base_plan' = ci_syn_base_plan,
     ci_syn_verdict' = ci_syn_verdict,
     ci_syn_passes' = ci_syn_passes,
@@ -1195,6 +1198,7 @@ module workflow {
       ci_dispatch_filter' = dispatch_filter,
       ci_job_runs' = ciJobRuns(job, workflow_is_ci, event, lean_only, dispatch_filter),
       ci_syn_suppression' = has_suppression,
+      ci_syn_base_named' = base_named,
       ci_syn_base_plan' = plan,
       ci_syn_verdict' = verdict,
       ci_syn_passes' = synCheckPasses(verdict),
@@ -1454,10 +1458,10 @@ module workflow {
     (ci_syn_verdict != "" and ci_syn_suppression) implies
       (ci_syn_verdict == "SuppressionForbidden" and not(ci_syn_passes))
 
-  // syn-check-guard: pull_request / merge_group で base が欠落した場合は Fail Closed で通さない。
+  // syn-check-guard: pull_request / merge_group で base が欠落（base_named = false）した場合は、選択された plan に関わらず Fail Closed で通さない。
   val synCheckPrAndMergeGroupRequireBase =
     (ci_syn_verdict != "" and not(ci_syn_suppression) and (ci_event == "pull_request" or ci_event == "merge_group") and
-      ci_syn_base_plan == "MissingBase") implies not(ci_syn_passes)
+      not(ci_syn_base_named)) implies not(ci_syn_passes)
 
   // 80% タイムアウト枠マージン警告: timeout > 0 のとき、経過秒数が 80%（timeout * 48 秒）を厳密に超えた場合だけ警告する。
   val timeMarginExceedsOnlyAboveEightyPercent =

@@ -136,9 +136,9 @@ fn checkout(pull_request: bool, base: &str, head: &str) -> Result<bool, String> 
       println!("::error::The checkout is not the merge group head.");
       return Ok(false);
     }
-    let first_parents = command::stdout("git", &["rev-list", "--first-parent", "--skip=1", "HEAD"]);
+    let first_parents = command::stdout("git", &["rev-list", "--first-parent", "--skip=1", &sha.text]);
     if !first_parents.success {
-      return Err("git rev-list --first-parent --skip=1 HEAD が失敗した".to_owned());
+      return Err(format!("git rev-list --first-parent --skip=1 {} が失敗した", sha.text));
     }
     let first_parent = first_parents.text.lines().next().unwrap_or("");
     println!("First parent: {first_parent}");

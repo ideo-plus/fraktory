@@ -812,6 +812,7 @@ fn check_ci_yml_guardrails(yaml: &str) -> Result<(), String> {
     "thumbv7em-none-eabi",
     "cargo xtask syn-check-guard",
     "cargo xtask ci-time-margin",
+    "steps.checkout.outcome == 'success'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'aislop'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'lean'",

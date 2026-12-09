@@ -282,32 +282,75 @@ const fn starts_with_marker_ci(bytes: &[u8], start: usize, end: usize, marker: &
   true
 }
 
-const fn line_has_suppression(bytes: &[u8], start: usize, end: usize, marker: &[u8]) -> bool {
-  // Check continuation-line form: `^[ \t]*(\*[ \t]*)?syn-check:`
-  let mut pos = skip_spaces(bytes, start, end);
-  if pos < end && pos < bytes.len() && bytes[pos] == b'*' {
-    pos = skip_spaces(bytes, pos + 1, end);
+const fn skip_stars(bytes: &[u8], start: usize, end: usize) -> usize {
+  let mut i = start;
+  while i < end && i < bytes.len() && bytes[i] == b'*' {
+    i += 1;
   }
+  i
+}
+
+const fn skip_comment_prefix(bytes: &[u8], start: usize, end: usize, is_line: bool) -> usize {
+  let mut i = start;
+  while i < end && i < bytes.len() {
+    let next = bytes[i];
+    if (is_line && (next == b'/' || next == b'!')) || (!is_line && (next == b'*' || next == b'!')) {
+      i += 1;
+    } else {
+      return i;
+    }
+  }
+  i
+}
+
+const fn next_string_state(state: u8, byte: u8) -> u8 {
+  if state == 2 {
+    1
+  } else if state == 1 {
+    if byte == b'\\' {
+      2
+    } else if byte == b'"' {
+      0
+    } else {
+      1
+    }
+  } else if byte == b'"' {
+    1
+  } else {
+    0
+  }
+}
+
+const fn line_has_suppression(bytes: &[u8], start: usize, end: usize, marker: &[u8]) -> bool {
+  // Check continuation-line form: `^[ \t]*(\*+[ \t]*)?syn-check:`
+  let spaces_end = skip_spaces(bytes, start, end);
+  let stars_end = skip_stars(bytes, spaces_end, end);
+  let pos = if stars_end > spaces_end { skip_spaces(bytes, stars_end, end) } else { spaces_end };
   if starts_with_marker_ci(bytes, pos, end, marker) {
     return true;
   }
-  // Scan for `//[/!]?[ \t]*syn-check:` or `/*[*!]?[ \t]*syn-check:`
+  // Scan outside string literals for `//[/!]*[ \t]*syn-check:` or `/*[*!]*[ \t]*syn-check:`
   let mut i = start;
-  while i + 1 < end && i + 1 < bytes.len() {
-    if bytes[i] == b'/' && (bytes[i + 1] == b'/' || bytes[i + 1] == b'*') {
+  let mut str_state: u8 = 0;
+  while i < end && i < bytes.len() {
+    let byte = bytes[i];
+    if str_state == 0
+      && i + 1 < end
+      && i + 1 < bytes.len()
+      && byte == b'/'
+      && (bytes[i + 1] == b'/' || bytes[i + 1] == b'*')
+    {
       let is_line = bytes[i + 1] == b'/';
-      let mut after = i + 2;
-      if after < end && after < bytes.len() {
-        let next = bytes[after];
-        if (is_line && (next == b'/' || next == b'!')) || (!is_line && (next == b'*' || next == b'!')) {
-          after += 1;
-        }
-      }
+      let after = skip_comment_prefix(bytes, i + 2, end, is_line);
       let marker_pos = skip_spaces(bytes, after, end);
       if starts_with_marker_ci(bytes, marker_pos, end, marker) {
         return true;
       }
+      if is_line {
+        return false;
+      }
     }
+    str_state = next_string_state(str_state, byte);
     i += 1;
   }
   false

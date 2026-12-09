@@ -1293,28 +1293,132 @@ theorem dailyRecoveryClosesExisting
 
 /-! ### Wave 6: CI check 強化・concurrency・1-running + 1-pending・第 1 親検証・80% マージン（#148） -/
 
+/-- `lines` の範囲 `[s, e)` が改行区切りの 1 行として `target` とバイト列完全一致すること。 -/
+def LineEquals (lines : List Std.U8) (s e : Nat) (target : List Std.U8) : Prop :=
+  Gate.IsLineEnd lines s e ∧ e - s = target.length ∧
+    ∀ k (hk : k < target.length), ∃ (hl : s + k < lines.length), lines[s + k]'hl = target[k]'hk
+
+/-- `lines` が改行区切りの厳密な 1 行として `target` を含むこと。 -/
+def ContainsLine (lines target : List Std.U8) : Prop :=
+  ∃ s e, (s = 0 ∨ ∃ (hp : s - 1 < lines.length), lines[s - 1]'hp = 10#u8) ∧
+    s < lines.length ∧ LineEquals lines s e target
+
+private theorem equal_range_loop_exact_spec (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
+    (index : Std.Usize) (hfit : start.val + expected.length ≤ text.length) (hi : index.val ≤ expected.length)
+    (hpre : ∀ k, k < index.val → ∃ (ht : start.val + k < text.length) (he : k < expected.length),
+      text.val[start.val + k]'ht = expected.val[k]'he) :
+    workflow.checkout.equal_range_loop text start expected index ⦃ b =>
+      b = true → ∀ k (hk : k < expected.length), ∃ (ht : start.val + k < text.length),
+        text.val[start.val + k]'ht = expected.val[k]'hk ⦄ := by
+  unfold workflow.checkout.equal_range_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => expected.length - i.val)
+    (fun (i : Std.Usize) => i.val ≤ expected.length ∧
+      ∀ k, k < i.val → ∃ (ht : start.val + k < text.length) (he : k < expected.length),
+        text.val[start.val + k]'ht = expected.val[k]'he)
+  · rintro i ⟨hi', hipre⟩
+    unfold workflow.checkout.equal_range_loop.body
+    dsimp only
+    split
+    · rename_i hlt
+      step as ⟨ i1, hi1 ⟩
+      step as ⟨ x, hx ⟩
+      step as ⟨ y, hy ⟩
+      split
+      · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+      · rename_i hxy
+        have hxy' : x = y := UScalar.eq_of_val_eq (by simpa using hxy)
+        step as ⟨ i', hi'1 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro k hk
+        by_cases hki : k < i.val
+        · exact hipre k hki
+        · have hkeq : k = i.val := by scalar_tac
+          subst hkeq
+          refine ⟨by scalar_tac, by scalar_tac, ?_⟩
+          have hx' : text.val[start.val + i.val]'(by scalar_tac) = x := by
+            simpa [hi1] using hx.symm
+          rw [hx', hxy', ← hy]
+    · rename_i hge
+      have hil : i.val = expected.length := by scalar_tac
+      simp only [WP.spec_ok, true_implies]
+      intro k hk
+      have ⟨ht, _, heq⟩ := hipre k (by scalar_tac)
+      exact ⟨ht, heq⟩
+  · exact ⟨hi, hpre⟩
+
+private theorem equal_range_exact_spec (text : Slice Std.U8) (start «end» : Std.Usize) (expected : Slice Std.U8) :
+    workflow.checkout.equal_range text start «end» expected ⦃ b =>
+      b = true → start.val ≤ «end».val ∧ «end».val ≤ text.length ∧ «end».val - start.val = expected.length ∧
+        ∀ k (hk : k < expected.length), ∃ (ht : start.val + k < text.length),
+          text.val[start.val + k]'ht = expected.val[k]'hk ⦄ := by
+  unfold workflow.checkout.equal_range
+  dsimp only
+  split
+  · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+  · rename_i hle1
+    split
+    · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+    · rename_i hle2
+      step as ⟨ diff, hdiff ⟩
+      split
+      · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+      · rename_i hlen
+        have hdiff_eq : «end».val - start.val = expected.length := by
+          simp only [bne_iff_ne, ne_eq, not_not] at hlen
+          have h1 := congrArg UScalar.val hlen
+          scalar_tac
+        have hfit : start.val + expected.length ≤ text.length := by scalar_tac
+        step with (equal_range_loop_exact_spec text start expected 0#usize hfit (by simp)
+          (fun _ hk => False.elim (Nat.not_lt_zero _ hk))) as ⟨ b, hb ⟩
+        exact ⟨by scalar_tac, by scalar_tac, hdiff_eq, hb ‹b = true›⟩
+
 private theorem contains_line_loop_spec (lines target : Slice Std.U8) (start : Std.Usize)
-    (hs : start.val ≤ lines.length) :
-    workflow.checkout.contains_line_loop lines target start ⦃ _ => True ⦄ := by
+    (hs : start.val ≤ lines.length)
+    (hstart : start.val = 0 ∨ ∃ (hp : start.val - 1 < lines.length), lines.val[start.val - 1]'hp = 10#u8) :
+    workflow.checkout.contains_line_loop lines target start ⦃ b =>
+      b = true → ContainsLine lines.val target.val ⦄ := by
   unfold workflow.checkout.contains_line_loop
   apply loop.spec_decr_nat (fun (s : Std.Usize) => lines.length + 1 - s.val)
-    (fun (s : Std.Usize) => s.val ≤ lines.length)
-  · intro s hs'
+    (fun (s : Std.Usize) => s.val ≤ lines.length ∧
+      (s.val = 0 ∨ ∃ (hp : s.val - 1 < lines.length), lines.val[s.val - 1]'hp = 10#u8))
+  · rintro s ⟨hs', hboundary⟩
     unfold workflow.checkout.contains_line_loop.body
-    step*
-  · exact hs
+    dsimp only
+    split
+    · rename_i hlt
+      step with (Gate.line_end_exact_spec lines s hs') as ⟨ e, he ⟩
+      step with (equal_range_exact_spec lines s e target) as ⟨ b, hb ⟩
+      split
+      · rename_i hbt
+        simp only [WP.spec_ok, true_implies]
+        have ⟨_, _, hlen, hchars⟩ := hb hbt
+        exact ⟨s.val, e.val, hboundary, by scalar_tac, he, hlen, hchars⟩
+      · split
+        · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+        · rename_i helen
+          step as ⟨ s1, hs1 ⟩
+          have hse : s.val ≤ e.val := he.1
+          have helt : e.val < lines.length := by scalar_tac
+          have hnl : lines.val[e.val]'helt = 10#u8 := he.2.2.2 helt
+          refine ⟨by scalar_tac, Or.inr ⟨by scalar_tac, ?_⟩, by scalar_tac⟩
+          have hsub : s1.val - 1 = e.val := by scalar_tac
+          simpa [hsub] using hnl
+    · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+  · exact ⟨hs, hstart⟩
 
 @[step]
 private theorem contains_line_spec (lines target : Slice Std.U8) :
-    workflow.checkout.contains_line lines target ⦃ _ => True ⦄ :=
-  contains_line_loop_spec lines target 0#usize (by simp)
+    workflow.checkout.contains_line lines target ⦃ b =>
+      b = true → ContainsLine lines.val target.val ⦄ :=
+  contains_line_loop_spec lines target 0#usize (by simp) (Or.inl rfl)
 
-/-- `merge_group_first_parent` は panic せず、base と head がどちらも空でなく checkout が head と一致するときだけ `true` を返す。
+/-- `merge_group_first_parent` は panic せず、base と head がどちらも空でなく checkout が head と一致し、かつ `first_parents` の改行区切り行として `base` が含まれるときだけ `true` を返す。
 
 Quint: `models/tooling/workflow.qnt` の `groupFirstParentNeedsBaseInChain` -/
 theorem groupFirstParentNeedsBaseInChain (checkout base head first_parents : Slice Std.U8) :
     workflow.checkout.merge_group_first_parent checkout base head first_parents ⦃ b =>
-      b = true → base.length ≠ 0 ∧ head.length ≠ 0 ∧ checkout.val = head.val ⦄ := by
+      b = true → base.length ≠ 0 ∧ head.length ≠ 0 ∧ checkout.val = head.val ∧
+        ContainsLine first_parents.val base.val ⦄ := by
   unfold workflow.checkout.merge_group_first_parent
   step as ⟨ b0, hb0 ⟩
   split
@@ -1323,9 +1427,9 @@ theorem groupFirstParentNeedsBaseInChain (checkout base head first_parents : Sli
     step with groupHeadNeedsSameCommit as ⟨ b1, hb1 ⟩
     split
     · rename_i hb1t
-      step as ⟨ _, _ ⟩
+      step as ⟨ b2, hb2 ⟩
       have hgh := hb1.mp hb1t
-      exact ⟨by scalar_tac, hgh.1, hgh.2⟩
+      exact ⟨by scalar_tac, hgh.1, hgh.2, hb2 ‹b2 = true›⟩
     · simp only [WP.spec_ok, reduceCtorEq, false_implies]
 
 private def PullRequestBytes : List Std.U8 :=
@@ -1561,5 +1665,221 @@ theorem timeMarginExceedsOnlyAboveEightyPercent (elapsed_secs timeout_minutes : 
   · rw [decide_eq_true_eq]
     change limit.val < elapsed_secs.val ↔ timeout_minutes.val * 48 < elapsed_secs.val
     rw [hlimit]
+
+private def PushBytes : List Std.U8 :=
+  [112#u8, 117#u8, 115#u8, 104#u8]
+
+private def WorkflowDispatchBytes : List Std.U8 :=
+  [119#u8, 111#u8, 114#u8, 107#u8, 102#u8, 108#u8, 111#u8, 119#u8, 95#u8, 100#u8, 105#u8, 115#u8, 112#u8, 97#u8,
+    116#u8, 99#u8, 104#u8]
+
+/-- `push` の 4 バイト（ASCII）。 -/
+def PushEvent (event : Slice Std.U8) : Prop := event.val = PushBytes
+
+/-- `workflow_dispatch` の 17 バイト（ASCII）。 -/
+def WorkflowDispatchEvent (event : Slice Std.U8) : Prop := event.val = WorkflowDispatchBytes
+
+/-- `should_run_ci_job`: `lean_only = true` のとき `Lean` 以外のジョブは必ずスキップされる。 -/
+theorem ciJobLeanOnlySkipsNonLean
+    (job : workflow.ci_check.ci_job.CiJob) (workflow_is_ci : Bool) (event : Slice Std.U8)
+    (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
+    (hne : job ≠ workflow.ci_check.ci_job.CiJob.Lean) :
+    workflow.ci_check.decide.should_run_ci_job job workflow_is_ci event true dispatch_filter ⦃ b => b = false ⦄ := by
+  unfold workflow.ci_check.decide.should_run_ci_job
+  cases job
+  · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
+  · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
+  · exact absurd rfl hne
+  · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
+
+/-- `should_run_ci_job`: `merge_group` イベントでは `QntMutants` ジョブは必ずスキップされる。 -/
+theorem ciJobMergeGroupSkipsQntMutants
+    (workflow_is_ci : Bool) (event : Slice Std.U8) (lean_only : Bool)
+    (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
+    (hmg : MergeGroup event) :
+    workflow.ci_check.decide.should_run_ci_job
+      workflow.ci_check.ci_job.CiJob.QntMutants workflow_is_ci event lean_only dispatch_filter ⦃ b => b = false ⦄ := by
+  unfold workflow.ci_check.decide.should_run_ci_job
+  cases lean_only
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+    step as ⟨ s, hs ⟩
+    step as ⟨ b, hb ⟩
+    have hbt : b = true := hb.mpr (by rw [hmg, hs]; rfl)
+    rw [hbt]
+    simp only [↓reduceIte, WP.spec_ok]
+  · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
+
+/-- `should_run_ci_job`: 他ワークフロー（`workflow_call`、`workflow_is_ci = false`）からは `dispatch_filter` に影響されず、`lean_only = false` かつ `QntMutants` 以外なら常に実行される。 -/
+theorem ciJobWorkflowCallUnaffectedByDispatchFilter
+    (job : workflow.ci_check.ci_job.CiJob) (event : Slice Std.U8)
+    (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
+    (hne : job ≠ workflow.ci_check.ci_job.CiJob.QntMutants) :
+    workflow.ci_check.decide.should_run_ci_job job false event false dispatch_filter ⦃ b => b = true ⦄ := by
+  unfold workflow.ci_check.decide.should_run_ci_job
+  cases job
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
+  · exact absurd rfl hne
+
+/-- `decide_syn_check_base`: `pull_request` では `pr_base` が有効なコミット名なら `ComparePullRequest`、空または全ゼロなら Fail Closed で `MissingBase` を返す。 -/
+theorem synCheckBasePullRequestRequiresCommit
+    (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
+    (hpr : PullRequestEvent event) :
+    workflow.ci_check.decide.decide_syn_check_base event pr_base merge_group_base push_before dispatch_base ⦃ p =>
+      (¬ MutateModel.EmptyOrZeros pr_base →
+        p = workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePullRequest) ∧
+      (MutateModel.EmptyOrZeros pr_base →
+        p = workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.MissingBase) ⦄ := by
+  unfold workflow.ci_check.decide.decide_syn_check_base
+  step as ⟨ s, hs ⟩
+  step as ⟨ b, hb ⟩
+  have hbt : b = true := hb.mpr (by rw [hpr, hs]; rfl)
+  rw [hbt]
+  simp only [↓reduceIte]
+  step as ⟨ b1, hb1 ⟩
+  cases hb1v : b1
+  · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+    exact ⟨fun hne => absurd (hb1.mp hb1v) hne, fun _ => trivial⟩
+  · simp only [↓reduceIte, WP.spec_ok]
+    exact ⟨fun _ => trivial, fun hz => absurd (hb1.mpr hz) (by rw [hb1v]; decide)⟩
+
+/-- `decide_syn_check_base`: `merge_group` では `merge_group_base` が有効なコミット名なら `CompareMergeGroup`、空または全ゼロなら Fail Closed で `MissingBase` を返す。 -/
+theorem synCheckBaseMergeGroupRequiresCommit
+    (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
+    (hmg : MergeGroup event) :
+    workflow.ci_check.decide.decide_syn_check_base event pr_base merge_group_base push_before dispatch_base ⦃ p =>
+      (¬ MutateModel.EmptyOrZeros merge_group_base →
+        p = workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareMergeGroup) ∧
+      (MutateModel.EmptyOrZeros merge_group_base →
+        p = workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.MissingBase) ⦄ := by
+  unfold workflow.ci_check.decide.decide_syn_check_base
+  step as ⟨ s, hs ⟩
+  step as ⟨ b, hb ⟩
+  have hbf : b = false := by
+    cases h : b
+    · rfl
+    · exfalso
+      have h1 : event.val = s.val := hb.mp h
+      rw [hmg] at h1
+      have h2 : MergeGroupBytes ≠ s.val := by rw [hs]; decide
+      exact h2 h1
+  rw [hbf]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  step as ⟨ s1, hs1 ⟩
+  step as ⟨ b1, hb1 ⟩
+  have hb1t : b1 = true := hb1.mpr (by rw [hmg, hs1]; rfl)
+  rw [hb1t]
+  simp only [↓reduceIte]
+  step as ⟨ b2, hb2 ⟩
+  cases hb2v : b2
+  · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+    exact ⟨fun hne => absurd (hb2.mp hb2v) hne, fun _ => trivial⟩
+  · simp only [↓reduceIte, WP.spec_ok]
+    exact ⟨fun _ => trivial, fun hz => absurd (hb2.mpr hz) (by rw [hb2v]; decide)⟩
+
+/-- `decide_syn_check_base`: `push` では `push_before` が空または全ゼロなら正当なスキップ境界 `SkipBaseDiff`、有効なコミット名なら `ComparePushBefore` を返す。 -/
+theorem synCheckBasePushSkipsOnZeroBefore
+    (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
+    (hpush : PushEvent event) :
+    workflow.ci_check.decide.decide_syn_check_base event pr_base merge_group_base push_before dispatch_base ⦃ p =>
+      (¬ MutateModel.EmptyOrZeros push_before →
+        p = workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePushBefore) ∧
+      (MutateModel.EmptyOrZeros push_before →
+        p = workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.SkipBaseDiff) ⦄ := by
+  unfold workflow.ci_check.decide.decide_syn_check_base
+  step as ⟨ s, hs ⟩
+  step as ⟨ b, hb ⟩
+  have hbf : b = false := by
+    cases h : b
+    · rfl
+    · exfalso
+      have h1 : event.val = s.val := hb.mp h
+      rw [hpush] at h1
+      have h2 : PushBytes ≠ s.val := by rw [hs]; decide
+      exact h2 h1
+  rw [hbf]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  step as ⟨ s1, hs1 ⟩
+  step as ⟨ b1, hb1 ⟩
+  have hb1f : b1 = false := by
+    cases h : b1
+    · rfl
+    · exfalso
+      have h1 : event.val = s1.val := hb1.mp h
+      rw [hpush] at h1
+      have h2 : PushBytes ≠ s1.val := by rw [hs1]; decide
+      exact h2 h1
+  rw [hb1f]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  step as ⟨ s2, hs2 ⟩
+  step as ⟨ b2, hb2 ⟩
+  have hb2t : b2 = true := hb2.mpr (by rw [hpush, hs2]; rfl)
+  rw [hb2t]
+  simp only [↓reduceIte]
+  step as ⟨ b3, hb3 ⟩
+  cases hb3v : b3
+  · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+    exact ⟨fun hne => absurd (hb3.mp hb3v) hne, fun _ => trivial⟩
+  · simp only [↓reduceIte, WP.spec_ok]
+    exact ⟨fun _ => trivial, fun hz => absurd (hb3.mpr hz) (by rw [hb3v]; decide)⟩
+
+/-- `decide_syn_check_base`: `workflow_dispatch` では `dispatch_base` が空または全ゼロなら `SkipBaseDiff`、有効なコミット名なら `CompareDispatchBase` を返す。 -/
+theorem synCheckBaseDispatchSkipsOnEmpty
+    (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
+    (hdisp : WorkflowDispatchEvent event) :
+    workflow.ci_check.decide.decide_syn_check_base event pr_base merge_group_base push_before dispatch_base ⦃ p =>
+      (¬ MutateModel.EmptyOrZeros dispatch_base →
+        p = workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareDispatchBase) ∧
+      (MutateModel.EmptyOrZeros dispatch_base →
+        p = workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.SkipBaseDiff) ⦄ := by
+  unfold workflow.ci_check.decide.decide_syn_check_base
+  step as ⟨ s, hs ⟩
+  step as ⟨ b, hb ⟩
+  have hbf : b = false := by
+    cases h : b
+    · rfl
+    · exfalso
+      have h1 : event.val = s.val := hb.mp h
+      rw [hdisp] at h1
+      have h2 : WorkflowDispatchBytes ≠ s.val := by rw [hs]; decide
+      exact h2 h1
+  rw [hbf]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  step as ⟨ s1, hs1 ⟩
+  step as ⟨ b1, hb1 ⟩
+  have hb1f : b1 = false := by
+    cases h : b1
+    · rfl
+    · exfalso
+      have h1 : event.val = s1.val := hb1.mp h
+      rw [hdisp] at h1
+      have h2 : WorkflowDispatchBytes ≠ s1.val := by rw [hs1]; decide
+      exact h2 h1
+  rw [hb1f]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  step as ⟨ s2, hs2 ⟩
+  step as ⟨ b2, hb2 ⟩
+  have hb2f : b2 = false := by
+    cases h : b2
+    · rfl
+    · exfalso
+      have h1 : event.val = s2.val := hb2.mp h
+      rw [hdisp] at h1
+      have h2 : WorkflowDispatchBytes ≠ s2.val := by rw [hs2]; decide
+      exact h2 h1
+  rw [hb2f]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  step as ⟨ s3, hs3 ⟩
+  step as ⟨ b3, hb3 ⟩
+  have hb3t : b3 = true := hb3.mpr (by rw [hdisp, hs3]; rfl)
+  rw [hb3t]
+  simp only [↓reduceIte]
+  step as ⟨ b4, hb4 ⟩
+  cases hb4v : b4
+  · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+    exact ⟨fun hne => absurd (hb4.mp hb4v) hne, fun _ => trivial⟩
+  · simp only [↓reduceIte, WP.spec_ok]
+    exact ⟨fun _ => trivial, fun hz => absurd (hb4.mpr hz) (by rw [hb4v]; decide)⟩
 
 end fraktory_tool_decision.Workflow

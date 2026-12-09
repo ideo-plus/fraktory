@@ -149,12 +149,21 @@ fn syn_check_base_plan_and_guard_cover_all_four_events() {
 fn syn_check_suppression_detector_catches_all_comment_forms() {
   assert!(has_syn_check_suppression(concat!("// ", "syn-check", ": allow(type-per-file)\n").as_bytes()));
   assert!(has_syn_check_suppression(concat!("///   ", "SYN-CHECK", ": disable\n").as_bytes()));
+  assert!(has_syn_check_suppression(concat!("//// ", "syn-check", ": allow\n").as_bytes()));
   assert!(has_syn_check_suppression(concat!("//! ", "syn-check", ": ignore\n").as_bytes()));
   assert!(has_syn_check_suppression(concat!("/* ", "syn-check", ": allow */\n").as_bytes()));
   assert!(has_syn_check_suppression(concat!("/** ", "syn-check", ": allow */\n").as_bytes()));
+  assert!(has_syn_check_suppression(concat!("/*** ", "syn-check", ": allow */\n").as_bytes()));
+  assert!(has_syn_check_suppression(concat!("/**** ", "syn-check", ": allow */\n").as_bytes()));
   assert!(has_syn_check_suppression(concat!("/*! ", "syn-check", ": allow */\n").as_bytes()));
   assert!(has_syn_check_suppression(concat!("/*\n * ", "syn-check", ": allow\n */\n").as_bytes()));
+  assert!(has_syn_check_suppression(concat!("/*\n ** ", "syn-check", ": allow\n */\n").as_bytes()));
   assert!(has_syn_check_suppression(concat!("  \t ", "syn-check", ": allow\n").as_bytes()));
+  // String literals must not trigger false positives, while trailing comments after string literals must still trigger.
+  assert!(!has_syn_check_suppression(concat!("let s = \"// ", "syn-check", ": allow\";\n").as_bytes()));
+  assert!(!has_syn_check_suppression(concat!("let s = \"/* ", "syn-check", ": allow */\";\n").as_bytes()));
+  assert!(!has_syn_check_suppression(concat!("let s = \"escaped \\\" // ", "syn-check", ": allow\";\n").as_bytes()));
+  assert!(has_syn_check_suppression(concat!("let s = \"ok\"; // ", "syn-check", ": allow\n").as_bytes()));
   assert!(!has_syn_check_suppression(b"// Normal comment about syn-check without colon.\n"));
   assert!(!has_syn_check_suppression(b"fn syn_check_helper() {}\n"));
 }

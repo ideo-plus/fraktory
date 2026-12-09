@@ -10552,6 +10552,137 @@ def workflow.ci_check.decide.decide_syn_check_guard
         ok
           workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBase
 
+/-- [fraktory_tool_decision::workflow::ci_check::decide::next_string_state]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 306:0-322:1 -/
+def workflow.ci_check.decide.next_string_state
+  (state : Std.U8) (byte : Std.U8) : Result Std.U8 := do
+  if state = 2#u8
+  then ok 1#u8
+  else
+    if state = 1#u8
+    then
+      if byte = 92#u8
+      then ok 2#u8
+      else if byte = 34#u8
+           then ok 0#u8
+           else ok 1#u8
+    else if byte = 34#u8
+         then ok 1#u8
+         else ok 0#u8
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_comment_prefix]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 295:2-304:1 -/
+@[rust_loop_body]
+def workflow.ci_check.decide.skip_comment_prefix_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (is_line : Bool) (i : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if i < «end»
+  then
+    let i1 := Slice.len bytes
+    if i < i1
+    then
+      let next ← Slice.index_usize bytes i
+      if is_line
+      then
+        if next = 47#u8
+        then let i2 ← i + 1#usize
+             ok (cont i2)
+        else
+          if next = 33#u8
+          then let i2 ← i + 1#usize
+               ok (cont i2)
+          else
+            if is_line
+            then ok (done i)
+            else
+              if next = 42#u8
+              then let i2 ← i + 1#usize
+                   ok (cont i2)
+              else
+                if next = 33#u8
+                then let i2 ← i + 1#usize
+                     ok (cont i2)
+                else ok (done i)
+      else
+        if is_line
+        then ok (done i)
+        else
+          if next = 42#u8
+          then let i2 ← i + 1#usize
+               ok (cont i2)
+          else
+            if next = 33#u8
+            then let i2 ← i + 1#usize
+                 ok (cont i2)
+            else ok (done i)
+    else ok (done i)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_comment_prefix]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 295:2-304:1 -/
+@[rust_loop]
+def workflow.ci_check.decide.skip_comment_prefix_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (is_line : Bool) (i : Std.Usize)
+  :
+  Result Std.Usize
+  := do
+  loop
+    (fun i1 => workflow.ci_check.decide.skip_comment_prefix_loop.body bytes
+      «end» is_line i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_comment_prefix]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 293:0-304:1 -/
+@[reducible]
+def workflow.ci_check.decide.skip_comment_prefix
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (is_line : Bool) :
+  Result Std.Usize
+  := do
+  workflow.ci_check.decide.skip_comment_prefix_loop bytes «end» is_line start
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_stars]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 287:2-289:3 -/
+@[rust_loop_body]
+def workflow.ci_check.decide.skip_stars_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if i < «end»
+  then
+    let i1 := Slice.len bytes
+    if i < i1
+    then
+      let i2 ← Slice.index_usize bytes i
+      if i2 = 42#u8
+      then let i3 ← i + 1#usize
+           ok (cont i3)
+      else ok (done i)
+    else ok (done i)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_stars]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 287:2-289:3 -/
+@[rust_loop]
+def workflow.ci_check.decide.skip_stars_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun i1 => workflow.ci_check.decide.skip_stars_loop.body bytes «end» i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_stars]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 285:0-291:1 -/
+@[reducible]
+def workflow.ci_check.decide.skip_stars
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  workflow.ci_check.decide.skip_stars_loop bytes «end» start
+
 /-- [fraktory_tool_decision::workflow::ci_check::decide::ascii_lower]:
     Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 255:0-261:1 -/
 def workflow.ci_check.decide.ascii_lower (byte : Std.U8) : Result Std.U8 := do
@@ -10667,168 +10798,134 @@ def workflow.ci_check.decide.skip_spaces
   workflow.ci_check.decide.skip_spaces_loop bytes «end» start
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 296:2-314:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 335:2-357:1 -/
 @[rust_loop_body]
 def workflow.ci_check.decide.line_has_suppression_loop.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (marker : Slice Std.U8)
-  (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
+  (i : Std.Usize) (str_state : Std.U8) :
+  Result (ControlFlow (Std.Usize × Std.U8) Bool)
   := do
-  let i1 ← i + 1#usize
-  if i1 < «end»
+  if i < «end»
   then
-    let i2 := Slice.len bytes
-    if i1 < i2
+    let i1 := Slice.len bytes
+    if i < i1
     then
-      let i3 ← Slice.index_usize bytes i
-      if i3 = 47#u8
+      let byte ← Slice.index_usize bytes i
+      if str_state = 0#u8
       then
-        let i4 ← Slice.index_usize bytes i1
-        if i4 = 47#u8
+        let i2 ← i + 1#usize
+        if i2 < «end»
         then
-          let i5 ← Slice.index_usize bytes i1
-          let after ← i + 2#usize
-          let after1 ←
-            if after < «end»
+          let i3 := Slice.len bytes
+          if i2 < i3
+          then
+            if byte = 47#u8
             then
-              let i6 := Slice.len bytes
-              if after < i6
+              let i4 ← Slice.index_usize bytes i2
+              if i4 = 47#u8
               then
-                do
-                let next ← Slice.index_usize bytes after
-                if i5 = 47#u8
-                then
-                  if next = 47#u8
-                  then after + 1#usize
-                  else
-                    if next = 33#u8
-                    then after + 1#usize
-                    else
-                      if i5 = 47#u8
-                      then ok after
-                      else
-                        if next = 42#u8
-                        then after + 1#usize
-                        else if next = 33#u8
-                             then after + 1#usize
-                             else ok after
+                let i5 ← Slice.index_usize bytes i2
+                let i6 ← i + 2#usize
+                let after ←
+                  workflow.ci_check.decide.skip_comment_prefix bytes i6 «end»
+                    (i5 = 47#u8)
+                let marker_pos ←
+                  workflow.ci_check.decide.skip_spaces bytes after «end»
+                let b ←
+                  workflow.ci_check.decide.starts_with_marker_ci bytes
+                    marker_pos «end» marker
+                if b
+                then ok (done true)
                 else
                   if i5 = 47#u8
-                  then ok after
+                  then ok (done false)
                   else
-                    if next = 42#u8
-                    then after + 1#usize
-                    else if next = 33#u8
-                         then after + 1#usize
-                         else ok after
-              else ok after
-            else ok after
-          let marker_pos ←
-            workflow.ci_check.decide.skip_spaces bytes after1 «end»
-          let b ←
-            workflow.ci_check.decide.starts_with_marker_ci bytes marker_pos
-              «end» marker
-          if b
-          then ok (done true)
-          else ok (cont i1)
-        else
-          let i5 ← Slice.index_usize bytes i1
-          if i5 = 42#u8
-          then
-            let i6 ← Slice.index_usize bytes i1
-            let after ← i + 2#usize
-            let after1 ←
-              if after < «end»
-              then
-                let i7 := Slice.len bytes
-                if after < i7
+                    let str_state1 ←
+                      workflow.ci_check.decide.next_string_state str_state byte
+                    ok (cont (i2, str_state1))
+              else
+                let i5 ← Slice.index_usize bytes i2
+                if i5 = 42#u8
                 then
-                  do
-                  let next ← Slice.index_usize bytes after
-                  if i6 = 47#u8
-                  then
-                    if next = 47#u8
-                    then after + 1#usize
-                    else
-                      if next = 33#u8
-                      then after + 1#usize
-                      else
-                        if i6 = 47#u8
-                        then ok after
-                        else
-                          if next = 42#u8
-                          then after + 1#usize
-                          else
-                            if next = 33#u8
-                            then after + 1#usize
-                            else ok after
+                  let i6 ← Slice.index_usize bytes i2
+                  let i7 ← i + 2#usize
+                  let after ←
+                    workflow.ci_check.decide.skip_comment_prefix bytes i7
+                      «end» (i6 = 47#u8)
+                  let marker_pos ←
+                    workflow.ci_check.decide.skip_spaces bytes after «end»
+                  let b ←
+                    workflow.ci_check.decide.starts_with_marker_ci bytes
+                      marker_pos «end» marker
+                  if b
+                  then ok (done true)
                   else
                     if i6 = 47#u8
-                    then ok after
+                    then ok (done false)
                     else
-                      if next = 42#u8
-                      then after + 1#usize
-                      else if next = 33#u8
-                           then after + 1#usize
-                           else ok after
-                else ok after
-              else ok after
-            let marker_pos ←
-              workflow.ci_check.decide.skip_spaces bytes after1 «end»
-            let b ←
-              workflow.ci_check.decide.starts_with_marker_ci bytes marker_pos
-                «end» marker
-            if b
-            then ok (done true)
-            else ok (cont i1)
-          else ok (cont i1)
-      else ok (cont i1)
+                      let str_state1 ←
+                        workflow.ci_check.decide.next_string_state str_state
+                          byte
+                      ok (cont (i2, str_state1))
+                else
+                  let str_state1 ←
+                    workflow.ci_check.decide.next_string_state str_state byte
+                  ok (cont (i2, str_state1))
+            else
+              let str_state1 ←
+                workflow.ci_check.decide.next_string_state str_state byte
+              ok (cont (i2, str_state1))
+          else
+            let str_state1 ←
+              workflow.ci_check.decide.next_string_state str_state byte
+            ok (cont (i2, str_state1))
+        else
+          let str_state1 ←
+            workflow.ci_check.decide.next_string_state str_state byte
+          ok (cont (i2, str_state1))
+      else
+        let str_state1 ←
+          workflow.ci_check.decide.next_string_state str_state byte
+        let i2 ← i + 1#usize
+        ok (cont (i2, str_state1))
     else ok (done false)
   else ok (done false)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 296:2-314:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 335:2-357:1 -/
 @[rust_loop]
 def workflow.ci_check.decide.line_has_suppression_loop
   (bytes : Slice Std.U8) («end» : Std.Usize) (marker : Slice Std.U8)
-  (i : Std.Usize) :
+  (i : Std.Usize) (str_state : Std.U8) :
   Result Bool
   := do
   loop
-    (fun i1 => workflow.ci_check.decide.line_has_suppression_loop.body bytes
-      «end» marker i1)
-    i
+    (fun (i1, str_state1) =>
+      workflow.ci_check.decide.line_has_suppression_loop.body bytes «end»
+      marker i1 str_state1)
+    (i, str_state)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 285:0-314:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 324:0-357:1 -/
 def workflow.ci_check.decide.line_has_suppression
   (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (marker : Slice Std.U8) :
   Result Bool
   := do
-  let pos ← workflow.ci_check.decide.skip_spaces bytes start «end»
-  let pos1 ←
-    if pos < «end»
-    then
-      let i := Slice.len bytes
-      if pos < i
-      then
-        do
-        let i1 ← Slice.index_usize bytes pos
-        if i1 = 42#u8
-        then
-          let i2 ← pos + 1#usize
-          workflow.ci_check.decide.skip_spaces bytes i2 «end»
-        else ok pos
-      else ok pos
-    else ok pos
+  let spaces_end ← workflow.ci_check.decide.skip_spaces bytes start «end»
+  let stars_end ←
+    workflow.ci_check.decide.skip_stars bytes spaces_end «end»
+  let pos ←
+    if stars_end > spaces_end
+    then workflow.ci_check.decide.skip_spaces bytes stars_end «end»
+    else ok spaces_end
   let b ←
-    workflow.ci_check.decide.starts_with_marker_ci bytes pos1 «end» marker
+    workflow.ci_check.decide.starts_with_marker_ci bytes pos «end» marker
   if b
   then ok true
   else
     workflow.ci_check.decide.line_has_suppression_loop bytes «end» marker
-      start
+      start 0#u8
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::has_suppression_with_marker]: loop body 0:
     Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 216:2-227:1 -/

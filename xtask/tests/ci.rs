@@ -38,7 +38,7 @@ if [[ -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
   echo '::error::The checkout is not the merge group head.'
   exit 1
 fi
-first_parents=$(git rev-list --first-parent --skip=1 HEAD)
+first_parents=$(git rev-list --first-parent --skip=1 "$checkout_sha")
 printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
 if [[ -z "$BASE_SHA" ]] || ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
   echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
@@ -585,20 +585,38 @@ fn syn_check_guard_handles_four_events_and_negative_controls() {
     assert!(seen.stdout.contains("requires a valid base SHA"), "unexpected output: {seen:?}");
   }
 
-  // 3. Negative control: syn-check: suppression comment fails immediately.
-  fs::write(work.join("crates/demo/src/lib.rs"), "// syn-check: allow(type-per-file)\npub struct Demo;\n")
-    .expect("write suppression");
-  let suppressed = new(
+  // 3a. String literal containing comment-like text must NOT trigger a false positive.
+  fs::write(
+    work.join("crates/demo/src/lib.rs"),
+    concat!("pub const MSG: &str = \"// ", "syn-check", ": allow(type-per-file)\";\n"),
+  )
+  .expect("write string literal");
+  let string_ok = new(
     &dir.0,
     &work,
     &["syn-check-guard", "--root", work.to_str().unwrap(), "workflow_dispatch", "", "", "", ""],
     &[],
   );
-  assert!(!suppressed.success, "suppression comment must fail");
-  assert!(
-    suppressed.stdout.contains("syn-check suppression comments are forbidden"),
-    "unexpected output: {suppressed:?}"
-  );
+  assert!(string_ok.success, "string literal must not trigger false positive: {string_ok:?}");
+
+  // 3b. Negative control: syn-check: suppression comments (including /***) fail immediately.
+  for comment in [
+    concat!("// ", "syn-check", ": allow(type-per-file)\npub struct Demo;\n"),
+    concat!("/*** ", "syn-check", ": allow(type-per-file) */\npub struct Demo;\n"),
+  ] {
+    fs::write(work.join("crates/demo/src/lib.rs"), comment).expect("write suppression");
+    let suppressed = new(
+      &dir.0,
+      &work,
+      &["syn-check-guard", "--root", work.to_str().unwrap(), "workflow_dispatch", "", "", "", ""],
+      &[],
+    );
+    assert!(!suppressed.success, "suppression comment must fail: {comment:?}");
+    assert!(
+      suppressed.stdout.contains("syn-check suppression comments are forbidden"),
+      "unexpected output: {suppressed:?}"
+    );
+  }
 
   // 4. Negative control: loosening scripts/syn-check.sh in HEAD while introducing a violation fails via base script.
   fs::write(work.join("scripts/syn-check.sh"), loose_script).expect("write loose script");
