@@ -29,46 +29,34 @@ use std::{
   process::ExitCode,
 };
 
-use ears::{EarsType, FormProblem};
+use ears::{parse_ears_type, EarsType, FormProblem};
+use fraktory_tool_decision::req_trace::{
+  decide_requirement_coverage, decide_section_coverage, decide_tag_site, decide_tag_target, ArtifactKind,
+  RequirementCoverageVerdict, RequirementIdSpan, RequirementStatus as Status, SectionCoverageVerdict, TagSiteInput,
+  TagSiteVerdict, TagSpan, TagTargetInput, TagTargetVerdict,
+};
 use sections::{Handling, MalformedRow, SectionId, SectionList};
 
 /// The file extensions whose comments may hold coverage tags.
 const SOURCE_EXTENSIONS: [&str; 3] = ["rs", "qnt", "lean"];
 
-/// Where a tag of each artifact type may sit. A tag in another kind of file would claim coverage that the file cannot
-/// give, such as a test tag in the production code.
-#[derive(Debug)]
-struct Placement {
-  artifact_type: &'static str,
-  extension: &'static str,
-  /// A directory that must appear somewhere in the path.
-  directory: Option<&'static str>,
+/// Known artifact kinds in display order.
+const KNOWN_ARTIFACTS: [ArtifactKind; 4] =
+  [ArtifactKind::Impl, ArtifactKind::Utest, ArtifactKind::Qnt, ArtifactKind::Lean];
+
+fn path_admitted_for(kind: ArtifactKind, path: &Path) -> bool {
+  let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+  let has_src = path.components().any(|c| c.as_os_str() == "src");
+  let has_tests = path.components().any(|c| c.as_os_str() == "tests");
+  kind.admits_path(ext.as_bytes(), has_src, has_tests)
 }
 
-static PLACEMENTS: [Placement; 4] = [
-  Placement { artifact_type: "impl", extension: "rs", directory: Some("src") },
-  Placement { artifact_type: "utest", extension: "rs", directory: Some("tests") },
-  Placement { artifact_type: "qnt", extension: "qnt", directory: None },
-  Placement { artifact_type: "lean", extension: "lean", directory: None },
-];
-
-impl Placement {
-  fn of(artifact_type: &str) -> Option<&'static Self> {
-    PLACEMENTS.iter().find(|placement| placement.artifact_type == artifact_type)
-  }
-
-  fn admits(&self, path: &Path) -> bool {
-    has_extension(path, &[self.extension])
-      && self.directory.is_none_or(|directory| path.components().any(|component| component.as_os_str() == directory))
-  }
-}
-
-impl fmt::Display for Placement {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    match self.directory {
-      | Some(directory) => write!(f, "{directory}/ の下の .{} のファイル", self.extension),
-      | None => write!(f, ".{} のファイル", self.extension),
-    }
+const fn placement_label(kind: ArtifactKind) -> &'static str {
+  match kind {
+    | ArtifactKind::Impl => "src/ の下の .rs のファイル",
+    | ArtifactKind::Utest => "tests/ の下の .rs のファイル",
+    | ArtifactKind::Qnt => ".qnt のファイル",
+    | ArtifactKind::Lean => ".lean のファイル",
   }
 }
 
@@ -96,17 +84,10 @@ struct RequirementId {
 }
 
 impl RequirementId {
-  /// Parses `req~<name>~<revision>` with nothing before or after it.
+  /// Parses `req~<name>~<revision>` by delegating to `fraktory_tool_decision::req_trace::RequirementIdSpan::parse`.
   fn parse(text: &str) -> Option<Self> {
-    let rest = text.strip_prefix(REQUIREMENT_MARKER)?;
-    let (name, revision) = rest.split_once('~')?;
-    let valid_name = name.starts_with(|c: char| c.is_ascii_lowercase())
-      && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    let valid_revision = !revision.is_empty() && revision.bytes().all(|b| b.is_ascii_digit());
-    if !valid_name || !valid_revision {
-      return None;
-    }
-    Some(Self { name: name.to_owned(), revision: revision.parse().ok()? })
+    let span = RequirementIdSpan::parse(text.as_bytes())?;
+    Some(Self { name: text[span.name_start..span.name_end].to_owned(), revision: span.revision })
   }
 }
 
@@ -114,14 +95,6 @@ impl fmt::Display for RequirementId {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "{REQUIREMENT_MARKER}{}~{}", self.name, self.revision)
   }
-}
-
-/// Whether a requirement is implemented yet. Only `Status: draft` is written; a requirement without a status line is
-/// approved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Status {
-  Approved,
-  Draft,
 }
 
 /// The `EARS の型` line of a requirement.
@@ -187,7 +160,7 @@ enum Defect {
   Unwanted { tag: CoverageTag },
   DraftTarget { tag: CoverageTag },
   UnknownType { tag: CoverageTag },
-  Misplaced { tag: CoverageTag, placement: &'static Placement },
+  Misplaced { tag: CoverageTag, artifact: ArtifactKind },
   NotInComment { tag: CoverageTag },
   NotOnRunningTest { tag: CoverageTag },
   NotCompiledByTestTarget { tag: CoverageTag },
@@ -233,7 +206,7 @@ impl fmt::Display for Defect {
         write!(f, "{}: {tag} の指す要求は draft（draft を外してからタグを付ける）", tag.location)
       },
       | Self::UnknownType { tag } => {
-        let known: Vec<&str> = PLACEMENTS.iter().map(|placement| placement.artifact_type).collect();
+        let known: Vec<&str> = KNOWN_ARTIFACTS.iter().map(|kind| kind.as_str()).collect();
         write!(
           f,
           "{}: {tag} の種類 {} を知らない（使える種類は {}）",
@@ -242,8 +215,8 @@ impl fmt::Display for Defect {
           known.join("、")
         )
       },
-      | Self::Misplaced { tag, placement } => {
-        write!(f, "{}: {tag} は {placement}にしか置けない", tag.location)
+      | Self::Misplaced { tag, artifact } => {
+        write!(f, "{}: {tag} は {}にしか置けない", tag.location, placement_label(*artifact))
       },
       | Self::NotInComment { tag } => write!(f, "{}: {tag} が行コメントの中にない", tag.location),
       | Self::NotOnRunningTest { tag } => {
@@ -388,7 +361,7 @@ fn read_requirements(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<
       }
     } else if let Some(name) = trimmed.strip_prefix("- EARS の型:") {
       in_statement = false;
-      match (requirements.last_mut(), EarsType::parse(name.trim())) {
+      match (requirements.last_mut(), parse_ears_type(name.trim())) {
         | (Some(requirement), Some(ears)) if matches!(requirement.ears, EarsLine::Missing) => {
           requirement.ears = EarsLine::Named(ears)
         },
@@ -402,7 +375,7 @@ fn read_requirements(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<
     } else if let Some(list) = trimmed.strip_prefix("Needs:") {
       in_statement = false;
       let needs: BTreeSet<String> = list.split(',').map(|item| item.trim().to_owned()).collect();
-      let readable = needs.iter().all(|item| Placement::of(item).is_some());
+      let readable = needs.iter().all(|item| ArtifactKind::parse_bytes(item.as_bytes()).is_some());
       match requirements.last_mut() {
         | Some(requirement) if readable && requirement.needs.is_empty() => requirement.needs = needs,
         | _ => defects.push(Defect::MalformedNeeds { location, line: line.to_owned() }),
@@ -411,7 +384,9 @@ fn read_requirements(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<
       in_statement = false;
       match requirements.last_mut() {
         | Some(requirement)
-          if value.trim() == "draft" && requirement.status == Status::Approved && requirement.needs.is_empty() =>
+          if Status::is_draft_value(value.trim().as_bytes())
+            && requirement.status == Status::Approved
+            && requirement.needs.is_empty() =>
         {
           requirement.status = Status::Draft
         },
@@ -484,22 +459,17 @@ fn check_form(requirements: &[Requirement], section_lists: &BTreeMap<PathBuf, Se
   }
   for (file, list) in section_lists {
     for row in &list.rows {
-      match row.handling {
-        | Handling::Required if !cited.contains(&(file.as_path(), &row.id)) => {
+      match decide_section_coverage(row.handling, cited.contains(&(file.as_path(), &row.id))) {
+        | SectionCoverageVerdict::UncitedRequired => {
           defects.push(Defect::UncitedSection { location: row.location.clone(), section: row.id.clone() })
         },
-        | Handling::Pending => {
+        | SectionCoverageVerdict::Pending => {
           defects.push(Defect::PendingSection { location: row.location.clone(), section: row.id.clone() })
         },
-        | Handling::Required | Handling::Excluded => {},
+        | SectionCoverageVerdict::Ok => {},
       }
     }
   }
-}
-
-fn is_artifact_type(text: &str) -> bool {
-  text.starts_with(|c: char| c.is_ascii_lowercase())
-    && text.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
 /// Whether the file holds requirements: a Markdown file other than the `README.md` that explains the notation.
@@ -575,14 +545,13 @@ fn read_tags(path: &Path, text: &str, defects: &mut Vec<Defect>) -> Vec<Coverage
   tags
 }
 
-/// Parses the tag `[<artifact type>->req~<name>~<revision>]` around the `req~` that starts at `marker`.
+/// Parses the tag `[<artifact type>->req~<name>~<revision>]` by delegating to `TagSpan::parse`.
 fn parse_tag(line: &str, marker: usize) -> Option<(String, RequirementId)> {
-  let before = line[..marker].strip_suffix("->")?;
-  let open = before.rfind('[')?;
-  let artifact_type = &before[open + 1..];
-  let close = marker + line[marker..].find(']')?;
-  let target = RequirementId::parse(&line[marker..close])?;
-  is_artifact_type(artifact_type).then(|| (artifact_type.to_owned(), target))
+  let span = TagSpan::parse(line.as_bytes(), marker)?;
+  Some((
+    line[span.artifact_start..span.artifact_end].to_owned(),
+    RequirementId { name: line[span.name_start..span.name_end].to_owned(), revision: span.revision },
+  ))
 }
 
 /// Matches the tags to the requirements, and returns the number of tags that cover a requirement, by artifact type.
@@ -614,48 +583,75 @@ fn check(
   let mut covered: BTreeSet<(&RequirementId, String)> = BTreeSet::new();
   let mut tag_counts: BTreeMap<String, usize> = BTreeMap::new();
   for tag in tags {
-    match Placement::of(&tag.artifact_type) {
-      | None => {
+    let artifact = ArtifactKind::parse_bytes(tag.artifact_type.as_bytes());
+    let path_admitted = artifact.is_some_and(|kind| path_admitted_for(kind, &tag.location.path));
+    let compiled_by_test_target = !matches!(artifact, Some(ArtifactKind::Utest))
+      || test_site::is_compiled_by_test_target(&tag.location.path, sources);
+    match decide_tag_site(TagSiteInput::new(
+      artifact,
+      path_admitted,
+      tag.in_comment,
+      tag.on_running_test,
+      compiled_by_test_target,
+    )) {
+      | TagSiteVerdict::UnknownType => {
         defects.push(Defect::UnknownType { tag });
         continue;
       },
-      | Some(placement) if !placement.admits(&tag.location.path) => {
-        defects.push(Defect::Misplaced { tag, placement });
+      | TagSiteVerdict::Misplaced => {
+        if let Some(artifact) = artifact {
+          defects.push(Defect::Misplaced { tag, artifact });
+        }
         continue;
       },
-      | Some(_) if !tag.in_comment => {
+      | TagSiteVerdict::NotInComment => {
         defects.push(Defect::NotInComment { tag });
         continue;
       },
-      | Some(placement) if placement.artifact_type == "utest" && !tag.on_running_test => {
+      | TagSiteVerdict::NotOnRunningTest => {
         defects.push(Defect::NotOnRunningTest { tag });
         continue;
       },
-      | Some(placement)
-        if placement.artifact_type == "utest"
-          && !test_site::is_compiled_by_test_target(&tag.location.path, sources) =>
-      {
+      | TagSiteVerdict::NotCompiledByTestTarget => {
         defects.push(Defect::NotCompiledByTestTarget { tag });
         continue;
       },
-      | Some(_) => {},
+      | TagSiteVerdict::Valid => {},
     }
-    match by_name.get(tag.target.name.as_str()) {
-      | None => defects.push(Defect::Orphaned { tag, known_revision: None }),
-      | Some(requirement) if requirement.id.revision != tag.target.revision => {
-        defects.push(Defect::Orphaned { tag, known_revision: Some(requirement.id.revision) })
+    let found = by_name.get(tag.target.name.as_str()).copied();
+    let target_input = match found {
+      | Some(requirement) => TagTargetInput::new(
+        true,
+        requirement.id.revision,
+        tag.target.revision,
+        requirement.needs.contains(&tag.artifact_type),
+        requirement.status,
+      ),
+      | None => TagTargetInput::new(false, 0, tag.target.revision, false, Status::Approved),
+    };
+    match decide_tag_target(target_input) {
+      | TagTargetVerdict::OrphanedMissing => defects.push(Defect::Orphaned { tag, known_revision: None }),
+      | TagTargetVerdict::OrphanedRevisionMismatch => {
+        let known_revision = found.map(|requirement| requirement.id.revision);
+        defects.push(Defect::Orphaned { tag, known_revision });
       },
-      | Some(requirement) if !requirement.needs.contains(&tag.artifact_type) => defects.push(Defect::Unwanted { tag }),
-      | Some(requirement) if requirement.status == Status::Draft => defects.push(Defect::DraftTarget { tag }),
-      | Some(requirement) => {
-        *tag_counts.entry(tag.artifact_type.clone()).or_default() += 1;
-        covered.insert((&requirement.id, tag.artifact_type));
+      | TagTargetVerdict::Unwanted => defects.push(Defect::Unwanted { tag }),
+      | TagTargetVerdict::DraftTarget => defects.push(Defect::DraftTarget { tag }),
+      | TagTargetVerdict::Covers => {
+        if let Some(requirement) = found {
+          *tag_counts.entry(tag.artifact_type.clone()).or_default() += 1;
+          covered.insert((&requirement.id, tag.artifact_type));
+        }
       },
     }
   }
-  for requirement in requirements.iter().filter(|requirement| requirement.status == Status::Approved) {
+  for requirement in requirements {
     for artifact_type in &requirement.needs {
-      if !covered.contains(&(&requirement.id, artifact_type.clone())) {
+      let is_covered = covered.contains(&(&requirement.id, artifact_type.clone()));
+      if matches!(
+        decide_requirement_coverage(requirement.status, true, is_covered),
+        RequirementCoverageVerdict::Uncovered
+      ) {
         defects.push(Defect::Uncovered {
           id: requirement.id.clone(),
           artifact_type: artifact_type.clone(),
@@ -713,7 +709,7 @@ fn print_summary(
     );
   }
   println!("draft の要求 {} 件（覆われているかを検査しない）", drafts.len());
-  let sections = |handling: Handling| section_lists.values().map(|list| list.count(&handling)).sum::<usize>();
+  let sections = |handling: Handling| section_lists.values().map(|list| list.count(handling)).sum::<usize>();
   let total: usize = section_lists.values().map(|list| list.rows.len()).sum();
   println!(
     "仕様の節 {total} 個のうち、要求で扱う節 {} 個、対象外 {} 個、未着手 {} 個",

@@ -7379,6 +7379,2049 @@ def mutate_model.verdict.Verdict.rejected
     | mutate_model.mbt_verdict.MbtVerdict.Differs => ok false
   else ok false
 
+/-- [fraktory_tool_decision::req_trace::artifact_kind::ArtifactKind]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/artifact_kind.rs', lines 7:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive req_trace.artifact_kind.ArtifactKind where
+| Impl : req_trace.artifact_kind.ArtifactKind
+| Utest : req_trace.artifact_kind.ArtifactKind
+| Qnt : req_trace.artifact_kind.ArtifactKind
+| Lean : req_trace.artifact_kind.ArtifactKind
+
+/-- [fraktory_tool_decision::req_trace::bytes::equal]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 28:2-35:1 -/
+@[rust_loop_body]
+def req_trace.bytes.equal_loop.body
+  (left : Slice Std.U8) (right : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len left
+  if index < i
+  then
+    let i1 ← Slice.index_usize left index
+    let i2 ← Slice.index_usize right index
+    if i1 != i2
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::req_trace::bytes::equal]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 28:2-35:1 -/
+@[rust_loop]
+def req_trace.bytes.equal_loop
+  (left : Slice Std.U8) (right : Slice Std.U8) (index : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun index1 => req_trace.bytes.equal_loop.body left right index1)
+    index
+
+/-- [fraktory_tool_decision::req_trace::bytes::equal]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 23:0-35:1 -/
+def req_trace.bytes.equal
+  (left : Slice Std.U8) (right : Slice Std.U8) : Result Bool := do
+  let i := Slice.len left
+  let i1 := Slice.len right
+  if i != i1
+  then ok false
+  else req_trace.bytes.equal_loop left right 0#usize
+
+/-- [fraktory_tool_decision::req_trace::artifact_kind::{fraktory_tool_decision::req_trace::artifact_kind::ArtifactKind}::parse_bytes]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/artifact_kind.rs', lines 21:2-33:3
+    Visibility: public -/
+def req_trace.artifact_kind.ArtifactKind.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (Option req_trace.artifact_kind.ArtifactKind)
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 4#usize [ 105#u8, 109#u8, 112#u8, 108#u8 ]))
+  let b ← req_trace.bytes.equal bytes s
+  if b
+  then ok (some req_trace.artifact_kind.ArtifactKind.Impl)
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 117#u8, 116#u8, 101#u8, 115#u8, 116#u8 ]))
+    let b1 ← req_trace.bytes.equal bytes s1
+    if b1
+    then ok (some req_trace.artifact_kind.ArtifactKind.Utest)
+    else
+      let s2 ←
+        lift (Array.to_slice (Array.make 3#usize [ 113#u8, 110#u8, 116#u8 ]))
+      let b2 ← req_trace.bytes.equal bytes s2
+      if b2
+      then ok (some req_trace.artifact_kind.ArtifactKind.Qnt)
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 4#usize [ 108#u8, 101#u8, 97#u8, 110#u8 ]))
+        let b3 ← req_trace.bytes.equal bytes s3
+        if b3
+        then ok (some req_trace.artifact_kind.ArtifactKind.Lean)
+        else ok none
+
+/-- [fraktory_tool_decision::req_trace::bytes::is_ascii_digit]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 17:0-19:1 -/
+def req_trace.bytes.is_ascii_digit (b : Std.U8) : Result Bool := do
+  if b >= 48#u8
+  then ok (b <= 57#u8)
+  else ok false
+
+/-- [fraktory_tool_decision::req_trace::bytes::is_ascii_lowercase]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 5:0-7:1 -/
+def req_trace.bytes.is_ascii_lowercase (b : Std.U8) : Result Bool := do
+  if b >= 97#u8
+  then ok (b <= 122#u8)
+  else ok false
+
+/-- [fraktory_tool_decision::req_trace::artifact_kind::{fraktory_tool_decision::req_trace::artifact_kind::ArtifactKind}::is_syntax_valid]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/artifact_kind.rs', lines 45:4-53:3
+    Visibility: public -/
+@[rust_loop_body]
+def req_trace.artifact_kind.ArtifactKind.is_syntax_valid_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let b ← Slice.index_usize bytes i
+    let b1 ← req_trace.bytes.is_ascii_lowercase b
+    if b1
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else
+      let b2 ← req_trace.bytes.is_ascii_digit b
+      if b2
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::req_trace::artifact_kind::{fraktory_tool_decision::req_trace::artifact_kind::ArtifactKind}::is_syntax_valid]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/artifact_kind.rs', lines 45:4-53:3
+    Visibility: public -/
+@[rust_loop]
+def req_trace.artifact_kind.ArtifactKind.is_syntax_valid_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => req_trace.artifact_kind.ArtifactKind.is_syntax_valid_loop.body
+      bytes i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::artifact_kind::{fraktory_tool_decision::req_trace::artifact_kind::ArtifactKind}::is_syntax_valid]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/artifact_kind.rs', lines 37:2-53:3
+    Visibility: public -/
+def req_trace.artifact_kind.ArtifactKind.is_syntax_valid
+  (bytes : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty bytes
+  if b
+  then ok false
+  else
+    let i ← Slice.index_usize bytes 0#usize
+    let b1 ← req_trace.bytes.is_ascii_lowercase i
+    if b1
+    then
+      req_trace.artifact_kind.ArtifactKind.is_syntax_valid_loop bytes 1#usize
+    else ok false
+
+/-- [fraktory_tool_decision::req_trace::artifact_kind::{fraktory_tool_decision::req_trace::artifact_kind::ArtifactKind}::admits_path]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/artifact_kind.rs', lines 57:2-64:3
+    Visibility: public -/
+def req_trace.artifact_kind.ArtifactKind.admits_path
+  (self : req_trace.artifact_kind.ArtifactKind) (extension : Slice Std.U8)
+  (has_src_dir : Bool) (has_tests_dir : Bool) :
+  Result Bool
+  := do
+  match self with
+  | req_trace.artifact_kind.ArtifactKind.Impl =>
+    let s ← lift (Array.to_slice (Array.make 2#usize [ 114#u8, 115#u8 ]))
+    let b ← req_trace.bytes.equal extension s
+    if b
+    then ok has_src_dir
+    else ok false
+  | req_trace.artifact_kind.ArtifactKind.Utest =>
+    let s ← lift (Array.to_slice (Array.make 2#usize [ 114#u8, 115#u8 ]))
+    let b ← req_trace.bytes.equal extension s
+    if b
+    then ok has_tests_dir
+    else ok false
+  | req_trace.artifact_kind.ArtifactKind.Qnt =>
+    let s ←
+      lift (Array.to_slice (Array.make 3#usize [ 113#u8, 110#u8, 116#u8 ]))
+    req_trace.bytes.equal extension s
+  | req_trace.artifact_kind.ArtifactKind.Lean =>
+    let s ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 108#u8, 101#u8, 97#u8, 110#u8 ]))
+    req_trace.bytes.equal extension s
+
+/-- [fraktory_tool_decision::req_trace::bytes::is_ascii_uppercase]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 11:0-13:1 -/
+def req_trace.bytes.is_ascii_uppercase (b : Std.U8) : Result Bool := do
+  if b >= 65#u8
+  then ok (b <= 90#u8)
+  else ok false
+
+/-- [fraktory_tool_decision::req_trace::bytes::matches_at]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 44:2-51:1 -/
+@[rust_loop_body]
+def req_trace.bytes.matches_at_loop.body
+  (haystack : Slice Std.U8) (offset : Std.Usize) (needle : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len needle
+  if i < i1
+  then
+    let i2 ← offset + i
+    let i3 ← Slice.index_usize haystack i2
+    let i4 ← Slice.index_usize needle i
+    if i3 != i4
+    then ok (done false)
+    else let i5 ← i + 1#usize
+         ok (cont i5)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::req_trace::bytes::matches_at]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 44:2-51:1 -/
+@[rust_loop]
+def req_trace.bytes.matches_at_loop
+  (haystack : Slice Std.U8) (offset : Std.Usize) (needle : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => req_trace.bytes.matches_at_loop.body haystack offset needle i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::bytes::matches_at]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 39:0-51:1 -/
+def req_trace.bytes.matches_at
+  (haystack : Slice Std.U8) (offset : Std.Usize) (needle : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len haystack
+  if offset > i
+  then ok false
+  else
+    let i1 := Slice.len haystack
+    let i2 ← i1 - offset
+    let i3 := Slice.len needle
+    if i2 < i3
+    then ok false
+    else req_trace.bytes.matches_at_loop haystack offset needle 0#usize
+
+/-- [fraktory_tool_decision::req_trace::bytes::ends_with_range]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/bytes.rs', lines 55:0-60:1 -/
+def req_trace.bytes.ends_with_range
+  (haystack : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (suffix : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len haystack
+    if «end» > i
+    then ok false
+    else
+      let i1 ← «end» - start
+      let i2 := Slice.len suffix
+      if i1 < i2
+      then ok false
+      else
+        let i3 := Slice.len suffix
+        let i4 ← «end» - i3
+        req_trace.bytes.matches_at haystack i4 suffix
+
+/-- [fraktory_tool_decision::req_trace::decide::FULL_STOP]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 10:0-10:45 -/
+@[global_simps, irreducible]
+def req_trace.decide.FULL_STOP : Slice Std.U8 :=
+  Array.to_slice (Array.make 3#usize [ 227#u8, 128#u8, 130#u8 ])
+
+/-- [fraktory_tool_decision::req_trace::decide::SHALL_SUFFIX]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 12:0-15:2 -/
+@[global_simps, irreducible]
+def req_trace.decide.SHALL_SUFFIX : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 27#usize [
+      227#u8, 129#u8, 170#u8, 227#u8, 129#u8, 145#u8, 227#u8, 130#u8, 140#u8,
+      227#u8, 129#u8, 176#u8, 227#u8, 129#u8, 170#u8, 227#u8, 130#u8, 137#u8,
+      227#u8, 129#u8, 170#u8, 227#u8, 129#u8, 132#u8, 227#u8, 128#u8, 130#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::decide::SYSTEM_END]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 17:0-17:64 -/
+@[global_simps, irreducible]
+def req_trace.decide.SYSTEM_END : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 227#u8, 129#u8, 175#u8, 227#u8, 128#u8, 129#u8 ])
+
+/-- [fraktory_tool_decision::req_trace::decide::OPENING_EVENT]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 19:0-19:85 -/
+@[global_simps, irreducible]
+def req_trace.decide.OPENING_EVENT : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 9#usize [
+      227#u8, 129#u8, 168#u8, 227#u8, 129#u8, 141#u8, 227#u8, 128#u8, 129#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::decide::OPENING_STATE]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 21:0-21:85 -/
+@[global_simps, irreducible]
+def req_trace.decide.OPENING_STATE : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 9#usize [
+      227#u8, 129#u8, 174#u8, 233#u8, 150#u8, 147#u8, 227#u8, 128#u8, 129#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::decide::OPENING_OPTIONAL]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 23:0-24:112 -/
+@[global_simps, irreducible]
+def req_trace.decide.OPENING_OPTIONAL : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 18#usize [
+      227#u8, 130#u8, 146#u8, 230#u8, 140#u8, 129#u8, 227#u8, 129#u8, 164#u8,
+      229#u8, 160#u8, 180#u8, 229#u8, 144#u8, 136#u8, 227#u8, 128#u8, 129#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::decide::OPENING_UNWANTED]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 26:0-26:106 -/
+@[global_simps, irreducible]
+def req_trace.decide.OPENING_UNWANTED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      227#u8, 129#u8, 170#u8, 227#u8, 130#u8, 137#u8, 227#u8, 129#u8, 176#u8,
+      227#u8, 128#u8, 129#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::tag_site_verdict::TagSiteVerdict]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_site_verdict.rs', lines 5:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive req_trace.tag_site_verdict.TagSiteVerdict where
+| Valid : req_trace.tag_site_verdict.TagSiteVerdict
+| UnknownType : req_trace.tag_site_verdict.TagSiteVerdict
+| Misplaced : req_trace.tag_site_verdict.TagSiteVerdict
+| NotInComment : req_trace.tag_site_verdict.TagSiteVerdict
+| NotOnRunningTest : req_trace.tag_site_verdict.TagSiteVerdict
+| NotCompiledByTestTarget : req_trace.tag_site_verdict.TagSiteVerdict
+
+/-- [fraktory_tool_decision::req_trace::tag_site_input::TagSiteInput]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_site_input.rs', lines 7:0-18:1
+    Visibility: public -/
+structure req_trace.tag_site_input.TagSiteInput where
+  artifact : Option req_trace.artifact_kind.ArtifactKind
+  path_admitted : Bool
+  in_comment : Bool
+  on_running_test : Bool
+  compiled_by_test_target : Bool
+
+/-- [fraktory_tool_decision::req_trace::decide::decide_tag_site]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 30:0-49:1
+    Visibility: public -/
+def req_trace.decide.decide_tag_site
+  (input : req_trace.tag_site_input.TagSiteInput) :
+  Result req_trace.tag_site_verdict.TagSiteVerdict
+  := do
+  match input.artifact with
+  | none => ok req_trace.tag_site_verdict.TagSiteVerdict.UnknownType
+  | some artifact =>
+    if input.path_admitted
+    then
+      if input.in_comment
+      then
+        let b ←
+          match artifact with
+          | req_trace.artifact_kind.ArtifactKind.Impl => ok false
+          | req_trace.artifact_kind.ArtifactKind.Utest => ok true
+          | req_trace.artifact_kind.ArtifactKind.Qnt => ok false
+          | req_trace.artifact_kind.ArtifactKind.Lean => ok false
+        if b
+        then
+          if input.on_running_test
+          then
+            if input.compiled_by_test_target
+            then ok req_trace.tag_site_verdict.TagSiteVerdict.Valid
+            else
+              ok
+                req_trace.tag_site_verdict.TagSiteVerdict.NotCompiledByTestTarget
+          else ok req_trace.tag_site_verdict.TagSiteVerdict.NotOnRunningTest
+        else ok req_trace.tag_site_verdict.TagSiteVerdict.Valid
+      else ok req_trace.tag_site_verdict.TagSiteVerdict.NotInComment
+    else ok req_trace.tag_site_verdict.TagSiteVerdict.Misplaced
+
+/-- [fraktory_tool_decision::req_trace::tag_target_verdict::TagTargetVerdict]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_target_verdict.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive req_trace.tag_target_verdict.TagTargetVerdict where
+| Covers : req_trace.tag_target_verdict.TagTargetVerdict
+| OrphanedMissing : req_trace.tag_target_verdict.TagTargetVerdict
+| OrphanedRevisionMismatch : req_trace.tag_target_verdict.TagTargetVerdict
+| Unwanted : req_trace.tag_target_verdict.TagTargetVerdict
+| DraftTarget : req_trace.tag_target_verdict.TagTargetVerdict
+
+/-- [fraktory_tool_decision::req_trace::requirement_status::RequirementStatus]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_status.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive req_trace.requirement_status.RequirementStatus where
+| Approved : req_trace.requirement_status.RequirementStatus
+| Draft : req_trace.requirement_status.RequirementStatus
+
+/-- [fraktory_tool_decision::req_trace::tag_target_input::TagTargetInput]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_target_input.rs', lines 7:0-18:1
+    Visibility: public -/
+structure req_trace.tag_target_input.TagTargetInput where
+  requirement_found : Bool
+  requirement_revision : Std.U32
+  tag_revision : Std.U32
+  requirement_needs_type : Bool
+  requirement_status : req_trace.requirement_status.RequirementStatus
+
+/-- [fraktory_tool_decision::req_trace::decide::decide_tag_target]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 53:0-67:1
+    Visibility: public -/
+def req_trace.decide.decide_tag_target
+  (input : req_trace.tag_target_input.TagTargetInput) :
+  Result req_trace.tag_target_verdict.TagTargetVerdict
+  := do
+  if input.requirement_found
+  then
+    if input.requirement_revision != input.tag_revision
+    then
+      ok req_trace.tag_target_verdict.TagTargetVerdict.OrphanedRevisionMismatch
+    else
+      if input.requirement_needs_type
+      then
+        let b ←
+          match input.requirement_status with
+          | req_trace.requirement_status.RequirementStatus.Approved => ok false
+          | req_trace.requirement_status.RequirementStatus.Draft => ok true
+        if b
+        then ok req_trace.tag_target_verdict.TagTargetVerdict.DraftTarget
+        else ok req_trace.tag_target_verdict.TagTargetVerdict.Covers
+      else ok req_trace.tag_target_verdict.TagTargetVerdict.Unwanted
+  else ok req_trace.tag_target_verdict.TagTargetVerdict.OrphanedMissing
+
+/-- [fraktory_tool_decision::req_trace::requirement_coverage_verdict::RequirementCoverageVerdict]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_coverage_verdict.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive req_trace.requirement_coverage_verdict.RequirementCoverageVerdict
+  where
+| Covered : req_trace.requirement_coverage_verdict.RequirementCoverageVerdict
+| DraftSkipped :
+  req_trace.requirement_coverage_verdict.RequirementCoverageVerdict
+| Uncovered : req_trace.requirement_coverage_verdict.RequirementCoverageVerdict
+
+/-- [fraktory_tool_decision::req_trace::decide::decide_requirement_coverage]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 71:0-83:1
+    Visibility: public -/
+def req_trace.decide.decide_requirement_coverage
+  (status : req_trace.requirement_status.RequirementStatus) (needed : Bool)
+  (covered : Bool) :
+  Result req_trace.requirement_coverage_verdict.RequirementCoverageVerdict
+  := do
+  let b ←
+    match status with
+    | req_trace.requirement_status.RequirementStatus.Approved => ok false
+    | req_trace.requirement_status.RequirementStatus.Draft => ok true
+  if b
+  then
+    ok
+      req_trace.requirement_coverage_verdict.RequirementCoverageVerdict.DraftSkipped
+  else
+    if needed
+    then
+      if covered
+      then
+        ok
+          req_trace.requirement_coverage_verdict.RequirementCoverageVerdict.Covered
+      else
+        ok
+          req_trace.requirement_coverage_verdict.RequirementCoverageVerdict.Uncovered
+    else
+      ok
+        req_trace.requirement_coverage_verdict.RequirementCoverageVerdict.Covered
+
+/-- [fraktory_tool_decision::req_trace::section_handling::SectionHandling]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/section_handling.rs', lines 14:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive req_trace.section_handling.SectionHandling where
+| Required : req_trace.section_handling.SectionHandling
+| Excluded : req_trace.section_handling.SectionHandling
+| Pending : req_trace.section_handling.SectionHandling
+
+/-- [fraktory_tool_decision::req_trace::section_coverage_verdict::SectionCoverageVerdict]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/section_coverage_verdict.rs', lines 5:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive req_trace.section_coverage_verdict.SectionCoverageVerdict where
+| Ok : req_trace.section_coverage_verdict.SectionCoverageVerdict
+| UncitedRequired : req_trace.section_coverage_verdict.SectionCoverageVerdict
+| Pending : req_trace.section_coverage_verdict.SectionCoverageVerdict
+
+/-- [fraktory_tool_decision::req_trace::decide::decide_section_coverage]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 87:0-99:1
+    Visibility: public -/
+def req_trace.decide.decide_section_coverage
+  (handling : req_trace.section_handling.SectionHandling) (is_cited : Bool) :
+  Result req_trace.section_coverage_verdict.SectionCoverageVerdict
+  := do
+  match handling with
+  | req_trace.section_handling.SectionHandling.Required =>
+    if is_cited
+    then ok req_trace.section_coverage_verdict.SectionCoverageVerdict.Ok
+    else
+      ok
+        req_trace.section_coverage_verdict.SectionCoverageVerdict.UncitedRequired
+  | req_trace.section_handling.SectionHandling.Excluded =>
+    ok req_trace.section_coverage_verdict.SectionCoverageVerdict.Ok
+  | req_trace.section_handling.SectionHandling.Pending =>
+    ok req_trace.section_coverage_verdict.SectionCoverageVerdict.Pending
+
+/-- [fraktory_tool_decision::req_trace::section_handling::{fraktory_tool_decision::req_trace::section_handling::SectionHandling}::requires_reason]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/section_handling.rs', lines 40:2-42:3
+    Visibility: public -/
+def req_trace.section_handling.SectionHandling.requires_reason
+  (self : req_trace.section_handling.SectionHandling) : Result Bool := do
+  let b ←
+    match self with
+    | req_trace.section_handling.SectionHandling.Required => ok true
+    | req_trace.section_handling.SectionHandling.Excluded => ok false
+    | req_trace.section_handling.SectionHandling.Pending => ok false
+  ok (¬ b)
+
+/-- [fraktory_tool_decision::req_trace::decide::decide_section_row_reason_ok]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 103:0-105:1
+    Visibility: public -/
+def req_trace.decide.decide_section_row_reason_ok
+  (handling : req_trace.section_handling.SectionHandling) (reason_empty : Bool)
+  :
+  Result Bool
+  := do
+  let b ← req_trace.section_handling.SectionHandling.requires_reason handling
+  let reason_empty1 ← if b
+                        then ok reason_empty
+                        else ok false
+  ok (¬ reason_empty1)
+
+/-- [fraktory_tool_decision::req_trace::test_attributes_input::TestAttributesInput]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/test_attributes_input.rs', lines 5:0-16:1
+    Visibility: public -/
+structure req_trace.test_attributes_input.TestAttributesInput where
+  is_conditional_context : Bool
+  has_test_attr : Bool
+  has_ignore : Bool
+  has_cfg : Bool
+  has_cfg_attr : Bool
+
+/-- [fraktory_tool_decision::req_trace::decide::is_running_test]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 109:0-111:1
+    Visibility: public -/
+def req_trace.decide.is_running_test
+  (input : req_trace.test_attributes_input.TestAttributesInput) :
+  Result Bool
+  := do
+  if input.is_conditional_context
+  then ok false
+  else
+    if input.has_test_attr
+    then
+      if input.has_ignore
+      then ok false
+      else if input.has_cfg
+           then ok false
+           else ok (¬ input.has_cfg_attr)
+    else ok false
+
+/-- [fraktory_tool_decision::req_trace::decide::is_valid_section_id]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 122:4-129:15
+    Visibility: public -/
+@[rust_loop_body]
+def req_trace.decide.is_valid_section_id_loop.body
+  (bytes : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let b ← Slice.index_usize bytes i
+    let b1 ← req_trace.bytes.is_ascii_digit b
+    if b1
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else
+      if b = 46#u8
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::req_trace::decide::is_valid_section_id]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 122:4-129:15
+    Visibility: public -/
+@[rust_loop]
+def req_trace.decide.is_valid_section_id_loop
+  (bytes : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => req_trace.decide.is_valid_section_id_loop.body bytes i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::decide::is_valid_section_id]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 115:0-141:1
+    Visibility: public -/
+def req_trace.decide.is_valid_section_id
+  (bytes : Slice Std.U8) : Result Bool := do
+  let i := Slice.len bytes
+  if i >= 3#usize
+  then
+    let i1 ← Slice.index_usize bytes 0#usize
+    if i1 = 194#u8
+    then
+      let i2 ← Slice.index_usize bytes 1#usize
+      if i2 = 167#u8
+      then
+        let i3 ← Slice.index_usize bytes 2#usize
+        let b ← req_trace.bytes.is_ascii_digit i3
+        if b
+        then
+          let i4 := Slice.len bytes
+          let i5 ← i4 - 1#usize
+          let i6 ← Slice.index_usize bytes i5
+          if i6 = 46#u8
+          then ok false
+          else req_trace.decide.is_valid_section_id_loop bytes 2#usize
+        else ok false
+      else
+        let i3 := Slice.len bytes
+        if i3 = 8#usize
+        then
+          if i1 = 228#u8
+          then
+            if i2 = 187#u8
+            then
+              let i4 ← Slice.index_usize bytes 2#usize
+              if i4 = 152#u8
+              then
+                let i5 ← Slice.index_usize bytes 3#usize
+                if i5 = 233#u8
+                then
+                  let i6 ← Slice.index_usize bytes 4#usize
+                  if i6 = 140#u8
+                  then
+                    let i7 ← Slice.index_usize bytes 5#usize
+                    if i7 = 178#u8
+                    then
+                      let i8 ← Slice.index_usize bytes 6#usize
+                      if i8 = 32#u8
+                      then
+                        let i9 ← Slice.index_usize bytes 7#usize
+                        req_trace.bytes.is_ascii_uppercase i9
+                      else ok false
+                    else ok false
+                  else ok false
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+    else
+      let i2 := Slice.len bytes
+      if i2 = 8#usize
+      then
+        if i1 = 228#u8
+        then
+          let i3 ← Slice.index_usize bytes 1#usize
+          if i3 = 187#u8
+          then
+            let i4 ← Slice.index_usize bytes 2#usize
+            if i4 = 152#u8
+            then
+              let i5 ← Slice.index_usize bytes 3#usize
+              if i5 = 233#u8
+              then
+                let i6 ← Slice.index_usize bytes 4#usize
+                if i6 = 140#u8
+                then
+                  let i7 ← Slice.index_usize bytes 5#usize
+                  if i7 = 178#u8
+                  then
+                    let i8 ← Slice.index_usize bytes 6#usize
+                    if i8 = 32#u8
+                    then
+                      let i9 ← Slice.index_usize bytes 7#usize
+                      req_trace.bytes.is_ascii_uppercase i9
+                    else ok false
+                  else ok false
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+  else
+    let i1 := Slice.len bytes
+    if i1 = 8#usize
+    then
+      let i2 ← Slice.index_usize bytes 0#usize
+      if i2 = 228#u8
+      then
+        let i3 ← Slice.index_usize bytes 1#usize
+        if i3 = 187#u8
+        then
+          let i4 ← Slice.index_usize bytes 2#usize
+          if i4 = 152#u8
+          then
+            let i5 ← Slice.index_usize bytes 3#usize
+            if i5 = 233#u8
+            then
+              let i6 ← Slice.index_usize bytes 4#usize
+              if i6 = 140#u8
+              then
+                let i7 ← Slice.index_usize bytes 5#usize
+                if i7 = 178#u8
+                then
+                  let i8 ← Slice.index_usize bytes 6#usize
+                  if i8 = 32#u8
+                  then
+                    let i9 ← Slice.index_usize bytes 7#usize
+                    req_trace.bytes.is_ascii_uppercase i9
+                  else ok false
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+
+/-- [fraktory_tool_decision::req_trace::decide::next_backtick_or_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 146:2-153:1 -/
+@[rust_loop_body]
+def req_trace.decide.next_backtick_or_end_loop.body
+  (bytes : Slice Std.U8) (limit : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if i < limit
+  then
+    let i1 ← Slice.index_usize bytes i
+    if i1 = 96#u8
+    then ok (done i)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done limit)
+
+/-- [fraktory_tool_decision::req_trace::decide::next_backtick_or_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 146:2-153:1 -/
+@[rust_loop]
+def req_trace.decide.next_backtick_or_end_loop
+  (bytes : Slice Std.U8) (limit : Std.Usize) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun i1 => req_trace.decide.next_backtick_or_end_loop.body bytes limit i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::decide::next_backtick_or_end]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 144:0-153:1 -/
+@[reducible]
+def req_trace.decide.next_backtick_or_end
+  (bytes : Slice Std.U8) (start : Std.Usize) (limit : Std.Usize) :
+  Result Std.Usize
+  := do
+  req_trace.decide.next_backtick_or_end_loop bytes limit start
+
+/-- [fraktory_tool_decision::req_trace::decide::count_full_stops_in_range]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 162:2-169:3 -/
+@[rust_loop_body]
+def req_trace.decide.count_full_stops_in_range_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (count : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if i < «end»
+  then
+    let i1 ← «end» - i
+    if i1 >= 3#usize
+    then
+      let i2 ← Slice.index_usize bytes i
+      if i2 = 227#u8
+      then
+        let i3 ← i + 1#usize
+        let i4 ← Slice.index_usize bytes i3
+        if i4 = 128#u8
+        then
+          let i5 ← i + 2#usize
+          let i6 ← Slice.index_usize bytes i5
+          if i6 = 130#u8
+          then
+            let count1 ← count + 1#usize
+            let i7 ← i + 3#usize
+            ok (cont (count1, i7))
+          else ok (cont (count, i3))
+        else ok (cont (count, i3))
+      else let i3 ← i + 1#usize
+           ok (cont (count, i3))
+    else ok (done count)
+  else ok (done count)
+
+/-- [fraktory_tool_decision::req_trace::decide::count_full_stops_in_range]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 162:2-169:3 -/
+@[rust_loop]
+def req_trace.decide.count_full_stops_in_range_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (count : Std.Usize)
+  (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (count1, i1) => req_trace.decide.count_full_stops_in_range_loop.body
+      bytes «end» count1 i1)
+    (count, i)
+
+/-- [fraktory_tool_decision::req_trace::decide::count_full_stops_in_range]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 156:0-171:1 -/
+def req_trace.decide.count_full_stops_in_range
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  if start >= «end»
+  then ok 0#usize
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok 0#usize
+    else
+      req_trace.decide.count_full_stops_in_range_loop bytes «end» 0#usize
+        start
+
+/-- [fraktory_tool_decision::req_trace::decide::find_in_range]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 179:2-186:1 -/
+@[rust_loop_body]
+def req_trace.decide.find_in_range_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (needle : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  if i < «end»
+  then
+    let i1 ← «end» - i
+    let i2 := Slice.len needle
+    if i1 >= i2
+    then
+      let b ← req_trace.bytes.matches_at bytes i needle
+      if b
+      then ok (done (some i))
+      else let i3 ← i + 1#usize
+           ok (cont i3)
+    else ok (done none)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::req_trace::decide::find_in_range]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 179:2-186:1 -/
+@[rust_loop]
+def req_trace.decide.find_in_range_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (needle : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun i1 => req_trace.decide.find_in_range_loop.body bytes «end» needle
+      i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::decide::find_in_range]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 174:0-186:1 -/
+def req_trace.decide.find_in_range
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (needle : Slice Std.U8) :
+  Result (Option Std.Usize)
+  := do
+  let b ← core.slice.Slice.is_empty needle
+  if b
+  then ok none
+  else
+    if start >= «end»
+    then ok none
+    else
+      let i := Slice.len bytes
+      if «end» > i
+      then ok none
+      else req_trace.decide.find_in_range_loop bytes «end» needle start
+
+/-- [fraktory_tool_decision::req_trace::decide::has_paren_in_range]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 191:2-202:1 -/
+@[rust_loop_body]
+def req_trace.decide.has_paren_in_range_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < «end»
+  then
+    let b ← Slice.index_usize bytes i
+    if b = 40#u8
+    then ok (done true)
+    else
+      if b = 41#u8
+      then ok (done true)
+      else
+        let i1 ← «end» - i
+        if i1 >= 3#usize
+        then
+          if b = 239#u8
+          then
+            let i2 ← i + 1#usize
+            let i3 ← Slice.index_usize bytes i2
+            if i3 = 188#u8
+            then
+              let i4 ← i + 2#usize
+              let i5 ← Slice.index_usize bytes i4
+              if i5 = 136#u8
+              then ok (done true)
+              else
+                let i6 ← Slice.index_usize bytes i4
+                if i6 = 137#u8
+                then ok (done true)
+                else ok (cont i2)
+            else ok (cont i2)
+          else let i2 ← i + 1#usize
+               ok (cont i2)
+        else let i2 ← i + 1#usize
+             ok (cont i2)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::req_trace::decide::has_paren_in_range]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 191:2-202:1 -/
+@[rust_loop]
+def req_trace.decide.has_paren_in_range_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => req_trace.decide.has_paren_in_range_loop.body bytes «end» i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::decide::has_paren_in_range]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 189:0-202:1 -/
+@[reducible]
+def req_trace.decide.has_paren_in_range
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  req_trace.decide.has_paren_in_range_loop bytes «end» start
+
+/-- [fraktory_tool_decision::req_trace::decide::contains_outside_code_before]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 208:2-220:1 -/
+@[rust_loop_body]
+def req_trace.decide.contains_outside_code_before_loop.body
+  (bytes : Slice Std.U8) (limit : Std.Usize) (needle : Slice Std.U8)
+  (pos : Std.Usize) (in_code : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) Bool)
+  := do
+  if pos < limit
+  then
+    let seg_end ← req_trace.decide.next_backtick_or_end bytes pos limit
+    if in_code
+    then
+      if seg_end = limit
+      then ok (done false)
+      else let pos1 ← seg_end + 1#usize
+           ok (cont (pos1, ¬ in_code))
+    else
+      let o ← req_trace.decide.find_in_range bytes pos seg_end needle
+      let b := core.option.Option.is_some o
+      if b
+      then ok (done true)
+      else
+        if seg_end = limit
+        then ok (done false)
+        else let pos1 ← seg_end + 1#usize
+             ok (cont (pos1, ¬ in_code))
+  else ok (done false)
+
+/-- [fraktory_tool_decision::req_trace::decide::contains_outside_code_before]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 208:2-220:1 -/
+@[rust_loop]
+def req_trace.decide.contains_outside_code_before_loop
+  (bytes : Slice Std.U8) (limit : Std.Usize) (needle : Slice Std.U8)
+  (pos : Std.Usize) (in_code : Bool) :
+  Result Bool
+  := do
+  loop
+    (fun (pos1, in_code1) =>
+      req_trace.decide.contains_outside_code_before_loop.body bytes limit
+      needle pos1 in_code1)
+    (pos, in_code)
+
+/-- [fraktory_tool_decision::req_trace::decide::contains_outside_code_before]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 205:0-220:1 -/
+@[reducible]
+def req_trace.decide.contains_outside_code_before
+  (bytes : Slice Std.U8) (limit : Std.Usize) (needle : Slice Std.U8) :
+  Result Bool
+  := do
+  req_trace.decide.contains_outside_code_before_loop bytes limit needle 0#usize
+    false
+
+/-- [fraktory_tool_decision::req_trace::decide::find_outside_code]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 226:2-240:1 -/
+@[rust_loop_body]
+def req_trace.decide.find_outside_code_loop.body
+  (bytes : Slice Std.U8) (needle : Slice Std.U8) (pos : Std.Usize)
+  (in_code : Bool) :
+  Result (ControlFlow (Std.Usize × Bool) (Option Std.Usize))
+  := do
+  let i := Slice.len bytes
+  if pos < i
+  then
+    let i1 := Slice.len bytes
+    let seg_end ← req_trace.decide.next_backtick_or_end bytes pos i1
+    if in_code
+    then
+      let i2 := Slice.len bytes
+      if seg_end = i2
+      then ok (done none)
+      else let pos1 ← seg_end + 1#usize
+           ok (cont (pos1, ¬ in_code))
+    else
+      let o ← req_trace.decide.find_in_range bytes pos seg_end needle
+      match o with
+      | none =>
+        let i2 := Slice.len bytes
+        if seg_end = i2
+        then ok (done none)
+        else let pos1 ← seg_end + 1#usize
+             ok (cont (pos1, ¬ in_code))
+      | some _ => ok (done o)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::req_trace::decide::find_outside_code]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 226:2-240:1 -/
+@[rust_loop]
+def req_trace.decide.find_outside_code_loop
+  (bytes : Slice Std.U8) (needle : Slice Std.U8) (pos : Std.Usize)
+  (in_code : Bool) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun (pos1, in_code1) => req_trace.decide.find_outside_code_loop.body bytes
+      needle pos1 in_code1)
+    (pos, in_code)
+
+/-- [fraktory_tool_decision::req_trace::decide::find_outside_code]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 223:0-240:1 -/
+@[reducible]
+def req_trace.decide.find_outside_code
+  (bytes : Slice Std.U8) (needle : Slice Std.U8) :
+  Result (Option Std.Usize)
+  := do
+  req_trace.decide.find_outside_code_loop bytes needle 0#usize false
+
+/-- [fraktory_tool_decision::req_trace::ears_type::EarsType]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_type.rs', lines 22:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive req_trace.ears_type.EarsType where
+| Ubiquitous : req_trace.ears_type.EarsType
+| EventDriven : req_trace.ears_type.EarsType
+| StateDriven : req_trace.ears_type.EarsType
+| Optional : req_trace.ears_type.EarsType
+| Unwanted : req_trace.ears_type.EarsType
+
+/-- [fraktory_tool_decision::req_trace::decide::opens_as_ears]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 244:0-259:1
+    Visibility: public -/
+def req_trace.decide.opens_as_ears
+  (bytes : Slice Std.U8) (ears : req_trace.ears_type.EarsType) :
+  Result Bool
+  := do
+  let o ←
+    req_trace.decide.find_outside_code bytes req_trace.decide.SYSTEM_END
+  match o with
+  | none => ok false
+  | some system_end =>
+    let has_event ←
+      req_trace.decide.contains_outside_code_before bytes system_end
+        req_trace.decide.OPENING_EVENT
+    let has_state ←
+      req_trace.decide.contains_outside_code_before bytes system_end
+        req_trace.decide.OPENING_STATE
+    let has_optional ←
+      req_trace.decide.contains_outside_code_before bytes system_end
+        req_trace.decide.OPENING_OPTIONAL
+    let has_unwanted ←
+      req_trace.decide.contains_outside_code_before bytes system_end
+        req_trace.decide.OPENING_UNWANTED
+    match ears with
+    | req_trace.ears_type.EarsType.Ubiquitous =>
+      if has_event
+      then ok false
+      else
+        if has_state
+        then ok false
+        else if has_optional
+             then ok false
+             else ok (¬ has_unwanted)
+    | req_trace.ears_type.EarsType.EventDriven =>
+      if has_event
+      then
+        if has_state
+        then ok false
+        else if has_optional
+             then ok false
+             else ok (¬ has_unwanted)
+      else ok false
+    | req_trace.ears_type.EarsType.StateDriven =>
+      if has_event
+      then ok false
+      else
+        if has_state
+        then if has_optional
+             then ok false
+             else ok (¬ has_unwanted)
+        else ok false
+    | req_trace.ears_type.EarsType.Optional =>
+      if has_event
+      then ok false
+      else
+        if has_state
+        then ok false
+        else if has_optional
+             then ok (¬ has_unwanted)
+             else ok false
+    | req_trace.ears_type.EarsType.Unwanted =>
+      if has_event
+      then ok false
+      else
+        if has_state
+        then ok false
+        else if has_optional
+             then ok false
+             else ok has_unwanted
+
+/-- [fraktory_tool_decision::req_trace::decide::scan_prose]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 270:2-287:3 -/
+@[rust_loop_body]
+def req_trace.decide.scan_prose_loop.body
+  (bytes : Slice Std.U8) (full_stops : Std.Usize) (parenthetical : Bool)
+  (pos : Std.Usize) (in_code : Bool) (last_prose_start : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Bool × Std.Usize × Bool × Std.Usize)
+    (Std.Usize × Bool × Bool × Std.Usize))
+  := do
+  let i := Slice.len bytes
+  if pos < i
+  then
+    let i1 := Slice.len bytes
+    let seg_end ← req_trace.decide.next_backtick_or_end bytes pos i1
+    let (full_stops1, parenthetical1, last_prose_start1) ←
+      if in_code
+      then ok (full_stops, parenthetical, last_prose_start)
+      else
+        do
+        let i2 ← req_trace.decide.count_full_stops_in_range bytes pos seg_end
+        let full_stops2 ← lift (core.num.Usize.saturating_add full_stops i2)
+        let b ← req_trace.decide.has_paren_in_range bytes pos seg_end
+        let b1 ← if b
+                   then ok true
+                   else ok parenthetical
+        ok (full_stops2, b1, pos)
+    let i2 := Slice.len bytes
+    if seg_end = i2
+    then ok (done (full_stops1, parenthetical1, in_code, last_prose_start1))
+    else
+      let pos1 ← seg_end + 1#usize
+      if ¬ in_code
+      then
+        ok (cont (full_stops1, parenthetical1, pos1, ¬ in_code,
+          last_prose_start1))
+      else ok (cont (full_stops1, parenthetical1, pos1, ¬ in_code, pos1))
+  else ok (done (full_stops, parenthetical, in_code, last_prose_start))
+
+/-- [fraktory_tool_decision::req_trace::decide::scan_prose]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 270:2-287:3 -/
+@[rust_loop]
+def req_trace.decide.scan_prose_loop
+  (bytes : Slice Std.U8) (full_stops : Std.Usize) (parenthetical : Bool)
+  (pos : Std.Usize) (in_code : Bool) (last_prose_start : Std.Usize) :
+  Result (Std.Usize × Bool × Bool × Std.Usize)
+  := do
+  loop
+    (fun (full_stops1, parenthetical1, pos1, in_code1, last_prose_start1) =>
+      req_trace.decide.scan_prose_loop.body bytes full_stops1 parenthetical1
+      pos1 in_code1 last_prose_start1)
+    (full_stops, parenthetical, pos, in_code, last_prose_start)
+
+/-- [fraktory_tool_decision::req_trace::decide::scan_prose]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 263:0-289:1 -/
+def req_trace.decide.scan_prose
+  (bytes : Slice Std.U8) :
+  Result (Std.Usize × Bool × Std.Usize × Bool)
+  := do
+  let (full_stops, parenthetical, in_code, last_prose_start) ←
+    req_trace.decide.scan_prose_loop bytes 0#usize false 0#usize false 0#usize
+  ok (full_stops, parenthetical, last_prose_start, ¬ in_code)
+
+/-- [fraktory_tool_decision::req_trace::ears_report::EarsReport]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_report.rs', lines 5:0-16:1
+    Visibility: public -/
+structure req_trace.ears_report.EarsReport where
+  full_stops : Std.Usize
+  not_one_sentence : Bool
+  not_shall : Bool
+  parenthetical : Bool
+  opening_mismatch : Bool
+
+/-- [fraktory_tool_decision::req_trace::decide::check_ears_statement]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/decide.rs', lines 293:0-307:1
+    Visibility: public -/
+def req_trace.decide.check_ears_statement
+  (bytes : Slice Std.U8) (ears : Option req_trace.ears_type.EarsType) :
+  Result req_trace.ears_report.EarsReport
+  := do
+  let (full_stops, parenthetical, last_prose_start, ends_in_prose) ←
+    req_trace.decide.scan_prose bytes
+  let i := Slice.len bytes
+  let tail_full_stop ←
+    req_trace.bytes.ends_with_range bytes last_prose_start i
+      req_trace.decide.FULL_STOP
+  let i1 := Slice.len bytes
+  let tail_shall ←
+    req_trace.bytes.ends_with_range bytes last_prose_start i1
+      req_trace.decide.SHALL_SUFFIX
+  if ends_in_prose
+  then
+    if ends_in_prose
+    then
+      if full_stops != 1#usize
+      then
+        match ears with
+        | none =>
+          ok
+            {
+              full_stops,
+              not_one_sentence := true,
+              not_shall := (¬ tail_shall),
+              parenthetical,
+              opening_mismatch := false
+            }
+        | some ears_type =>
+          let b ← req_trace.decide.opens_as_ears bytes ears_type
+          ok
+            {
+              full_stops,
+              not_one_sentence := true,
+              not_shall := (¬ tail_shall),
+              parenthetical,
+              opening_mismatch := (¬ b)
+            }
+      else
+        match ears with
+        | none =>
+          ok
+            {
+              full_stops,
+              not_one_sentence := (¬ tail_full_stop),
+              not_shall := (¬ tail_shall),
+              parenthetical,
+              opening_mismatch := false
+            }
+        | some ears_type =>
+          let b ← req_trace.decide.opens_as_ears bytes ears_type
+          ok
+            {
+              full_stops,
+              not_one_sentence := (¬ tail_full_stop),
+              not_shall := (¬ tail_shall),
+              parenthetical,
+              opening_mismatch := (¬ b)
+            }
+    else
+      if full_stops != 1#usize
+      then
+        match ears with
+        | none =>
+          ok
+            {
+              full_stops,
+              not_one_sentence := true,
+              not_shall := (¬ false),
+              parenthetical,
+              opening_mismatch := false
+            }
+        | some ears_type =>
+          let b ← req_trace.decide.opens_as_ears bytes ears_type
+          ok
+            {
+              full_stops,
+              not_one_sentence := true,
+              not_shall := (¬ false),
+              parenthetical,
+              opening_mismatch := (¬ b)
+            }
+      else
+        match ears with
+        | none =>
+          ok
+            {
+              full_stops,
+              not_one_sentence := (¬ tail_full_stop),
+              not_shall := (¬ false),
+              parenthetical,
+              opening_mismatch := false
+            }
+        | some ears_type =>
+          let b ← req_trace.decide.opens_as_ears bytes ears_type
+          ok
+            {
+              full_stops,
+              not_one_sentence := (¬ tail_full_stop),
+              not_shall := (¬ false),
+              parenthetical,
+              opening_mismatch := (¬ b)
+            }
+  else
+    if ends_in_prose
+    then
+      if full_stops != 1#usize
+      then
+        match ears with
+        | none =>
+          ok
+            {
+              full_stops,
+              not_one_sentence := true,
+              not_shall := (¬ tail_shall),
+              parenthetical,
+              opening_mismatch := false
+            }
+        | some ears_type =>
+          let b ← req_trace.decide.opens_as_ears bytes ears_type
+          ok
+            {
+              full_stops,
+              not_one_sentence := true,
+              not_shall := (¬ tail_shall),
+              parenthetical,
+              opening_mismatch := (¬ b)
+            }
+      else
+        match ears with
+        | none =>
+          ok
+            {
+              full_stops,
+              not_one_sentence := (¬ false),
+              not_shall := (¬ tail_shall),
+              parenthetical,
+              opening_mismatch := false
+            }
+        | some ears_type =>
+          let b ← req_trace.decide.opens_as_ears bytes ears_type
+          ok
+            {
+              full_stops,
+              not_one_sentence := (¬ false),
+              not_shall := (¬ tail_shall),
+              parenthetical,
+              opening_mismatch := (¬ b)
+            }
+    else
+      if full_stops != 1#usize
+      then
+        match ears with
+        | none =>
+          ok
+            {
+              full_stops,
+              not_one_sentence := true,
+              not_shall := (¬ false),
+              parenthetical,
+              opening_mismatch := false
+            }
+        | some ears_type =>
+          let b ← req_trace.decide.opens_as_ears bytes ears_type
+          ok
+            {
+              full_stops,
+              not_one_sentence := true,
+              not_shall := (¬ false),
+              parenthetical,
+              opening_mismatch := (¬ b)
+            }
+      else
+        match ears with
+        | none =>
+          ok
+            {
+              full_stops,
+              not_one_sentence := (¬ false),
+              not_shall := (¬ false),
+              parenthetical,
+              opening_mismatch := false
+            }
+        | some ears_type =>
+          let b ← req_trace.decide.opens_as_ears bytes ears_type
+          ok
+            {
+              full_stops,
+              not_one_sentence := (¬ false),
+              not_shall := (¬ false),
+              parenthetical,
+              opening_mismatch := (¬ b)
+            }
+
+/-- [fraktory_tool_decision::req_trace::ears_report::{fraktory_tool_decision::req_trace::ears_report::EarsReport}::is_valid]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_report.rs', lines 21:2-23:3
+    Visibility: public -/
+def req_trace.ears_report.EarsReport.is_valid
+  (self : req_trace.ears_report.EarsReport) : Result Bool := do
+  if self.not_one_sentence
+  then ok false
+  else
+    if self.not_shall
+    then ok false
+    else if self.parenthetical
+         then ok false
+         else ok (¬ self.opening_mismatch)
+
+/-- [fraktory_tool_decision::req_trace::ears_type::NAME_UBIQUITOUS]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_type.rs', lines 6:0-6:69 -/
+@[global_simps, irreducible]
+def req_trace.ears_type.NAME_UBIQUITOUS : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 229#u8, 184#u8, 184#u8, 230#u8, 153#u8, 130#u8 ])
+
+/-- [fraktory_tool_decision::req_trace::ears_type::NAME_EVENT_DRIVEN]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_type.rs', lines 8:0-8:71 -/
+@[global_simps, irreducible]
+def req_trace.ears_type.NAME_EVENT_DRIVEN : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 228#u8, 186#u8, 139#u8, 232#u8, 177#u8, 161#u8 ])
+
+/-- [fraktory_tool_decision::req_trace::ears_type::NAME_STATE_DRIVEN]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_type.rs', lines 10:0-10:71 -/
+@[global_simps, irreducible]
+def req_trace.ears_type.NAME_STATE_DRIVEN : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 231#u8, 138#u8, 182#u8, 230#u8, 133#u8, 139#u8 ])
+
+/-- [fraktory_tool_decision::req_trace::ears_type::NAME_OPTIONAL]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_type.rs', lines 12:0-13:94 -/
+@[global_simps, irreducible]
+def req_trace.ears_type.NAME_OPTIONAL : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 15#usize [
+      228#u8, 187#u8, 187#u8, 230#u8, 132#u8, 143#u8, 227#u8, 129#u8, 174#u8,
+      230#u8, 169#u8, 159#u8, 232#u8, 131#u8, 189#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::ears_type::NAME_UNWANTED]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_type.rs', lines 15:0-18:2 -/
+@[global_simps, irreducible]
+def req_trace.ears_type.NAME_UNWANTED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 24#usize [
+      230#u8, 156#u8, 155#u8, 227#u8, 129#u8, 190#u8, 227#u8, 129#u8, 170#u8,
+      227#u8, 129#u8, 132#u8, 230#u8, 140#u8, 175#u8, 227#u8, 130#u8, 139#u8,
+      232#u8, 136#u8, 158#u8, 227#u8, 129#u8, 132#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::ears_type::{fraktory_tool_decision::req_trace::ears_type::EarsType}::parse_bytes]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/ears_type.rs', lines 38:2-52:3
+    Visibility: public -/
+def req_trace.ears_type.EarsType.parse_bytes
+  (bytes : Slice Std.U8) : Result (Option req_trace.ears_type.EarsType) := do
+  let b ← req_trace.bytes.equal bytes req_trace.ears_type.NAME_UBIQUITOUS
+  if b
+  then ok (some req_trace.ears_type.EarsType.Ubiquitous)
+  else
+    let b1 ←
+      req_trace.bytes.equal bytes req_trace.ears_type.NAME_EVENT_DRIVEN
+    if b1
+    then ok (some req_trace.ears_type.EarsType.EventDriven)
+    else
+      let b2 ←
+        req_trace.bytes.equal bytes req_trace.ears_type.NAME_STATE_DRIVEN
+      if b2
+      then ok (some req_trace.ears_type.EarsType.StateDriven)
+      else
+        let b3 ←
+          req_trace.bytes.equal bytes req_trace.ears_type.NAME_OPTIONAL
+        if b3
+        then ok (some req_trace.ears_type.EarsType.Optional)
+        else
+          let b4 ←
+            req_trace.bytes.equal bytes req_trace.ears_type.NAME_UNWANTED
+          if b4
+          then ok (some req_trace.ears_type.EarsType.Unwanted)
+          else ok none
+
+/-- [fraktory_tool_decision::req_trace::requirement_coverage_verdict::{fraktory_tool_decision::req_trace::requirement_coverage_verdict::RequirementCoverageVerdict}::is_defect]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_coverage_verdict.rs', lines 17:2-19:3
+    Visibility: public -/
+def req_trace.requirement_coverage_verdict.RequirementCoverageVerdict.is_defect
+  (self : req_trace.requirement_coverage_verdict.RequirementCoverageVerdict) :
+  Result Bool
+  := do
+  match self with
+  | req_trace.requirement_coverage_verdict.RequirementCoverageVerdict.Covered
+    =>
+    ok false
+  |
+    req_trace.requirement_coverage_verdict.RequirementCoverageVerdict.DraftSkipped
+    =>
+    ok false
+  | req_trace.requirement_coverage_verdict.RequirementCoverageVerdict.Uncovered
+    =>
+    ok true
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::RequirementIdSpan]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 7:0-14:1
+    Visibility: public -/
+structure req_trace.requirement_id_span.RequirementIdSpan where
+  name_start : Std.Usize
+  name_end : Std.Usize
+  revision : Std.U32
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::is_name_byte]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 16:0-18:1 -/
+def req_trace.requirement_id_span.is_name_byte (b : Std.U8) : Result Bool := do
+  let b1 ← req_trace.bytes.is_ascii_lowercase b
+  if b1
+  then ok true
+  else
+    let b2 ← req_trace.bytes.is_ascii_digit b
+    if b2
+    then ok true
+    else ok (b = 45#u8)
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::find_name_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 25:2-36:1 -/
+@[rust_loop_body]
+def req_trace.requirement_id_span.find_name_end_loop.body
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (sep : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  if sep < «end»
+  then
+    let i ← Slice.index_usize bytes sep
+    if i != 126#u8
+    then
+      let b ← req_trace.requirement_id_span.is_name_byte i
+      if b
+      then let sep1 ← sep + 1#usize
+           ok (cont sep1)
+      else ok (done none)
+    else
+      if sep >= «end»
+      then ok (done none)
+      else if sep = start
+           then ok (done none)
+           else ok (done (some sep))
+  else
+    if sep >= «end»
+    then ok (done none)
+    else if sep = start
+         then ok (done none)
+         else ok (done (some sep))
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::find_name_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 25:2-36:1 -/
+@[rust_loop]
+def req_trace.requirement_id_span.find_name_end_loop
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (sep : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun sep1 => req_trace.requirement_id_span.find_name_end_loop.body bytes
+      start «end» sep1)
+    sep
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::find_name_end]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 20:0-36:1 -/
+def req_trace.requirement_id_span.find_name_end
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if start >= «end»
+  then ok none
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok none
+    else
+      let i1 ← Slice.index_usize bytes start
+      let b ← req_trace.bytes.is_ascii_lowercase i1
+      if b
+      then
+        req_trace.requirement_id_span.find_name_end_loop bytes start «end»
+          start
+      else ok none
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::parse_u32_range]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 44:2-60:1 -/
+@[rust_loop_body]
+def req_trace.requirement_id_span.parse_u32_range_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (acc : Std.U32) (i : Std.Usize)
+  :
+  Result (ControlFlow (Std.U32 × Std.Usize) (Option Std.U32))
+  := do
+  if i < «end»
+  then
+    let b ← Slice.index_usize bytes i
+    let b1 ← req_trace.bytes.is_ascii_digit b
+    if b1
+    then
+      let i1 ← b - 48#u8
+      let digit ← lift (UScalar.cast .U32 i1)
+      let o ← lift (U32.checked_mul acc 10#u32)
+      match o with
+      | none => ok (done none)
+      | some shifted =>
+        let o1 ← lift (U32.checked_add shifted digit)
+        match o1 with
+        | none => ok (done none)
+        | some next => let i2 ← i + 1#usize
+                       ok (cont (next, i2))
+    else ok (done none)
+  else ok (done (some acc))
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::parse_u32_range]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 44:2-60:1 -/
+@[rust_loop]
+def req_trace.requirement_id_span.parse_u32_range_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (acc : Std.U32) (i : Std.Usize)
+  :
+  Result (Option Std.U32)
+  := do
+  loop
+    (fun (acc1, i1) => req_trace.requirement_id_span.parse_u32_range_loop.body
+      bytes «end» acc1 i1)
+    (acc, i)
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::parse_u32_range]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 38:0-60:1 -/
+def req_trace.requirement_id_span.parse_u32_range
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  if start >= «end»
+  then ok none
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok none
+    else
+      req_trace.requirement_id_span.parse_u32_range_loop bytes «end» 0#u32
+        start
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::{fraktory_tool_decision::req_trace::requirement_id_span::RequirementIdSpan}::parse_range]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 65:2-80:3
+    Visibility: public -/
+def req_trace.requirement_id_span.RequirementIdSpan.parse_range
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option req_trace.requirement_id_span.RequirementIdSpan)
+  := do
+  if start > «end»
+  then ok none
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok none
+    else
+      let i1 ← «end» - start
+      if i1 < 7#usize
+      then ok none
+      else
+        let i2 ← Slice.index_usize bytes start
+        if i2 = 114#u8
+        then
+          let i3 ← start + 1#usize
+          let i4 ← Slice.index_usize bytes i3
+          if i4 = 101#u8
+          then
+            let i5 ← start + 2#usize
+            let i6 ← Slice.index_usize bytes i5
+            if i6 = 113#u8
+            then
+              let i7 ← start + 3#usize
+              let i8 ← Slice.index_usize bytes i7
+              if i8 = 126#u8
+              then
+                let name_start ← start + 4#usize
+                let o ←
+                  req_trace.requirement_id_span.find_name_end bytes name_start
+                    «end»
+                match o with
+                | none => ok none
+                | some name_end =>
+                  let i9 ← name_end + 1#usize
+                  let o1 ←
+                    req_trace.requirement_id_span.parse_u32_range bytes i9
+                      «end»
+                  match o1 with
+                  | none => ok none
+                  | some revision =>
+                    ok (some { name_start, name_end, revision })
+              else ok none
+            else ok none
+          else ok none
+        else ok none
+
+/-- [fraktory_tool_decision::req_trace::requirement_id_span::{fraktory_tool_decision::req_trace::requirement_id_span::RequirementIdSpan}::parse]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_id_span.rs', lines 84:2-86:3
+    Visibility: public -/
+def req_trace.requirement_id_span.RequirementIdSpan.parse
+  (bytes : Slice Std.U8) :
+  Result (Option req_trace.requirement_id_span.RequirementIdSpan)
+  := do
+  let i := Slice.len bytes
+  req_trace.requirement_id_span.RequirementIdSpan.parse_range bytes 0#usize i
+
+/-- [fraktory_tool_decision::req_trace::requirement_status::{fraktory_tool_decision::req_trace::requirement_status::RequirementStatus}::is_draft_value]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/requirement_status.rs', lines 17:2-19:3
+    Visibility: public -/
+def req_trace.requirement_status.RequirementStatus.is_draft_value
+  (bytes : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 5#usize [ 100#u8, 114#u8, 97#u8, 102#u8, 116#u8 ]))
+  req_trace.bytes.equal bytes s
+
+/-- [fraktory_tool_decision::req_trace::section_coverage_verdict::{fraktory_tool_decision::req_trace::section_coverage_verdict::SectionCoverageVerdict}::is_defect]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/section_coverage_verdict.rs', lines 17:2-19:3
+    Visibility: public -/
+def req_trace.section_coverage_verdict.SectionCoverageVerdict.is_defect
+  (self : req_trace.section_coverage_verdict.SectionCoverageVerdict) :
+  Result Bool
+  := do
+  let b ←
+    match self with
+    | req_trace.section_coverage_verdict.SectionCoverageVerdict.Ok => ok true
+    | req_trace.section_coverage_verdict.SectionCoverageVerdict.UncitedRequired
+      =>
+      ok false
+    | req_trace.section_coverage_verdict.SectionCoverageVerdict.Pending =>
+      ok false
+  ok (¬ b)
+
+/-- [fraktory_tool_decision::req_trace::section_handling::HANDLING_REQUIRED]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/section_handling.rs', lines 6:0-6:71 -/
+@[global_simps, irreducible]
+def req_trace.section_handling.HANDLING_REQUIRED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 232#u8, 166#u8, 129#u8, 230#u8, 177#u8, 130#u8 ])
+
+/-- [fraktory_tool_decision::req_trace::section_handling::HANDLING_EXCLUDED]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/section_handling.rs', lines 8:0-8:89 -/
+@[global_simps, irreducible]
+def req_trace.section_handling.HANDLING_EXCLUDED : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 9#usize [
+      229#u8, 175#u8, 190#u8, 232#u8, 177#u8, 161#u8, 229#u8, 164#u8, 150#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::section_handling::HANDLING_PENDING]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/section_handling.rs', lines 10:0-10:88 -/
+@[global_simps, irreducible]
+def req_trace.section_handling.HANDLING_PENDING : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 9#usize [
+      230#u8, 156#u8, 170#u8, 231#u8, 157#u8, 128#u8, 230#u8, 137#u8, 139#u8
+      ])
+
+/-- [fraktory_tool_decision::req_trace::section_handling::{fraktory_tool_decision::req_trace::section_handling::SectionHandling}::parse_bytes]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/section_handling.rs', lines 26:2-36:3
+    Visibility: public -/
+def req_trace.section_handling.SectionHandling.parse_bytes
+  (bytes : Slice Std.U8) :
+  Result (Option req_trace.section_handling.SectionHandling)
+  := do
+  let b ←
+    req_trace.bytes.equal bytes req_trace.section_handling.HANDLING_REQUIRED
+  if b
+  then ok (some req_trace.section_handling.SectionHandling.Required)
+  else
+    let b1 ←
+      req_trace.bytes.equal bytes req_trace.section_handling.HANDLING_EXCLUDED
+    if b1
+    then ok (some req_trace.section_handling.SectionHandling.Excluded)
+    else
+      let b2 ←
+        req_trace.bytes.equal bytes req_trace.section_handling.HANDLING_PENDING
+      if b2
+      then ok (some req_trace.section_handling.SectionHandling.Pending)
+      else ok none
+
+/-- [fraktory_tool_decision::req_trace::tag_site_input::{fraktory_tool_decision::req_trace::tag_site_input::TagSiteInput}::new]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_site_input.rs', lines 23:2-31:3
+    Visibility: public -/
+def req_trace.tag_site_input.TagSiteInput.new
+  (artifact : Option req_trace.artifact_kind.ArtifactKind)
+  (path_admitted : Bool) (in_comment : Bool) (on_running_test : Bool)
+  (compiled_by_test_target : Bool) :
+  Result req_trace.tag_site_input.TagSiteInput
+  := do
+  ok
+    {
+      artifact,
+      path_admitted,
+      in_comment,
+      on_running_test,
+      compiled_by_test_target
+    }
+
+/-- [fraktory_tool_decision::req_trace::tag_site_verdict::{fraktory_tool_decision::req_trace::tag_site_verdict::TagSiteVerdict}::is_valid]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_site_verdict.rs', lines 23:2-25:3
+    Visibility: public -/
+def req_trace.tag_site_verdict.TagSiteVerdict.is_valid
+  (self : req_trace.tag_site_verdict.TagSiteVerdict) : Result Bool := do
+  match self with
+  | req_trace.tag_site_verdict.TagSiteVerdict.Valid => ok true
+  | req_trace.tag_site_verdict.TagSiteVerdict.UnknownType => ok false
+  | req_trace.tag_site_verdict.TagSiteVerdict.Misplaced => ok false
+  | req_trace.tag_site_verdict.TagSiteVerdict.NotInComment => ok false
+  | req_trace.tag_site_verdict.TagSiteVerdict.NotOnRunningTest => ok false
+  | req_trace.tag_site_verdict.TagSiteVerdict.NotCompiledByTestTarget =>
+    ok false
+
+/-- [fraktory_tool_decision::req_trace::tag_span::TagSpan]
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 10:0-21:1
+    Visibility: public -/
+structure req_trace.tag_span.TagSpan where
+  artifact_start : Std.Usize
+  artifact_end : Std.Usize
+  name_start : Std.Usize
+  name_end : Std.Usize
+  revision : Std.U32
+
+/-- [fraktory_tool_decision::req_trace::tag_span::find_last_open_bracket]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 25:2-32:1 -/
+@[rust_loop_body]
+def req_trace.tag_span.find_last_open_bracket_loop.body
+  (line : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  if i > 0#usize
+  then
+    let i1 ← i - 1#usize
+    let i2 ← Slice.index_usize line i1
+    if i2 = 91#u8
+    then ok (done (some i1))
+    else ok (cont i1)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::req_trace::tag_span::find_last_open_bracket]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 25:2-32:1 -/
+@[rust_loop]
+def req_trace.tag_span.find_last_open_bracket_loop
+  (line : Slice Std.U8) (i : Std.Usize) : Result (Option Std.Usize) := do
+  loop
+    (fun i1 => req_trace.tag_span.find_last_open_bracket_loop.body line i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::tag_span::find_last_open_bracket]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 23:0-32:1 -/
+@[reducible]
+def req_trace.tag_span.find_last_open_bracket
+  (line : Slice Std.U8) (limit : Std.Usize) : Result (Option Std.Usize) := do
+  req_trace.tag_span.find_last_open_bracket_loop line limit
+
+/-- [fraktory_tool_decision::req_trace::tag_span::find_close_bracket]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 36:2-43:1 -/
+@[rust_loop_body]
+def req_trace.tag_span.find_close_bracket_loop.body
+  (line : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  let i1 := Slice.len line
+  if i < i1
+  then
+    let i2 ← Slice.index_usize line i
+    if i2 = 93#u8
+    then ok (done (some i))
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done none)
+
+/-- [fraktory_tool_decision::req_trace::tag_span::find_close_bracket]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 36:2-43:1 -/
+@[rust_loop]
+def req_trace.tag_span.find_close_bracket_loop
+  (line : Slice Std.U8) (i : Std.Usize) : Result (Option Std.Usize) := do
+  loop
+    (fun i1 => req_trace.tag_span.find_close_bracket_loop.body line i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::tag_span::find_close_bracket]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 34:0-43:1 -/
+@[reducible]
+def req_trace.tag_span.find_close_bracket
+  (line : Slice Std.U8) (start : Std.Usize) : Result (Option Std.Usize) := do
+  req_trace.tag_span.find_close_bracket_loop line start
+
+/-- [fraktory_tool_decision::req_trace::tag_span::is_artifact_syntax_range]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 53:2-61:1 -/
+@[rust_loop_body]
+def req_trace.tag_span.is_artifact_syntax_range_loop.body
+  (line : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < «end»
+  then
+    let b ← Slice.index_usize line i
+    let b1 ← req_trace.bytes.is_ascii_lowercase b
+    if b1
+    then let i1 ← i + 1#usize
+         ok (cont i1)
+    else
+      let b2 ← req_trace.bytes.is_ascii_digit b
+      if b2
+      then let i1 ← i + 1#usize
+           ok (cont i1)
+      else ok (done false)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::req_trace::tag_span::is_artifact_syntax_range]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 53:2-61:1 -/
+@[rust_loop]
+def req_trace.tag_span.is_artifact_syntax_range_loop
+  (line : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => req_trace.tag_span.is_artifact_syntax_range_loop.body line
+      «end» i1)
+    i
+
+/-- [fraktory_tool_decision::req_trace::tag_span::is_artifact_syntax_range]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 45:0-61:1 -/
+def req_trace.tag_span.is_artifact_syntax_range
+  (line : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start >= «end»
+  then ok false
+  else
+    let i := Slice.len line
+    if «end» > i
+    then ok false
+    else
+      let i1 ← Slice.index_usize line start
+      let b ← req_trace.bytes.is_ascii_lowercase i1
+      if b
+      then
+        let i2 ← start + 1#usize
+        req_trace.tag_span.is_artifact_syntax_range_loop line «end» i2
+      else ok false
+
+/-- [fraktory_tool_decision::req_trace::tag_span::{fraktory_tool_decision::req_trace::tag_span::TagSpan}::parse]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_span.rs', lines 66:2-89:3
+    Visibility: public -/
+def req_trace.tag_span.TagSpan.parse
+  (line : Slice Std.U8) (marker : Std.Usize) :
+  Result (Option req_trace.tag_span.TagSpan)
+  := do
+  if marker < 3#usize
+  then ok none
+  else
+    let i := Slice.len line
+    if marker > i
+    then ok none
+    else
+      let i1 ← marker - 2#usize
+      let i2 ← Slice.index_usize line i1
+      if i2 = 45#u8
+      then
+        let i3 ← marker - 1#usize
+        let i4 ← Slice.index_usize line i3
+        if i4 = 62#u8
+        then
+          let o ← req_trace.tag_span.find_last_open_bracket line i1
+          match o with
+          | none => ok none
+          | some «open» =>
+            let artifact_start ← «open» + 1#usize
+            let b ←
+              req_trace.tag_span.is_artifact_syntax_range line artifact_start
+                i1
+            if b
+            then
+              let o1 ← req_trace.tag_span.find_close_bracket line marker
+              match o1 with
+              | none => ok none
+              | some close =>
+                let o2 ←
+                  req_trace.requirement_id_span.RequirementIdSpan.parse_range
+                    line marker close
+                match o2 with
+                | none => ok none
+                | some id =>
+                  ok (some
+                    {
+                      artifact_start,
+                      artifact_end := i1,
+                      name_start := id.name_start,
+                      name_end := id.name_end,
+                      revision := id.revision
+                    })
+            else ok none
+        else ok none
+      else ok none
+
+/-- [fraktory_tool_decision::req_trace::tag_target_input::{fraktory_tool_decision::req_trace::tag_target_input::TagTargetInput}::new]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_target_input.rs', lines 23:2-31:3
+    Visibility: public -/
+def req_trace.tag_target_input.TagTargetInput.new
+  (requirement_found : Bool) (requirement_revision : Std.U32)
+  (tag_revision : Std.U32) (requirement_needs_type : Bool)
+  (requirement_status : req_trace.requirement_status.RequirementStatus) :
+  Result req_trace.tag_target_input.TagTargetInput
+  := do
+  ok
+    {
+      requirement_found,
+      requirement_revision,
+      tag_revision,
+      requirement_needs_type,
+      requirement_status
+    }
+
+/-- [fraktory_tool_decision::req_trace::tag_target_verdict::{fraktory_tool_decision::req_trace::tag_target_verdict::TagTargetVerdict}::covers]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/tag_target_verdict.rs', lines 21:2-23:3
+    Visibility: public -/
+def req_trace.tag_target_verdict.TagTargetVerdict.covers
+  (self : req_trace.tag_target_verdict.TagTargetVerdict) : Result Bool := do
+  match self with
+  | req_trace.tag_target_verdict.TagTargetVerdict.Covers => ok true
+  | req_trace.tag_target_verdict.TagTargetVerdict.OrphanedMissing => ok false
+  | req_trace.tag_target_verdict.TagTargetVerdict.OrphanedRevisionMismatch =>
+    ok false
+  | req_trace.tag_target_verdict.TagTargetVerdict.Unwanted => ok false
+  | req_trace.tag_target_verdict.TagTargetVerdict.DraftTarget => ok false
+
+/-- [fraktory_tool_decision::req_trace::test_attributes_input::{fraktory_tool_decision::req_trace::test_attributes_input::TestAttributesInput}::new]:
+    Source: 'crates/fraktory-tool-decision/src/req_trace/test_attributes_input.rs', lines 21:2-29:3
+    Visibility: public -/
+def req_trace.test_attributes_input.TestAttributesInput.new
+  (is_conditional_context : Bool) (has_test_attr : Bool) (has_ignore : Bool)
+  (has_cfg : Bool) (has_cfg_attr : Bool) :
+  Result req_trace.test_attributes_input.TestAttributesInput
+  := do
+  ok
+    { is_conditional_context, has_test_attr, has_ignore, has_cfg, has_cfg_attr
+    }
+
 /-- [fraktory_tool_decision::workflow::bug_pr_mbt::bug_pr_outcome::BugPrOutcome]
     Source: 'crates/fraktory-tool-decision/src/workflow/bug_pr_mbt/bug_pr_outcome.rs', lines 5:0-16:1
     Visibility: public -/

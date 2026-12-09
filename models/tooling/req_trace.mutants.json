@@ -1,0 +1,166 @@
+{
+  "spec": "models/tooling/req_trace.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "req_trace_mbt",
+  "actions": [
+    "init",
+    "checkTagSite",
+    "checkTagTarget",
+    "checkRequirementCoverage",
+    "checkSection",
+    "checkRunningTest"
+  ],
+  "state_fields": [
+    "checked_site",
+    "site_artifact",
+    "site_path_admitted",
+    "site_in_comment",
+    "site_on_running_test",
+    "site_compiled_by_test_target",
+    "tag_site_verdict",
+    "tag_site_is_valid",
+    "checked_target",
+    "target_req_found",
+    "target_req_rev",
+    "target_tag_rev",
+    "target_req_needs",
+    "target_req_status",
+    "tag_target_verdict",
+    "tag_target_covers",
+    "checked_cov",
+    "cov_status",
+    "cov_needed",
+    "cov_covered",
+    "req_cov_verdict",
+    "req_cov_is_defect",
+    "checked_sec",
+    "sec_handling",
+    "sec_is_cited",
+    "sec_reason_empty",
+    "sec_cov_verdict",
+    "sec_cov_is_defect",
+    "sec_reason_ok",
+    "checked_test",
+    "test_conditional",
+    "test_has_test_attr",
+    "test_has_ignore",
+    "test_has_cfg",
+    "test_has_cfg_attr",
+    "test_runs"
+  ],
+  "invariants": [
+    "unknownArtifactAlwaysRejected",
+    "utestSiteRequiresRunningAndCompiled",
+    "tagSiteValidIffAllChecksPass",
+    "orphanedAndUnwantedTakePrecedenceOverDraft",
+    "draftTargetNeverCovers",
+    "tagTargetCoversIffApprovedMatchedNeeded",
+    "draftRequirementNeverUncovered",
+    "approvedNeededRequiresCoverage",
+    "pendingSectionAlwaysDefect",
+    "requiredSectionNeedsCitation",
+    "nonRequiredSectionNeedsReason",
+    "runningTestForbidsSkipAndConditional"
+  ],
+  "mutants": [
+    {
+      "id": "unknown-artifact-treated-as-valid",
+      "replace": {
+        "from": "if (artifact == \"unknown\") \"UnknownType\"",
+        "to": "if (artifact == \"unknown\") \"Valid\""
+      },
+      "expect": {
+        "violated_invariants": ["unknownArtifactAlwaysRejected", "tagSiteValidIffAllChecksPass"],
+        "mbt": { "action": "checkTagSite", "item": "tag_site_verdict" }
+      }
+    },
+    {
+      "id": "utest-skips-compiled-check",
+      "replace": {
+        "from": "else if (artifact == \"utest\" and not(compiledByTestTarget)) \"NotCompiledByTestTarget\"",
+        "to": "else if (false) \"NotCompiledByTestTarget\""
+      },
+      "expect": {
+        "violated_invariants": ["utestSiteRequiresRunningAndCompiled", "tagSiteValidIffAllChecksPass"],
+        "mbt": { "action": "checkTagSite", "item": "tag_site_verdict" }
+      }
+    },
+    {
+      "id": "missing-requirement-treated-as-unwanted",
+      "replace": {
+        "from": "if (not(reqFound)) \"OrphanedMissing\"",
+        "to": "if (not(reqFound)) \"Unwanted\""
+      },
+      "expect": {
+        "violated_invariants": ["orphanedAndUnwantedTakePrecedenceOverDraft"],
+        "mbt": { "action": "checkTagTarget", "item": "tag_target_verdict" }
+      }
+    },
+    {
+      "id": "draft-target-covers-instead-of-defect",
+      "replace": {
+        "from": "else if (reqStatus == \"Draft\") \"DraftTarget\"",
+        "to": "else if (reqStatus == \"Draft\") \"Covers\""
+      },
+      "expect": {
+        "violated_invariants": ["draftTargetNeverCovers", "tagTargetCoversIffApprovedMatchedNeeded"],
+        "mbt": { "action": "checkTagTarget", "item": "tag_target_verdict" }
+      }
+    },
+    {
+      "id": "draft-requirement-marked-uncovered",
+      "replace": {
+        "from": "if (status == \"Draft\") \"DraftSkipped\"",
+        "to": "if (status == \"Draft\") \"Uncovered\""
+      },
+      "expect": {
+        "violated_invariants": ["draftRequirementNeverUncovered", "approvedNeededRequiresCoverage"],
+        "mbt": { "action": "checkRequirementCoverage", "item": "req_cov_verdict" }
+      }
+    },
+    {
+      "id": "required-uncited-section-treated-as-ok",
+      "replace": {
+        "from": "if (handling == \"Required\") (if (isCited) \"Ok\" else \"UncitedRequired\")",
+        "to": "if (handling == \"Required\") \"Ok\""
+      },
+      "expect": {
+        "violated_invariants": ["requiredSectionNeedsCitation"],
+        "mbt": { "action": "checkSection", "item": "sec_cov_verdict" }
+      }
+    },
+    {
+      "id": "pending-section-treated-as-ok",
+      "replace": {
+        "from": "else if (handling == \"Excluded\") \"Ok\"\n    else \"Pending\"",
+        "to": "else if (handling == \"Excluded\") \"Ok\"\n    else \"Ok\""
+      },
+      "expect": {
+        "violated_invariants": ["pendingSectionAlwaysDefect"],
+        "mbt": { "action": "checkSection", "item": "sec_cov_verdict" }
+      }
+    },
+    {
+      "id": "excluded-section-allows-empty-reason",
+      "replace": {
+        "from": "not(handling != \"Required\" and reasonEmpty)",
+        "to": "true"
+      },
+      "expect": {
+        "violated_invariants": ["nonRequiredSectionNeedsReason"],
+        "mbt": { "action": "checkSection", "item": "sec_reason_ok" }
+      }
+    },
+    {
+      "id": "ignored-test-treated-as-running",
+      "replace": {
+        "from": "not(conditional) and hasTestAttr and not(hasIgnore) and not(hasCfg) and not(hasCfgAttr)",
+        "to": "not(conditional) and hasTestAttr and not(hasCfg) and not(hasCfgAttr)"
+      },
+      "expect": {
+        "violated_invariants": ["runningTestForbidsSkipAndConditional"],
+        "mbt": { "action": "checkRunningTest", "item": "test_runs" }
+      }
+    }
+  ]
+}

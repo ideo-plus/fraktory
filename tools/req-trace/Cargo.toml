@@ -6,4 +6,5 @@ publish = false
 license.workspace = true
 
 [dependencies]
+fraktory-tool-decision = { path = "../../crates/fraktory-tool-decision" }
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
