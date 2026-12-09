@@ -1,10 +1,14 @@
 //! CI-only parallel `quint verify` execution for `cargo xtask mutate-model`.
 //!
 //! Runs each `(mutant, invariant)` `quint verify` task in an isolated scratch `PWD` / `TMPDIR` with
-//! a distinct ephemeral Apalache server port, `-Xmx2560m` heap limit, pre-resolved absolute
-//! `QUINT_HOME`, and a Fail-Closed serial warmup on Apalache cache miss.
+//! a just-in-time ephemeral Apalache server port guarded against in-flight collisions, `-Xmx2560m`
+//! heap limit, pre-resolved absolute `QUINT_HOME`, and a Fail-Closed serial warmup on Apalache
+//! cache miss.
 
 use std::{
+  collections::HashSet,
+  io,
+  net::TcpListener,
   path::PathBuf,
   process::Command,
   sync::{
@@ -16,10 +20,81 @@ use std::{
 };
 
 use super::{
-  apply_replacement, copy_repository, observe_mbt, prepare_definition, render_verdict, repository_files,
-  run_self_check, run_tool, write_mutant, Observation, Stop,
+  apply_replacement, classify_verify_run, copy_repository, observe_mbt, prepare_definition, render_verdict,
+  repository_files, run_self_check, run_tool, write_mutant, Observation, Stop,
 };
 use crate::quint_verify;
+
+const PORT_ALLOC_ATTEMPTS: usize = 64;
+
+struct PortPoolState {
+  in_flight: HashSet<u16>,
+  used: HashSet<u16>,
+}
+
+/// Allocates one ephemeral port immediately before each `quint verify` launch to minimize TOCTOU
+/// windows while preventing collisions with in-flight workers and avoiding port reuse.
+struct PortPool {
+  state: Mutex<PortPoolState>,
+}
+
+struct PortLease<'a> {
+  pool: &'a PortPool,
+  port: u16,
+}
+
+impl PortPool {
+  fn new() -> Self {
+    Self { state: Mutex::new(PortPoolState { in_flight: HashSet::new(), used: HashSet::new() }) }
+  }
+
+  fn acquire(&self) -> Result<PortLease<'_>, io::Error> {
+    let mut held_duplicates = Vec::new();
+    let mut fallback_port: Option<u16> = None;
+
+    for _ in 0..PORT_ALLOC_ATTEMPTS {
+      let listener = TcpListener::bind(("127.0.0.1", 0))?;
+      let port = listener.local_addr()?.port();
+      let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      if guard.in_flight.contains(&port) {
+        drop(guard);
+        held_duplicates.push(listener);
+        continue;
+      }
+      if !guard.used.contains(&port) {
+        guard.in_flight.insert(port);
+        guard.used.insert(port);
+        drop(guard);
+        drop(listener);
+        drop(held_duplicates);
+        return Ok(PortLease { pool: self, port });
+      }
+      if fallback_port.is_none() {
+        fallback_port = Some(port);
+      }
+      drop(guard);
+      held_duplicates.push(listener);
+    }
+
+    drop(held_duplicates);
+    if let Some(port) = fallback_port {
+      let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      if !guard.in_flight.contains(&port) {
+        guard.in_flight.insert(port);
+        return Ok(PortLease { pool: self, port });
+      }
+    }
+
+    Err(io::Error::new(io::ErrorKind::AddrInUse, "実行中ワーカーと衝突しないエフェメラルポートを確保できない"))
+  }
+}
+
+impl Drop for PortLease<'_> {
+  fn drop(&mut self) {
+    let mut guard = self.pool.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.in_flight.remove(&self.port);
+  }
+}
 
 struct VerifyTask {
   mutant_idx: usize,
@@ -31,16 +106,18 @@ struct VerifyTask {
 
 fn run_parallel_verify_task(
   task: &VerifyTask,
-  port: u16,
+  port_pool: &PortPool,
   verify_env: &quint_verify::ParallelVerifyEnv,
 ) -> Result<bool, Stop> {
   let scratch = quint_verify::Scratch::new_with_prefix("fraktory-mutate-verify-")
     .map_err(|error| Stop::Tool(format!("一時作業ディレクトリを作成できない: {error}")))?;
+  let lease =
+    port_pool.acquire().map_err(|error| Stop::Tool(format!("並列タスク用の専用ポートを確保できない: {error}")))?;
   let mut cmd = Command::new("quint");
   cmd
     .arg("verify")
     .arg("--server-endpoint")
-    .arg(format!("127.0.0.1:{port}"))
+    .arg(format!("127.0.0.1:{}", lease.port))
     .args(["--max-steps", &task.max_steps, "--invariant", &task.invariant])
     .arg(&task.spec_path)
     .current_dir(&scratch.dir)
@@ -50,33 +127,7 @@ fn run_parallel_verify_task(
     cmd.env("QUINT_HOME", quint_home);
   }
   let ran = run_tool(&mut cmd)?;
-  if ran.success {
-    return Ok(false);
-  }
-  if ran.code == Some(quint_verify::TIMEOUT_EXIT_CODE) {
-    return Err(Stop::Tool(format!(
-      "{}: quint verify --invariant {} が {} 秒の上限で時間切れになった（終了コード {}）:\n{}",
-      task.mutant_id,
-      task.invariant,
-      quint_verify::timeout_seconds(),
-      quint_verify::TIMEOUT_EXIT_CODE,
-      ran.output
-    )));
-  }
-  if let Some(sig) = ran.signal {
-    return Err(Stop::Tool(format!(
-      "{}: quint verify --invariant {} がシグナル {sig} で異常終了した:\n{}",
-      task.mutant_id, task.invariant, ran.output
-    )));
-  }
-  if !ran.output.contains("[violation]") {
-    let code_detail = ran.code.map_or_else(String::new, |code| format!("（終了コード {code}）"));
-    return Err(Stop::Tool(format!(
-      "{}: quint verify --invariant {} が違反の報告なしに失敗した{code_detail}:\n{}",
-      task.mutant_id, task.invariant, ran.output
-    )));
-  }
-  Ok(true)
+  classify_verify_run(&format!("{}: ", task.mutant_id), &task.invariant, &ran)
 }
 
 pub(super) fn run_definition(
@@ -117,12 +168,11 @@ pub(super) fn run_definition(
     }
   }
 
-  let ports = quint_verify::allocate_distinct_ports(tasks.len())
-    .map_err(|error| Stop::Tool(format!("並列タスク用の専用ポートを確保できない: {error}")))?;
+  let port_pool = PortPool::new();
   let outcomes: Mutex<Vec<Option<Result<bool, Stop>>>> = Mutex::new((0..tasks.len()).map(|_| None).collect());
 
   let start_index = if !verify_env.apalache_cached && !tasks.is_empty() {
-    match run_parallel_verify_task(&tasks[0], ports[0], verify_env) {
+    match run_parallel_verify_task(&tasks[0], &port_pool, verify_env) {
       | Ok(violated) => {
         verify_env.apalache_cached = true;
         let mut guard = outcomes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -141,7 +191,7 @@ pub(super) fn run_definition(
     let worker_count = usize::from(jobs).min(remaining);
     let next_idx = AtomicUsize::new(start_index);
     let tasks_ref = &tasks;
-    let ports_ref = &ports;
+    let port_pool_ref = &port_pool;
     let outcomes_ref = &outcomes;
     let verify_env_ref: &quint_verify::ParallelVerifyEnv = verify_env;
     let next_idx_ref = &next_idx;
@@ -153,7 +203,7 @@ pub(super) fn run_definition(
           if idx >= tasks_ref.len() {
             break;
           }
-          let outcome = run_parallel_verify_task(&tasks_ref[idx], ports_ref[idx], verify_env_ref);
+          let outcome = run_parallel_verify_task(&tasks_ref[idx], port_pool_ref, verify_env_ref);
           let mut guard = outcomes_ref.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
           guard[idx] = Some(outcome);
         }));
@@ -205,4 +255,30 @@ pub(super) fn run_definition(
     started_at.elapsed().as_secs_f64()
   );
   Ok(survived == 0 && self_check_ok)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn port_pool_allocates_distinct_ports_and_releases_in_flight_on_drop() {
+    let pool = PortPool::new();
+    let lease_a = pool.acquire().expect("acquire port a");
+    let lease_b = pool.acquire().expect("acquire port b");
+    let lease_c = pool.acquire().expect("acquire port c");
+    let ports: HashSet<u16> = [lease_a.port, lease_b.port, lease_c.port].into_iter().collect();
+    assert_eq!(ports.len(), 3);
+    assert_eq!(pool.state.lock().expect("lock").in_flight.len(), 3);
+
+    drop(lease_a);
+    assert_eq!(pool.state.lock().expect("lock").in_flight.len(), 2);
+
+    let lease_d = pool.acquire().expect("acquire port d");
+    assert!(!ports.contains(&lease_d.port), "subsequent lease should avoid reusing earlier ports");
+    drop(lease_b);
+    drop(lease_c);
+    drop(lease_d);
+    assert!(pool.state.lock().expect("lock").in_flight.is_empty());
+  }
 }

@@ -395,7 +395,7 @@ fn jvm_args_with_heap_limit(existing: Option<&str>) -> String {
   }
 }
 
-pub(crate) fn allocate_distinct_ports(count: usize) -> Result<Vec<u16>, io::Error> {
+fn allocate_distinct_ports(count: usize) -> Result<Vec<u16>, io::Error> {
   let mut listeners = Vec::with_capacity(count);
   let mut ports = Vec::with_capacity(count);
   for _ in 0..count {

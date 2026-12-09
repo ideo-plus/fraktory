@@ -801,6 +801,34 @@ fn copy_repository(root: &Path, files: &[String]) -> Result<Scratch, Stop> {
   Ok(copy)
 }
 
+fn classify_verify_run(prefix: &str, invariant: &str, ran: &Ran) -> Result<bool, Stop> {
+  if ran.success {
+    return Ok(false);
+  }
+  if ran.code == Some(quint_verify::TIMEOUT_EXIT_CODE) {
+    return Err(Stop::Tool(format!(
+      "{prefix}quint verify --invariant {invariant} が {} 秒の上限で時間切れになった（終了コード {}）:\n{}",
+      quint_verify::timeout_seconds(),
+      quint_verify::TIMEOUT_EXIT_CODE,
+      ran.output
+    )));
+  }
+  if let Some(sig) = ran.signal {
+    return Err(Stop::Tool(format!(
+      "{prefix}quint verify --invariant {invariant} がシグナル {sig} で異常終了した:\n{}",
+      ran.output
+    )));
+  }
+  if !ran.output.contains("[violation]") {
+    let code_detail = ran.code.map_or_else(String::new, |code| format!("（終了コード {code}）"));
+    return Err(Stop::Tool(format!(
+      "{prefix}quint verify --invariant {invariant} が違反の報告なしに失敗した{code_detail}:\n{}",
+      ran.output
+    )));
+  }
+  Ok(true)
+}
+
 fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String>, Stop> {
   let mut violated = Vec::new();
   for invariant in &definition.invariants {
@@ -808,24 +836,9 @@ fn observe_invariants(copy: &Path, definition: &Definition) -> Result<Vec<String
       quint_verify::command(["--max-steps", &definition.verify_max_steps, "--invariant", invariant, &definition.spec])
         .current_dir(copy),
     )?;
-    if ran.success {
-      continue;
+    if classify_verify_run("", invariant, &ran)? {
+      violated.push(invariant.clone());
     }
-    if ran.code == Some(quint_verify::TIMEOUT_EXIT_CODE) {
-      return Err(Stop::Tool(format!(
-        "quint verify --invariant {invariant} が {} 秒の上限で時間切れになった（終了コード {}）:\n{}",
-        quint_verify::timeout_seconds(),
-        quint_verify::TIMEOUT_EXIT_CODE,
-        ran.output
-      )));
-    }
-    if !ran.output.contains("[violation]") {
-      return Err(Stop::Tool(format!(
-        "quint verify --invariant {invariant} が違反の報告なしに失敗した:\n{}",
-        ran.output
-      )));
-    }
-    violated.push(invariant.clone());
   }
   Ok(violated)
 }

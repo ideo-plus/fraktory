@@ -532,6 +532,15 @@ esac
     let stderr = text(&output.stderr);
     assert!(stderr.contains("m2: quint verify --invariant i2"), "case {name} stderr missing task id:\n{stderr}");
     assert!(stderr.contains(expected_err), "case {name} stderr missing {expected_err:?}:\n{stderr}");
+
+    if mode == "SIGNAL" {
+      let mut serial_cmd = repo.cmd(&["mutate-model", "def.json"]);
+      serial_cmd.env("GITHUB_ACTIONS", "true").env("QUINT_VERIFY_JOBS", "1").env("HOME", &home).env("FAIL_MODE", mode);
+      let serial_out = serial_cmd.output().expect("xtask runs");
+      assert_eq!(serial_out.status.code(), Some(1), "serial signal stderr: {}", text(&serial_out.stderr));
+      let serial_stderr = text(&serial_out.stderr);
+      assert!(serial_stderr.contains(expected_err), "serial signal stderr missing {expected_err:?}:\n{serial_stderr}");
+    }
   }
 }
 
@@ -796,6 +805,7 @@ esac
   let mut pwds = HashSet::new();
   let mut tmpdirs = HashSet::new();
   let mut endpoints = HashSet::new();
+  let mut specs = HashSet::new();
   let mut count = 0usize;
 
   for entry in fs::read_dir(&records_dir).expect("read records") {
@@ -833,15 +843,18 @@ esac
     let norm_qh = quint_home.strip_prefix("/private").unwrap_or(&quint_home);
     assert_eq!(norm_qh, expected_qh_norm, "QUINT_HOME must resolve relative to launch cwd");
     assert!(Path::new(&spec).is_absolute(), "spec path must be absolute, got {spec}");
+    assert!(!Path::new(&spec).exists(), "mutated repo copy spec must be cleaned up after exit: {spec}");
     pwds.insert(pwd);
     tmpdirs.insert(tmpdir);
     endpoints.insert(endpoint);
+    specs.insert(spec);
   }
 
   assert_eq!(count, 6, "expected 6 verify tasks (3 mutants x 2 invariants)");
   assert_eq!(pwds.len(), 6, "all 6 tasks must have distinct PWDs");
   assert_eq!(tmpdirs.len(), 6, "all 6 tasks must have distinct TMPDIRs");
   assert_eq!(endpoints.len(), 6, "all 6 tasks must have distinct ports, got {endpoints:?}");
+  assert_eq!(specs.len(), 3, "all 3 mutants must use distinct mutated .qnt paths, got {specs:?}");
   assert!(!repo.dir.join("_apalache-out").exists(), "repo root must not contain _apalache-out");
 
   // Existing JVM_ARGS with -Xmx must be respected.
