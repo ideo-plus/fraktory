@@ -1,9 +1,16 @@
 use core::{fmt, num::NonZeroU64};
 
 use super::{
+  bytes::equal,
   decimal::{decimal_value, leading_digit_count},
   ParseTimeoutError,
 };
+
+const MS: &[u8] = b"ms";
+const S: &[u8] = b"s";
+const M: &[u8] = b"m";
+const H: &[u8] = b"h";
+const D: &[u8] = b"d";
 
 /// A length of time. The value is a NonZeroU64 in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +21,55 @@ impl Timeout {
   #[must_use]
   pub const fn new(millis: NonZeroU64) -> Self {
     Self(millis)
+  }
+
+  /// Parses "amount + unit" from raw bytes into positive milliseconds.
+  ///
+  /// The amount is a decimal integer of 1 or more (leading zeros are accepted), and the unit is exactly one of `ms`,
+  /// `s`, `m`, `h`, or `d`.
+  ///
+  /// # Errors
+  ///
+  /// The checks run in this order, and the first failing one decides the error: [`ParseTimeoutError::Empty`] for an
+  /// empty slice, [`ParseTimeoutError::NotDecimal`] when the input does not start with an ASCII digit,
+  /// [`ParseTimeoutError::MissingUnit`] when nothing follows the amount, [`ParseTimeoutError::UnknownUnit`] when the
+  /// unit is not in the table or extra characters follow it, [`ParseTimeoutError::Overflow`] when the amount or the
+  /// milliseconds exceed `u64`, and [`ParseTimeoutError::ZeroAmount`] when the amount is 0.
+  pub fn parse_millis_bytes(bytes: &[u8]) -> Result<u64, ParseTimeoutError> {
+    if bytes.is_empty() {
+      return Err(ParseTimeoutError::Empty);
+    }
+    let digit_count = leading_digit_count(bytes);
+    if digit_count == 0 {
+      return Err(ParseTimeoutError::NotDecimal);
+    }
+    let amount_digits = &bytes[..digit_count];
+    let unit_name = &bytes[digit_count..];
+    let unit = match TimeUnit::parse_bytes(unit_name) {
+      | Ok(unit) => unit,
+      | Err(error) => return Err(error),
+    };
+    let Some(amount) = decimal_value(amount_digits) else {
+      return Err(ParseTimeoutError::Overflow);
+    };
+    let millis = match unit.millis_of(amount) {
+      | Ok(millis) => millis,
+      | Err(error) => return Err(error),
+    };
+    if millis == 0 {
+      return Err(ParseTimeoutError::ZeroAmount);
+    }
+    Ok(millis)
+  }
+
+  /// Parses "amount + unit" from raw bytes into a [`Timeout`].
+  ///
+  /// # Errors
+  ///
+  /// Returns the same errors as [`Self::parse_millis_bytes`].
+  pub fn parse_bytes(bytes: &[u8]) -> Result<Self, ParseTimeoutError> {
+    let millis = Self::parse_millis_bytes(bytes)?;
+    NonZeroU64::new(millis).map(Self).ok_or(ParseTimeoutError::ZeroAmount)
   }
 
   /// Parses "amount + unit". The amount is a decimal integer of 1 or more (leading zeros are accepted), and the unit is
@@ -27,26 +83,7 @@ impl Timeout {
   /// unit is not in the table or extra characters follow it, [`ParseTimeoutError::Overflow`] when the amount or the
   /// milliseconds exceed u64, and [`ParseTimeoutError::ZeroAmount`] when the amount is 0.
   pub fn parse(text: &str) -> Result<Self, ParseTimeoutError> {
-    let bytes = text.as_bytes();
-    if bytes.is_empty() {
-      return Err(ParseTimeoutError::Empty);
-    }
-    let digit_count = leading_digit_count(bytes);
-    if digit_count == 0 {
-      return Err(ParseTimeoutError::NotDecimal);
-    }
-    // digit_count は長さ以下なので、切り分けはパニックしない。
-    let (amount_digits, unit_name) = bytes.split_at(digit_count);
-    if unit_name.is_empty() {
-      return Err(ParseTimeoutError::MissingUnit);
-    }
-    let unit = TimeUnit::ALL
-      .into_iter()
-      .find(|unit| unit.name().as_bytes() == unit_name)
-      .ok_or(ParseTimeoutError::UnknownUnit)?;
-    let amount = decimal_value(amount_digits).ok_or(ParseTimeoutError::Overflow)?;
-    let millis = unit.millis_of(amount)?;
-    NonZeroU64::new(millis).map(Self).ok_or(ParseTimeoutError::ZeroAmount)
+    Self::parse_bytes(text.as_bytes())
   }
 
   /// The value in milliseconds.
@@ -75,7 +112,25 @@ enum TimeUnit {
 }
 
 impl TimeUnit {
-  const ALL: [Self; 5] = [Self::Millisecond, Self::Second, Self::Minute, Self::Hour, Self::Day];
+  /// Parses a unit spelling from raw bytes.
+  const fn parse_bytes(bytes: &[u8]) -> Result<Self, ParseTimeoutError> {
+    if bytes.is_empty() {
+      return Err(ParseTimeoutError::MissingUnit);
+    }
+    if equal(bytes, MS) {
+      Ok(Self::Millisecond)
+    } else if equal(bytes, S) {
+      Ok(Self::Second)
+    } else if equal(bytes, M) {
+      Ok(Self::Minute)
+    } else if equal(bytes, H) {
+      Ok(Self::Hour)
+    } else if equal(bytes, D) {
+      Ok(Self::Day)
+    } else {
+      Err(ParseTimeoutError::UnknownUnit)
+    }
+  }
 
   /// The spelling table.
   const fn name(self) -> &'static str {
@@ -110,21 +165,23 @@ impl TimeUnit {
   }
 
   /// The largest unit that divides `millis`. Millisecond if no other unit divides it.
+  // Aeneas が外部 axiom にせず直接変換できるよう剰余演算を使う。
+  #[allow(clippy::manual_is_multiple_of)]
   const fn largest_dividing(millis: u64) -> Self {
-    if millis.is_multiple_of(Self::Day.millis()) {
+    if millis % Self::Day.millis() == 0 {
       Self::Day
-    } else if millis.is_multiple_of(Self::Hour.millis()) {
+    } else if millis % Self::Hour.millis() == 0 {
       Self::Hour
-    } else if millis.is_multiple_of(Self::Minute.millis()) {
+    } else if millis % Self::Minute.millis() == 0 {
       Self::Minute
-    } else if millis.is_multiple_of(Self::Second.millis()) {
+    } else if millis % Self::Second.millis() == 0 {
       Self::Second
     } else {
       Self::Millisecond
     }
   }
 }
-// [impl->req~attractor-timeout-syntax~1]
+// [impl->req~attractor-timeout-syntax~2]
 // [impl->req~attractor-timeout-millis~1]
 // [impl->req~attractor-timeout-overflow~1]
-// [impl->req~attractor-timeout-display~1]
+// [impl->req~attractor-timeout-display~2]

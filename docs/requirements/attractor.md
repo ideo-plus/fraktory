@@ -178,7 +178,7 @@ Needs: impl, utest, qnt, lean
 
 ### 時間の綴り
 
-`req~attractor-timeout-syntax~1`
+`req~attractor-timeout-syntax~2`
 
 Timeout は、1以上の10進数の量の直後に `ms`、`s`、`m`、`h`、`d` のどれか1つの単位が続く文字列だけを受理しなければならない。
 
@@ -186,7 +186,7 @@ Timeout は、1以上の10進数の量の直後に `ms`、`s`、`m`、`h`、`d` 
 - EARS の型: 常時
 - 仕様との違い: 仕様の `Duration` は `Integer` に単位を付けるので符号と0を書けるが、符号も量の0も受理しない（[attractor-vo-numbers.md](../design/attractor-vo-numbers.md)）。
 
-Needs: impl, utest
+Needs: impl, utest, lean
 
 ### 量と単位からミリ秒
 
@@ -214,7 +214,7 @@ Needs: impl, utest, qnt, lean
 
 ### 時間の書き戻し
 
-`req~attractor-timeout-display~1`
+`req~attractor-timeout-display~2`
 
 Timeout を書き戻すとき、Timeout は、ミリ秒を割り切れる単位のうち一番大きい単位で書かなければならない。
 
@@ -222,7 +222,7 @@ Timeout を書き戻すとき、Timeout は、ミリ秒を割り切れる単位�
 - EARS の型: 事象
 - 補足: 書き戻しの形は仕様になく、[attractor-vo-design](../../.takt/facets/knowledge/attractor-vo-design.md) で決めた。
 
-Needs: impl, utest
+Needs: impl, utest, lean
 
 ## DOT の構文（§2）
 

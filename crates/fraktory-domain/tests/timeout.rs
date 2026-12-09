@@ -132,7 +132,7 @@ fn accepted_spellings_hold_their_millis() {
   }
 }
 
-// [utest->req~attractor-timeout-display~1]
+// [utest->req~attractor-timeout-display~2]
 #[test]
 fn display_uses_the_largest_unit_that_divides_the_millis() {
   for (text, written) in
@@ -160,7 +160,7 @@ fn each_unit_accepts_its_upper_bound_and_overflows_just_above_it() {
   }
 }
 
-// [utest->req~attractor-timeout-display~1]
+// [utest->req~attractor-timeout-display~2]
 #[test]
 fn maximum_millis_is_written_in_milliseconds() {
   assert_eq!(Timeout::new(NonZeroU64::MAX).to_string(), "18446744073709551615ms");
@@ -171,7 +171,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(Timeout::parse(""), Err(ParseTimeoutError::Empty));
 }
 
-// [utest->req~attractor-timeout-syntax~1]
+// [utest->req~attractor-timeout-syntax~2]
 #[test]
 fn rejections_report_the_first_failed_check() {
   let cases = [
@@ -204,8 +204,61 @@ fn rejections_report_the_first_failed_check() {
   }
 }
 
+// [utest->req~attractor-timeout-syntax~2]
+// [utest->req~attractor-timeout-millis~1]
+// [utest->req~attractor-timeout-overflow~1]
+#[test]
+fn parse_millis_bytes_and_parse_bytes_handle_boundaries_and_non_utf8() {
+  for (bytes, expected) in [
+    (&b"1ms"[..], Ok(1_u64)),
+    (&b"0001ms"[..], Ok(1_u64)),
+    (&b"1s"[..], Ok(1_000_u64)),
+    (&b"1m"[..], Ok(60_000_u64)),
+    (&b"1h"[..], Ok(3_600_000_u64)),
+    (&b"1d"[..], Ok(86_400_000_u64)),
+    (&b"18446744073709551615ms"[..], Ok(u64::MAX)),
+    (&b"18446744073709551s"[..], Ok(18_446_744_073_709_551_000_u64)),
+    (&b"307445734561825m"[..], Ok(18_446_744_073_709_500_000_u64)),
+    (&b"5124095576030h"[..], Ok(18_446_744_073_708_000_000_u64)),
+    (&b"213503982334d"[..], Ok(18_446_744_073_657_600_000_u64)),
+  ] {
+    assert_eq!(Timeout::parse_millis_bytes(bytes), expected, "{bytes:?}");
+    let expected_timeout = expected.map(|ms| Timeout::new(NonZeroU64::new(ms).expect("positive millis")));
+    assert_eq!(Timeout::parse_bytes(bytes), expected_timeout, "{bytes:?}");
+  }
+
+  let error_cases: &[(&[u8], ParseTimeoutError)] = &[
+    (b"", ParseTimeoutError::Empty),
+    (b" ", ParseTimeoutError::NotDecimal),
+    (b"\t5s", ParseTimeoutError::NotDecimal),
+    (b"\xff5s", ParseTimeoutError::NotDecimal),
+    (b"0", ParseTimeoutError::MissingUnit),
+    (b"42", ParseTimeoutError::MissingUnit),
+    (b"5\xff", ParseTimeoutError::UnknownUnit),
+    (b"5s\xff", ParseTimeoutError::UnknownUnit),
+    (b"5ms ", ParseTimeoutError::UnknownUnit),
+    (b"5MS", ParseTimeoutError::UnknownUnit),
+    (b"0ms", ParseTimeoutError::ZeroAmount),
+    (b"000s", ParseTimeoutError::ZeroAmount),
+    (b"0m", ParseTimeoutError::ZeroAmount),
+    (b"0h", ParseTimeoutError::ZeroAmount),
+    (b"0d", ParseTimeoutError::ZeroAmount),
+    (b"18446744073709551616ms", ParseTimeoutError::Overflow),
+    (b"18446744073709552s", ParseTimeoutError::Overflow),
+    (b"307445734561826m", ParseTimeoutError::Overflow),
+    (b"5124095576031h", ParseTimeoutError::Overflow),
+    (b"213503982335d", ParseTimeoutError::Overflow),
+    (b"99999999999999999999999ms", ParseTimeoutError::Overflow),
+    (b"99999999999999999999999\xff", ParseTimeoutError::UnknownUnit),
+  ];
+  for &(bytes, error) in error_cases {
+    assert_eq!(Timeout::parse_millis_bytes(bytes), Err(error), "{bytes:?}");
+    assert_eq!(Timeout::parse_bytes(bytes), Err(error), "{bytes:?}");
+  }
+}
+
 proptest! {
-  // [utest->req~attractor-timeout-display~1]
+  // [utest->req~attractor-timeout-display~2]
   /// T1
   #[test]
   fn display_round_trips_the_value(millis in millis_with_every_unit()) {
@@ -221,7 +274,7 @@ proptest! {
     prop_assert_eq!(millis_of(&text), Ok(spelling.amount * UNITS[spelling.unit].1), "{:?}", text);
   }
 
-  // [utest->req~attractor-timeout-display~1]
+  // [utest->req~attractor-timeout-display~2]
   /// T3
   #[test]
   fn display_uses_the_largest_dividing_unit(millis in millis_with_every_unit()) {
@@ -239,14 +292,14 @@ proptest! {
     }
   }
 
-  // [utest->req~attractor-timeout-syntax~1]
+  // [utest->req~attractor-timeout-syntax~2]
   /// T4
   #[test]
   fn broken_spelling_is_rejected_with_its_reason((text, error) in broken_spelling()) {
     prop_assert_eq!(Timeout::parse(&text), Err(error), "{:?}", text);
   }
 
-  // [utest->req~attractor-timeout-syntax~1]
+  // [utest->req~attractor-timeout-syntax~2]
   /// T5 (the amount is 0)
   #[test]
   fn zero_amount_is_rejected(unit in unit_index(), zeros in 1_usize..=5) {

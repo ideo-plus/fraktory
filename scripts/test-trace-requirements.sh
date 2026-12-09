@@ -69,10 +69,10 @@ requirements=docs/requirements/attractor.md
 line_of() { grep -nF -- "$2" "$work/repo/$1" | cut -d: -f1; }
 
 fresh_copy
-req_line=$(line_of "$requirements" '`req~attractor-timeout-display~1`')
-remove_lines crates/fraktory-domain/src/attractor/timeout.rs '[impl->req~attractor-timeout-display~1]'
+req_line=$(line_of "$requirements" '`req~attractor-timeout-display~2`')
+remove_lines crates/fraktory-domain/src/attractor/timeout.rs '[impl->req~attractor-timeout-display~2]'
 expect 1 'impl のタグを外すと落ちる' \
-  "$requirements:$req_line: req~attractor-timeout-display~1 を覆う impl のタグがない"
+  "$requirements:$req_line: req~attractor-timeout-display~2 を覆う impl のタグがない"
 
 fresh_copy
 req_line=$(line_of "$requirements" '`req~attractor-timeout-overflow~1`')
