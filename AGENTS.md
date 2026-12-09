@@ -34,7 +34,7 @@ Lean は、ビルドを伴わない証明ファイル1つの検査（`lake env l
 ## PR の返信
 
 - ボットの要約・トップレベルのコメントへの返事や全体のまとめ報告は、`gh pr review <N> --comment --body` で書きます。
-- レビュースレッドへの返信（修正報告および確認返信）は、対象スレッド内への返信（例: GraphQL `addPullRequestReviewThreadReply` 等）で投稿します。修正報告（`対応済み`・`対応しました`・`対処しました`・`修正済み`・`修正しました`・`直しました` で始まる返信）を伴ってレビュースレッドを解決する場合は、必ず push 済みのコミット SHA（7〜40 桁の小文字 16 進数、短縮 7 桁以上またはフル SHA）をスレッド内の返信本文へ明記してから解決します。修正を伴わない確認返信は `確認しました` など修正語以外で書き出して区別します（`merge_group` の `Check resolved threads' fix commits` はスレッド内コメントのみを検査します）。
+- レビュースレッドへの返信（修正報告および確認返信）は、対象スレッド内への返信（例: GraphQL `addPullRequestReviewThreadReply` 等）で投稿します。修正報告（`対応済み`・`対応しました`・`対処しました`・`修正済み`・`修正しました`・`直しました` で始まる返信）を伴ってレビュースレッドを解決する場合は、必ずその PR のコミット履歴（PR HEAD の祖先または force-push 前の履歴）に含まれる push 済みコミット SHA（7〜40 桁の小文字 16 進数、短縮 7 桁以上またはフル SHA）をスレッド内の返信本文へ明記してから解決します。修正を伴わない確認返信は `確認しました` など修正語以外で書き出して区別します（`merge_group` の `Check resolved threads' fix commits` はスレッド内コメントのみを検査します）。
 - トップレベルで返してしまったときと、スレッドを解決した後は、PR がマージキュー外であることを確認してから `gh workflow run review-thread-resolution.yml -R ideo-plus/fraktory -f pr_number=<N>` を1回流します。トップレベルのコメントとスレッドの解決では、`Check unresolved comments` の評価が走らないためです。詳しくは [docs/takt/README.md](docs/takt/README.md) の「マージ（fraktory-merge）」と [docs/github/merge-queue.md](docs/github/merge-queue.md) にあります。
 
 ## マージキューの運用

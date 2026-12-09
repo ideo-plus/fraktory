@@ -477,7 +477,7 @@ Ruleset `28901583` は変更せず、既存の必須チェック `Fraktory CI Ga
 | `requirements-trace-daily.yml`（`Requirements trace daily`、Wave 3b / #133） | `schedule`（毎日 10:17 JST、`cron: "17 1 * * *"`）、`workflow_dispatch` | 非必須 | `main` に対して `cargo xtask requirements-trace-daily` で要求トレーサビリティと Attractor 仕様節照合を実行し、破綻時は自動 issue 起票・更新、回復時は自動クローズ |
 | `bug-pr-mbt.yml`（`Bug PR MBT`、Wave 4 / #135） | `pull_request`、`merge_group`、`workflow_dispatch` | 非必須 | `cargo xtask bug-pr-mbt triage` で非バグ PR を早期スキップし、カットオフ（`SHIFT_LEFT_SINCE=2026-12-09T00:00:00Z`）以降のバグ修正 PR は `cargo xtask bug-pr-mbt judge` で shift-left 証跡を検証 |
 | `lean-cache-keepalive.yml`（`Lean Cache Keepalive`） | `schedule`（5日ごと 03:23 JST、`cron: "23 18 */5 * *"`）、`workflow_dispatch` | 非必須 | `ci.yml` を `lean-only: true` で呼び出し、`main` の Lean（mathlib・Aeneas）依存キャッシュが 7 日失効するのを防ぐ |
-| `verification-weekly.yml`（`Verification Weekly`） | `schedule`（毎週月曜 02:41 JST、`cron: "41 17 * * 0"` / UTC 日曜 17:41）、`workflow_dispatch` | 非必須 | 前回実行から `main` が進んだ場合のみランダム種 MBT・Veil 全状態検査・変異検査・キャッシュなし Lean 検証を実行。自動 issue 起票（`report` ジョブ）は `schedule` 実行限定で、`workflow_dispatch` 手動実行の失敗では issue を作成しないため実行結果で直接確認する |
+| `verification-weekly.yml`（`Verification Weekly`） | `schedule`（毎週月曜 02:41 JST、`cron: "41 17 * * 0"` / UTC 日曜 17:41）、`workflow_dispatch` | 非必須 | `schedule` では前回実行から `main` が進んだ場合のみランダム種 MBT・Veil 全状態検査・変異検査・キャッシュなし Lean 検証を実行。`workflow_dispatch` 手動実行では `main` の更新有無にかかわらず深い検査（`required` ジョブ経由の必須 CI と変異検査を含む）を実行する。自動 issue 起票（`report` ジョブ）は `schedule` 実行限定で、`workflow_dispatch` 手動実行の失敗では issue を作成しないため実行結果で直接確認する |
 
 ### `ci.yml` の追加検査と手動実行（Wave 6 / PR #149）
 

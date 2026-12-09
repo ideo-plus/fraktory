@@ -32,7 +32,7 @@ CI は「PR 段を重く、`merge_group` 段を軽くする」方針で役割を
 
 `merge_group` 時の `Review Thread Resolution`（`.github/workflows/review-thread-resolution.yml`）は、`merge-group-review` と並行して `Check resolved threads' fix commits`（`fix-commits` ジョブ、`cargo xtask check-thread-fix-commits --require-sha-since 2026-12-09T02:00:00Z`）を実行する。`merge-group-status` は `merge-group-pr`・`merge-group-review`・`fix-commits` の 3 ジョブがすべて成功したときだけ、必須チェック `Check unresolved comments` に `success` を載せる（Fail Closed）。
 
-- **修正報告を伴って解決する場合**: `Check resolved threads' fix commits` は対象レビュースレッド内の返信コメントのみを検査するため、修正報告は必ず対象スレッド内への返信（例: GraphQL `addPullRequestReviewThreadReply` 等）で投稿する。人間の返信が `対応済み`・`対応しました`・`対処しました`・`修正済み`・`修正しました`・`直しました` のいずれかで始まる場合、PR HEAD まで（force-push 前の履歴を含む）に push 済みのコミット SHA（7〜40 桁の小文字 16 進数、短縮 7 桁以上またはフル SHA。`_` や `-` に隣接しない形式）をスレッド内の返信本文へ明記してからスレッドを解決する。未 push のコミットや存在しない SHA の引用、カットオフ日時（`2026-12-09T02:00:00Z`）以降で SHA 未記載の修正報告は失敗になる（同一スレッド内の後続の人間返信が有効な push 済み SHA のみを引用して補完した場合は救済される）。
+- **修正報告を伴って解決する場合**: `Check resolved threads' fix commits` は対象レビュースレッド内の返信コメントのみを検査するため、修正報告は必ず対象スレッド内への返信（例: GraphQL `addPullRequestReviewThreadReply` 等）で投稿する。人間の返信が `対応済み`・`対応しました`・`対処しました`・`修正済み`・`修正しました`・`直しました` のいずれかで始まる場合、PR HEAD まで（PR HEAD の祖先および force-push 前の履歴を含む）に push 済みのコミット SHA（7〜40 桁の小文字 16 進数、短縮 7 桁以上またはフル SHA。`_` や `-` に隣接しない形式）をスレッド内の返信本文へ明記してからスレッドを解決する。実在する未 push コミットの引用、有効な push 済み SHA が 1 つも無く存在しない SHA のみを引用した場合、およびカットオフ日時（`2026-12-09T02:00:00Z`）以降で SHA 未記載の修正報告は失敗になる。一方、1 つの返信に複数の SHA が書かれている場合、実在する未 push コミットを含まず少なくとも 1 つが有効な push 済み SHA であれば、他に存在しない SHA が混ざっていても通過する（同一スレッド内の後続の人間返信が有効な push 済み SHA のみを引用して補完した場合も救済される）。
 - **修正を伴わない確認返信の場合**: 仕様確認・質問への回答・対応不要の説明などコード修正を伴わない返信は、`確認しました` など上の修正語以外で書き出し、修正報告と区別する。
 
 ## PR の投入と待機しない運用
