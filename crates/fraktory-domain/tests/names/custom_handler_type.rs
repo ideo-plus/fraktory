@@ -49,29 +49,41 @@ fn custom_name() -> impl Strategy<Value = String> {
   })
 }
 
-// [utest->req~attractor-custom-handler-type~1]
+// [utest->req~attractor-custom-handler-type~2]
 #[test]
 fn built_in_names_are_rejected_with_the_overlapping_handler() {
   for (name, built_in) in BUILT_INS_BY_NAME {
     assert_eq!(CustomHandlerType::parse(name), Err(ParseCustomHandlerTypeError::BuiltInName(built_in)), "{name}");
+    assert_eq!(
+      CustomHandlerType::check_bytes(name.as_bytes()),
+      Err(ParseCustomHandlerTypeError::BuiltInName(built_in)),
+      "{name}"
+    );
   }
 }
 
 #[test]
 fn empty_text_is_rejected_as_empty() {
   assert_eq!(CustomHandlerType::parse(""), Err(ParseCustomHandlerTypeError::Empty));
+  assert_eq!(CustomHandlerType::check_bytes(b""), Err(ParseCustomHandlerTypeError::Empty));
 }
 
 #[test]
 fn custom_name_is_accepted_and_written_back_unchanged() {
+  assert_eq!(CustomHandlerType::check_bytes(b"my.handler"), Ok(()));
   let custom = CustomHandlerType::parse("my.handler").expect("独自の名前は受理される");
+  assert_eq!(custom.as_str(), "my.handler");
+  assert_eq!(custom.as_bytes(), b"my.handler");
   assert_eq!(custom.to_string(), "my.handler");
 }
 
 #[test]
 fn whitespace_only_names_are_accepted_as_custom() {
   for text in [" ", "\t", "\n"] {
+    assert_eq!(CustomHandlerType::check_bytes(text.as_bytes()), Ok(()));
     let custom = CustomHandlerType::parse(text).expect("空白だけの名前は空でも組み込みでもない");
+    assert_eq!(custom.as_str(), text);
+    assert_eq!(custom.as_bytes(), text.as_bytes());
     assert_eq!(custom.to_string(), text);
   }
 }
@@ -88,17 +100,25 @@ proptest! {
     let _ = CustomHandlerType::parse(&text);
   }
 
-  // [utest->req~attractor-custom-handler-type~1]
+  // [utest->req~attractor-custom-handler-type~2]
   #[test]
   fn non_empty_non_built_in_name_is_accepted_unchanged(text in custom_name()) {
-    prop_assert_eq!(CustomHandlerType::parse(&text).map(|custom| custom.to_string()), Ok(text));
+    prop_assert_eq!(CustomHandlerType::check_bytes(text.as_bytes()), Ok(()));
+    let custom = CustomHandlerType::parse(&text).expect("生成した名前は独自の名前として正しい");
+    prop_assert_eq!(custom.as_str(), text.as_str());
+    prop_assert_eq!(custom.as_bytes(), text.as_bytes());
+    prop_assert_eq!(custom.to_string(), text);
   }
 
-  // [utest->req~attractor-custom-handler-type~1]
+  // [utest->req~attractor-custom-handler-type~2]
   #[test]
   fn built_in_name_is_rejected_with_the_overlapping_handler(built_in in any_built_in_handler_type()) {
     prop_assert_eq!(
       CustomHandlerType::parse(&built_in.to_string()),
+      Err(ParseCustomHandlerTypeError::BuiltInName(built_in))
+    );
+    prop_assert_eq!(
+      CustomHandlerType::check_bytes(built_in.as_bytes()),
       Err(ParseCustomHandlerTypeError::BuiltInName(built_in))
     );
   }

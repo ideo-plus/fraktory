@@ -61,7 +61,7 @@ Needs: impl, utest, lean
 
 ### 独自の handler の名前
 
-`req~attractor-custom-handler-type~1`
+`req~attractor-custom-handler-type~2`
 
 CustomHandlerType は、空でなく組み込みの handler の名前のどれとも一致しない文字列だけを、空白だけの文字列も含めて受理し、受理した文字列をそのまま書き戻さなければならない。
 
@@ -70,7 +70,7 @@ CustomHandlerType は、空でなく組み込みの handler の名前のどれ�
 - 補足: 組み込みの名前を渡されたときは、重なった組み込みの handler を示して拒否する。
 - 仕様との違い: 仕様は独自の handler を名前で登録するだけで、組み込みの名前と重ならないことは求めていない。§4.2 では、登録済みの名前で登録すると前の handler を置き換える。重なりを許さないことは [attractor-vo-design](../../.takt/facets/knowledge/attractor-vo-design.md) で決めた。
 
-Needs: impl, utest
+Needs: impl, utest, lean
 
 ### handler の名前の振り分け
 

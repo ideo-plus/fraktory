@@ -87,10 +87,10 @@ expect 1 'lean のタグを外すと落ちる' \
   "$requirements:$req_line: req~attractor-node-id~1 を覆う lean のタグがない"
 
 fresh_copy
-req_line=$(line_of "$requirements" '`req~attractor-custom-handler-type~1`')
-remove_lines crates/fraktory-domain/tests/names/custom_handler_type.rs '[utest->req~attractor-custom-handler-type~1]'
+req_line=$(line_of "$requirements" '`req~attractor-custom-handler-type~2`')
+remove_lines crates/fraktory-domain/tests/names/custom_handler_type.rs '[utest->req~attractor-custom-handler-type~2]'
 expect 1 'utest のタグを外すと落ちる' \
-  "$requirements:$req_line: req~attractor-custom-handler-type~1 を覆う utest のタグがない"
+  "$requirements:$req_line: req~attractor-custom-handler-type~2 を覆う utest のタグがない"
 
 fresh_copy
 file=models/attractor/value_rules.qnt
@@ -110,9 +110,9 @@ expect 1 'Needs: にない種類のタグを足すと落ちる' \
 
 fresh_copy
 file=crates/fraktory-domain/src/attractor/custom_handler_type.rs
-line=$(append_line "$file" '// [utest->req~attractor-custom-handler-type~1]')
+line=$(append_line "$file" '// [utest->req~attractor-custom-handler-type~2]')
 expect 1 '置き場所の違うタグを足すと落ちる' \
-  "$file:$line: [utest->req~attractor-custom-handler-type~1] は tests/ の下の .rs のファイルにしか置けない"
+  "$file:$line: [utest->req~attractor-custom-handler-type~2] は tests/ の下の .rs のファイルにしか置けない"
 
 fresh_copy
 file=crates/fraktory-domain/tests/node_id.rs
