@@ -1,5 +1,6 @@
 //! Acceptance and rejection, and the properties of `parse` and `Display` for `CustomHandlerType`.
 
+use crate::byte_inputs::{any_byte_input, invalid_utf8_bytes};
 use crate::name_mutation::mutated_name;
 use fraktory_domain::attractor::{BuiltInHandlerType, CustomHandlerType, ParseCustomHandlerTypeError};
 use proptest::prelude::*;
@@ -121,5 +122,49 @@ proptest! {
       CustomHandlerType::check_bytes(built_in.as_bytes()),
       Err(ParseCustomHandlerTypeError::BuiltInName(built_in))
     );
+  }
+
+  // [utest->req~attractor-custom-handler-type~2]
+  #[test]
+  fn check_bytes_matches_parse_on_any_utf8_text(
+    text in prop_oneof![
+      Just(String::new()),
+      any::<String>(),
+      proptest::sample::select(BUILT_IN_NAMES.to_vec()).prop_map(String::from),
+      mutated_name(&BUILT_IN_NAMES),
+    ],
+  ) {
+    prop_assert_eq!(CustomHandlerType::check_bytes(text.as_bytes()), CustomHandlerType::parse(&text).map(|_| ()));
+  }
+
+  // [utest->req~attractor-custom-handler-type~2]
+  #[test]
+  fn check_bytes_does_not_panic_on_any_bytes(bytes in any_byte_input(&BUILT_IN_NAMES)) {
+    let checked = CustomHandlerType::check_bytes(&bytes);
+    if bytes.is_empty() {
+      prop_assert_eq!(checked, Err(ParseCustomHandlerTypeError::Empty));
+    } else if let Err(ParseCustomHandlerTypeError::BuiltInName(built_in)) = checked {
+      prop_assert_eq!(built_in.as_bytes(), bytes.as_slice());
+    } else {
+      prop_assert_eq!(checked, Ok(()));
+      prop_assert!(BuiltInHandlerType::parse_bytes(&bytes).is_err());
+    }
+  }
+
+  // [utest->req~attractor-custom-handler-type~2]
+  #[test]
+  fn check_bytes_accepts_non_utf8_bytes_as_non_built_in(bytes in invalid_utf8_bytes(&BUILT_IN_NAMES)) {
+    prop_assert_eq!(CustomHandlerType::check_bytes(&bytes), Ok(()));
+  }
+
+  // [utest->req~attractor-custom-handler-type~2]
+  #[test]
+  fn as_bytes_as_str_and_display_round_trip(text in custom_name()) {
+    let custom = CustomHandlerType::parse(&text).expect("生成した名前は独自の名前として正しい");
+    prop_assert_eq!(custom.as_bytes(), custom.as_str().as_bytes());
+    prop_assert_eq!(custom.to_string(), custom.as_str());
+    prop_assert_eq!(CustomHandlerType::check_bytes(custom.as_bytes()), Ok(()));
+    prop_assert_eq!(CustomHandlerType::parse(custom.as_str()), Ok(custom.clone()));
+    prop_assert_eq!(CustomHandlerType::parse(&custom.to_string()), Ok(custom));
   }
 }
