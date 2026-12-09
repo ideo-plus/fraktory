@@ -16,6 +16,7 @@ pub const fn relevant(path: &[u8], start: usize, end: usize) -> bool {
     || under(path, start, end, b"mise.toml")
     || under(path, start, end, b"Cargo.toml")
     || under(path, start, end, b"Cargo.lock")
+    || under(path, start, end, b".cargo")
     || under(path, start, end, b"rust-toolchain.toml")
     || under(path, start, end, b"xtask")
     || under(path, start, end, b"crates/fraktory-tool-decision/src/lib.rs")

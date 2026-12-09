@@ -247,6 +247,7 @@ fn veil_changes_selects_base_only_for_pr_and_merge_group_and_detects_relevant_pa
     "mise.toml",
     "Cargo.toml",
     "Cargo.lock",
+    ".cargo/config.toml",
     "rust-toolchain.toml",
     "xtask/src/weekly.rs",
     "xtask/src/ci.rs",
