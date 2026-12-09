@@ -98,6 +98,8 @@ tool_decision_start_from=(
   "fraktory_tool_decision::workflow::thread_fix_commits::check_verdict::CheckVerdict::passes"
   "fraktory_tool_decision::workflow::thread_fix_commits::check_verdict::CheckVerdict::exit_code"
   "fraktory_tool_decision::workflow::thread_fix_commits::decide::decide_merge_group_status"
+  "fraktory_tool_decision::workflow::thread_fix_commits::decide::is_clean_followup_rescue"
+  "fraktory_tool_decision::workflow::thread_fix_commits::decide::has_effective_unpushed"
   "fraktory_tool_decision::workflow::thread_fix_commits::decide::decide_reply"
   "fraktory_tool_decision::workflow::thread_fix_commits::decide::decide_check"
   "fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_fix_word"

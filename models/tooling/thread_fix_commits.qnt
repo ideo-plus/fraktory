@@ -1,10 +1,11 @@
 // Reference model for `crates/fraktory-tool-decision/src/workflow/thread_fix_commits`.
 // Models merge-group status aggregation (Fail Closed across merge-group-pr, merge-group-review, fix-commits),
-// resolved-thread reply verification with REQUIRE_SHA_SINCE cutoff, overall check verdict, and fix-word prefix matching.
+// resolved-thread reply verification with follow-up rescue, citation reduction, and REQUIRE_SHA_SINCE cutoff,
+// overall check verdict, and fix-word prefix matching.
 module thread_fix_commits {
   pure val JOB_RESULTS: Set[str] = Set("success", "failure", "skipped", "cancelled", "")
   pure val SINCE_VERDICTS: Set[str] = Set("Grandfathered", "Enforce", "InvalidTimestamp")
-  pure val COUNTS: Set[int] = Set(0, 1, 2)
+  pure val COUNTS: Set[int] = Set(0, 1)
 
   pure val FIX_WORD_SAMPLES: str -> bool = Map(
     "taiou_zumi" -> true,
@@ -28,17 +29,26 @@ module thread_fix_commits {
   pure def mergeGroupStatusIsSuccess(verdict: str): bool =
     verdict == "Success"
 
+  pure def evalCleanFollowupRescue(isBot: bool, pushedCount: int, existingUnpushedCount: int): bool =
+    not(isBot) and pushedCount > 0 and existingUnpushedCount == 0
+
+  pure def evalHasEffectiveUnpushed(pushedCount: int, existingUnpushedCount: int, nonexistentCount: int): bool =
+    existingUnpushedCount > 0 or (pushedCount == 0 and nonexistentCount > 0)
+
   pure def evalReply(
     isResolved: bool,
     isBot: bool,
     claimsFix: bool,
-    citedCount: int,
-    unpushedCount: int,
+    pushedCount: int,
+    existingUnpushedCount: int,
+    nonexistentCount: int,
+    rescuedByFollowup: bool,
     sinceVerdict: str,
   ): str =
     if (not(isResolved) or isBot or not(claimsFix)) "Skip"
-    else if (unpushedCount > 0) "FailUnpushedCommit"
-    else if (citedCount > 0) "Pass"
+    else if (rescuedByFollowup) "Pass"
+    else if (evalHasEffectiveUnpushed(pushedCount, existingUnpushedCount, nonexistentCount)) "FailUnpushedCommit"
+    else if (pushedCount > 0) "Pass"
     else if (sinceVerdict == "Grandfathered") "Pass"
     else if (sinceVerdict == "Enforce") "FailMissingSha"
     else "FailInvalidTimestamp"
@@ -69,9 +79,13 @@ module thread_fix_commits {
   var reply_is_resolved: bool
   var reply_is_bot: bool
   var reply_claims_fix: bool
-  var reply_cited_count: int
-  var reply_unpushed_count: int
+  var reply_pushed_count: int
+  var reply_existing_unpushed_count: int
+  var reply_nonexistent_count: int
+  var reply_rescued_by_followup: bool
   var reply_since_verdict: str
+  var reply_is_clean_rescue: bool
+  var reply_has_effective_unpushed: bool
   var reply_verdict: str
   var reply_allows: bool
 
@@ -94,9 +108,13 @@ module thread_fix_commits {
     reply_is_resolved' = false,
     reply_is_bot' = false,
     reply_claims_fix' = false,
-    reply_cited_count' = 0,
-    reply_unpushed_count' = 0,
+    reply_pushed_count' = 0,
+    reply_existing_unpushed_count' = 0,
+    reply_nonexistent_count' = 0,
+    reply_rescued_by_followup' = false,
     reply_since_verdict' = "",
+    reply_is_clean_rescue' = false,
+    reply_has_effective_unpushed' = false,
     reply_verdict' = "",
     reply_allows' = false,
     check_api_failed' = false,
@@ -121,9 +139,13 @@ module thread_fix_commits {
     reply_is_resolved' = reply_is_resolved,
     reply_is_bot' = reply_is_bot,
     reply_claims_fix' = reply_claims_fix,
-    reply_cited_count' = reply_cited_count,
-    reply_unpushed_count' = reply_unpushed_count,
+    reply_pushed_count' = reply_pushed_count,
+    reply_existing_unpushed_count' = reply_existing_unpushed_count,
+    reply_nonexistent_count' = reply_nonexistent_count,
+    reply_rescued_by_followup' = reply_rescued_by_followup,
     reply_since_verdict' = reply_since_verdict,
+    reply_is_clean_rescue' = reply_is_clean_rescue,
+    reply_has_effective_unpushed' = reply_has_effective_unpushed,
     reply_verdict' = reply_verdict,
     reply_allows' = reply_allows,
   }
@@ -159,21 +181,40 @@ module thread_fix_commits {
     }
   }
 
+  pure val REPLY_SHAPES: Set[str] = Set("claim_no_sha", "any")
+
   action checkReply = {
-    nondet is_resolved = Set(true, false).oneOf()
-    nondet is_bot = Set(true, false).oneOf()
-    nondet claims_fix = Set(true, false).oneOf()
-    nondet cited_count = COUNTS.oneOf()
-    nondet unpushed_count = COUNTS.oneOf()
+    nondet reply_shape = REPLY_SHAPES.oneOf()
+    nondet raw_is_resolved = Set(true, false).oneOf()
+    nondet raw_is_bot = Set(true, false).oneOf()
+    nondet raw_claims_fix = Set(true, false).oneOf()
+    nondet raw_pushed_count = COUNTS.oneOf()
+    nondet raw_existing_unpushed_count = COUNTS.oneOf()
+    nondet raw_nonexistent_count = COUNTS.oneOf()
+    nondet raw_rescued_by_followup = Set(true, false).oneOf()
     nondet since_verdict = SINCE_VERDICTS.oneOf()
-    val verdict = evalReply(is_resolved, is_bot, claims_fix, cited_count, unpushed_count, since_verdict)
+    val is_resolved = if (reply_shape == "claim_no_sha") true else raw_is_resolved
+    val is_bot = if (reply_shape == "claim_no_sha") false else raw_is_bot
+    val claims_fix = if (reply_shape == "claim_no_sha") true else raw_claims_fix
+    val pushed_count = if (reply_shape == "claim_no_sha") 0 else raw_pushed_count
+    val existing_unpushed_count = if (reply_shape == "claim_no_sha") 0 else raw_existing_unpushed_count
+    val nonexistent_count = if (reply_shape == "claim_no_sha") 0 else raw_nonexistent_count
+    val rescued_by_followup = if (reply_shape == "claim_no_sha") false else raw_rescued_by_followup
+    val verdict = evalReply(
+      is_resolved, is_bot, claims_fix, pushed_count, existing_unpushed_count, nonexistent_count, rescued_by_followup,
+      since_verdict,
+    )
     all {
       reply_is_resolved' = is_resolved,
       reply_is_bot' = is_bot,
       reply_claims_fix' = claims_fix,
-      reply_cited_count' = cited_count,
-      reply_unpushed_count' = unpushed_count,
+      reply_pushed_count' = pushed_count,
+      reply_existing_unpushed_count' = existing_unpushed_count,
+      reply_nonexistent_count' = nonexistent_count,
+      reply_rescued_by_followup' = rescued_by_followup,
       reply_since_verdict' = since_verdict,
+      reply_is_clean_rescue' = evalCleanFollowupRescue(is_bot, pushed_count, existing_unpushed_count),
+      reply_has_effective_unpushed' = evalHasEffectiveUnpushed(pushed_count, existing_unpushed_count, nonexistent_count),
       reply_verdict' = verdict,
       reply_allows' = replyAllows(verdict),
       keepStatus,
@@ -226,15 +267,33 @@ module thread_fix_commits {
       (status_is_success iff
         (status_pr_result == "success" and status_review_result == "success" and status_fix_commits_result == "success"))
 
-  // A resolved non-bot fix-claim reply with any unpushed commit is always rejected, regardless of REQUIRE_SHA_SINCE.
+  // A resolved non-bot fix-claim reply rescued by a clean follow-up reply in the same thread always passes.
+  val followupRescuePassesClaimingReply =
+    (reply_verdict != "" and reply_is_resolved and not(reply_is_bot) and reply_claims_fix and reply_rescued_by_followup)
+      implies (reply_verdict == "Pass" and reply_allows)
+
+  // A clean follow-up rescue requires a non-bot author, at least one pushed SHA, and zero existing unpushed commits.
+  val cleanFollowupRescueRequiresPushedAndNoExistingUnpushed =
+    reply_verdict != "" implies
+      (reply_is_clean_rescue iff (not(reply_is_bot) and reply_pushed_count > 0 and reply_existing_unpushed_count == 0))
+
+  // A resolved non-bot fix-claim reply (not rescued) with any effective unpushed citation is always rejected.
   val unpushedCommitAlwaysRejected =
-    (reply_verdict != "" and reply_is_resolved and not(reply_is_bot) and reply_claims_fix and reply_unpushed_count > 0)
+    (reply_verdict != "" and reply_is_resolved and not(reply_is_bot) and reply_claims_fix and
+      not(reply_rescued_by_followup) and reply_has_effective_unpushed)
       implies (reply_verdict == "FailUnpushedCommit" and not(reply_allows))
 
-  // A resolved non-bot fix-claim reply citing no SHA is allowed iff grandfathered before REQUIRE_SHA_SINCE.
+  // A resolved non-bot fix-claim reply with a valid pushed SHA and zero existing unpushed commits passes even if nonexistent hex literals appear.
+  val validPushedShaCoexistsWithNonexistentLiteral =
+    (reply_verdict != "" and reply_is_resolved and not(reply_is_bot) and reply_claims_fix and
+      reply_pushed_count > 0 and reply_existing_unpushed_count == 0)
+      implies (reply_verdict == "Pass" and reply_allows)
+
+  // A resolved non-bot fix-claim reply (not rescued) citing no SHA is allowed iff grandfathered before REQUIRE_SHA_SINCE.
   val missingShaEnforcedFromCutoff =
     (reply_verdict != "" and reply_is_resolved and not(reply_is_bot) and reply_claims_fix and
-      reply_unpushed_count == 0 and reply_cited_count == 0)
+      not(reply_rescued_by_followup) and reply_pushed_count == 0 and reply_existing_unpushed_count == 0 and
+      reply_nonexistent_count == 0)
       implies (reply_allows iff reply_since_verdict == "Grandfathered")
 
   // Overall check passes iff API succeeded, unread threads == 0, and violations == 0; exit code matches verdict.
@@ -248,11 +307,15 @@ module thread_fix_commits {
 
   // Counts passed to checkOverall and checkReply are always non-negative.
   val countsNonNegative =
-    reply_cited_count >= 0 and reply_unpushed_count >= 0 and check_unread_threads >= 0 and check_violation_count >= 0
+    reply_pushed_count >= 0 and reply_existing_unpushed_count >= 0 and reply_nonexistent_count >= 0 and
+      check_unread_threads >= 0 and check_violation_count >= 0
 
   val threadFixCommitsInvariant = and {
     statusSuccessRequiresAllThreeJobs,
+    followupRescuePassesClaimingReply,
+    cleanFollowupRescueRequiresPushedAndNoExistingUnpushed,
     unpushedCommitAlwaysRejected,
+    validPushedShaCoexistsWithNonexistentLiteral,
     missingShaEnforcedFromCutoff,
     checkFailClosedAndExitCode,
     countsNonNegative,

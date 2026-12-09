@@ -13,7 +13,9 @@ use std::{
 
 use fraktory_tool_decision::{
   local_gate::evidence::check_since,
-  workflow::thread_fix_commits::{decide_check, decide_reply, starts_with_fix_word, ReplyInput, ReplyVerdict},
+  workflow::thread_fix_commits::{
+    decide_check, decide_reply, is_clean_followup_rescue, starts_with_fix_word, ReplyInput, ReplyVerdict,
+  },
 };
 use quint_lean::Json;
 
@@ -86,10 +88,11 @@ struct ReviewThread {
   comments: Vec<ThreadComment>,
 }
 
-struct ReplyAnalysis {
+struct ReplyObservations {
   claims_fix: bool,
-  effective_cited_count: u64,
-  effective_unpushed: Vec<String>,
+  pushed_count: u64,
+  existing_unpushed: Vec<String>,
+  nonexistent: Vec<String>,
   is_clean_rescue: bool,
 }
 
@@ -221,38 +224,41 @@ fn run_with_options(options: &Options) -> ExitCode {
     }
 
     let replies = thread.comments.get(1..).unwrap_or(&[]);
-    let analyses = match analyze_replies(replies, &mut history) {
-      | Ok(analyses) => analyses,
+    // スレッド内に人間による修正主張が 1 件も無い場合は、SHA 抽出と GitHub API 照会自体を行わない。
+    let Some(first_claim_idx) =
+      replies.iter().position(|reply| !reply.is_bot && starts_with_fix_word(reply.body.as_bytes()))
+    else {
+      continue;
+    };
+    let relevant_replies = &replies[first_claim_idx..];
+    let observations = match observe_replies(relevant_replies, &mut history) {
+      | Ok(observations) => observations,
       | Err(message) => return fail_api_error(&message),
     };
 
-    for (index, (reply, analysis)) in replies.iter().zip(analyses.iter()).enumerate() {
+    for (index, (reply, obs)) in relevant_replies.iter().zip(observations.iter()).enumerate() {
       let since_verdict = check_since(reply.created_at.as_bytes(), options.require_sha_since.as_bytes());
-      if reply.is_bot || !analysis.claims_fix {
-        let _ =
-          decide_reply(ReplyInput::new(thread.is_resolved, reply.is_bot, analysis.claims_fix, 0, 0, since_verdict));
-        continue;
-      }
-
-      // 同一スレッド内の後続の非 Bot 返信が有効な push 済み SHA のみを引用している場合は、先行返信の不備を救済する。
-      let rescued_by_followup = analyses[index + 1..].iter().any(|later| later.is_clean_rescue);
-      if rescued_by_followup {
-        continue;
-      }
-
+      let rescued_by_followup = observations[index + 1..].iter().any(|later| later.is_clean_rescue);
       let verdict = decide_reply(ReplyInput::new(
         thread.is_resolved,
         reply.is_bot,
-        analysis.claims_fix,
-        analysis.effective_cited_count,
-        u64::try_from(analysis.effective_unpushed.len()).unwrap_or(u64::MAX),
+        obs.claims_fix,
+        obs.pushed_count,
+        u64::try_from(obs.existing_unpushed.len()).unwrap_or(u64::MAX),
+        u64::try_from(obs.nonexistent.len()).unwrap_or(u64::MAX),
+        rescued_by_followup,
         since_verdict,
       ));
 
       match verdict {
         | ReplyVerdict::Skip | ReplyVerdict::Pass => {},
         | ReplyVerdict::FailUnpushedCommit => {
-          for sha in &analysis.effective_unpushed {
+          let reported: Vec<&String> = if obs.pushed_count > 0 {
+            obs.existing_unpushed.iter().collect()
+          } else {
+            obs.existing_unpushed.iter().chain(obs.nonexistent.iter()).collect()
+          };
+          for sha in reported {
             violation_count += 1;
             eprintln!(
               "error: 解決済みのスレッドの返信が直しの {sha} を引いているが、{head_short} までに push されていない（{}）。\
@@ -291,15 +297,19 @@ fn run_with_options(options: &Options) -> ExitCode {
   ExitCode::from(verdict.exit_code())
 }
 
-fn analyze_replies(replies: &[ThreadComment], history: &mut PushedHistory<'_>) -> Result<Vec<ReplyAnalysis>, String> {
-  let mut analyses = Vec::with_capacity(replies.len());
+fn observe_replies(
+  replies: &[ThreadComment],
+  history: &mut PushedHistory<'_>,
+) -> Result<Vec<ReplyObservations>, String> {
+  let mut observations = Vec::with_capacity(replies.len());
   for reply in replies {
     let claims_fix = starts_with_fix_word(reply.body.as_bytes());
     if reply.is_bot {
-      analyses.push(ReplyAnalysis {
+      observations.push(ReplyObservations {
         claims_fix,
-        effective_cited_count: 0,
-        effective_unpushed: Vec::new(),
+        pushed_count: 0,
+        existing_unpushed: Vec::new(),
+        nonexistent: Vec::new(),
         is_clean_rescue: false,
       });
       continue;
@@ -320,21 +330,11 @@ fn analyze_replies(replies: &[ThreadComment], history: &mut PushedHistory<'_>) -
       }
     }
 
-    // 同一返信内に有効な push 済み SHA が 1 件以上ある場合、リポジトリに存在しない hex トークン
-    // （例: テスト値 `deadbeef` 等）は未 push コミット扱いしない。実在する未 push コミットは引き続き拒否する。
-    let (effective_cited_count, effective_unpushed) = if pushed_count > 0 {
-      let total = pushed_count.saturating_add(u64::try_from(existing_unpushed.len()).unwrap_or(u64::MAX));
-      (total, existing_unpushed)
-    } else {
-      let mut all_unpushed = existing_unpushed;
-      all_unpushed.extend(nonexistent);
-      (u64::try_from(cited.len()).unwrap_or(u64::MAX), all_unpushed)
-    };
-
-    let is_clean_rescue = pushed_count > 0 && effective_unpushed.is_empty();
-    analyses.push(ReplyAnalysis { claims_fix, effective_cited_count, effective_unpushed, is_clean_rescue });
+    let is_clean_rescue =
+      is_clean_followup_rescue(reply.is_bot, pushed_count, u64::try_from(existing_unpushed.len()).unwrap_or(u64::MAX));
+    observations.push(ReplyObservations { claims_fix, pushed_count, existing_unpushed, nonexistent, is_clean_rescue });
   }
-  Ok(analyses)
+  Ok(observations)
 }
 
 /// Extracts unique commit SHAs cited by `body` (in first-seen order):

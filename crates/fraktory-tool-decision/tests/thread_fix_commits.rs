@@ -1,10 +1,10 @@
-//! Unit tests for `fraktory_tool_decision::workflow::thread_fix_commits`.
+//! Unit and property-based tests for `fraktory_tool_decision::workflow::thread_fix_commits`.
 
 use fraktory_tool_decision::{
   local_gate::evidence::SinceVerdict,
   workflow::thread_fix_commits::{
-    decide_check, decide_merge_group_status, decide_reply, starts_with_fix_word, CheckVerdict, MergeGroupStatusVerdict,
-    ReplyInput, ReplyVerdict,
+    decide_check, decide_merge_group_status, decide_reply, has_effective_unpushed, is_clean_followup_rescue,
+    starts_with_fix_word, CheckVerdict, MergeGroupStatusVerdict, ReplyInput, ReplyVerdict,
   },
 };
 use proptest::prelude::*;
@@ -32,9 +32,9 @@ fn merge_group_status_requires_all_three_jobs_to_succeed() {
 #[test]
 fn reply_skips_unresolved_bot_and_non_fix_replies() {
   let cases = [
-    ReplyInput::new(false, false, true, 0, 1, SinceVerdict::Enforce),
-    ReplyInput::new(true, true, true, 0, 1, SinceVerdict::Enforce),
-    ReplyInput::new(true, false, false, 0, 1, SinceVerdict::Enforce),
+    ReplyInput::new(false, false, true, 0, 1, 0, false, SinceVerdict::Enforce),
+    ReplyInput::new(true, true, true, 0, 1, 0, false, SinceVerdict::Enforce),
+    ReplyInput::new(true, false, false, 0, 1, 0, false, SinceVerdict::Enforce),
   ];
   for input in cases {
     let verdict = decide_reply(input);
@@ -44,26 +44,62 @@ fn reply_skips_unresolved_bot_and_non_fix_replies() {
 }
 
 #[test]
-fn reply_rejects_unpushed_commit_even_before_cutoff() {
+fn reply_rejects_unpushed_commit_even_before_cutoff_and_allows_followup_rescue() {
   for since in [SinceVerdict::Grandfathered, SinceVerdict::Enforce, SinceVerdict::InvalidTimestamp] {
-    let verdict = decide_reply(ReplyInput::new(true, false, true, 1, 1, since));
-    assert_eq!(verdict, ReplyVerdict::FailUnpushedCommit);
-    assert!(!verdict.allows());
+    let existing = decide_reply(ReplyInput::new(true, false, true, 0, 1, 0, false, since));
+    assert_eq!(existing, ReplyVerdict::FailUnpushedCommit);
+    assert!(!existing.allows());
+
+    let sole_nonexistent = decide_reply(ReplyInput::new(true, false, true, 0, 0, 1, false, since));
+    assert_eq!(sole_nonexistent, ReplyVerdict::FailUnpushedCommit);
+    assert!(!sole_nonexistent.allows());
+
+    let rescued = decide_reply(ReplyInput::new(true, false, true, 0, 1, 1, true, since));
+    assert_eq!(rescued, ReplyVerdict::Pass);
+    assert!(rescued.allows());
   }
 }
 
 #[test]
-fn reply_enforces_missing_sha_only_from_cutoff_and_fails_closed_on_invalid_timestamp() {
-  assert_eq!(decide_reply(ReplyInput::new(true, false, true, 0, 0, SinceVerdict::Grandfathered)), ReplyVerdict::Pass);
+fn citation_reduction_allows_nonexistent_literal_with_pushed_sha_but_rejects_existing_unpushed() {
+  assert!(!has_effective_unpushed(1, 0, 2));
+  assert!(has_effective_unpushed(1, 1, 0));
+  assert!(has_effective_unpushed(0, 0, 1));
+  assert!(!has_effective_unpushed(0, 0, 0));
+
   assert_eq!(
-    decide_reply(ReplyInput::new(true, false, true, 0, 0, SinceVerdict::Enforce)),
+    decide_reply(ReplyInput::new(true, false, true, 1, 0, 2, false, SinceVerdict::Enforce)),
+    ReplyVerdict::Pass
+  );
+  assert_eq!(
+    decide_reply(ReplyInput::new(true, false, true, 1, 1, 0, false, SinceVerdict::Enforce)),
+    ReplyVerdict::FailUnpushedCommit
+  );
+
+  assert!(is_clean_followup_rescue(false, 1, 0));
+  assert!(!is_clean_followup_rescue(true, 1, 0));
+  assert!(!is_clean_followup_rescue(false, 0, 0));
+  assert!(!is_clean_followup_rescue(false, 1, 1));
+}
+
+#[test]
+fn reply_enforces_missing_sha_only_from_cutoff_and_fails_closed_on_invalid_timestamp() {
+  assert_eq!(
+    decide_reply(ReplyInput::new(true, false, true, 0, 0, 0, false, SinceVerdict::Grandfathered)),
+    ReplyVerdict::Pass
+  );
+  assert_eq!(
+    decide_reply(ReplyInput::new(true, false, true, 0, 0, 0, false, SinceVerdict::Enforce)),
     ReplyVerdict::FailMissingSha
   );
   assert_eq!(
-    decide_reply(ReplyInput::new(true, false, true, 0, 0, SinceVerdict::InvalidTimestamp)),
+    decide_reply(ReplyInput::new(true, false, true, 0, 0, 0, false, SinceVerdict::InvalidTimestamp)),
     ReplyVerdict::FailInvalidTimestamp
   );
-  assert_eq!(decide_reply(ReplyInput::new(true, false, true, 1, 0, SinceVerdict::Enforce)), ReplyVerdict::Pass);
+  assert_eq!(
+    decide_reply(ReplyInput::new(true, false, true, 1, 0, 0, false, SinceVerdict::Enforce)),
+    ReplyVerdict::Pass
+  );
 }
 
 #[test]

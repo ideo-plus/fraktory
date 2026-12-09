@@ -12,9 +12,13 @@
     "reply_is_resolved",
     "reply_is_bot",
     "reply_claims_fix",
-    "reply_cited_count",
-    "reply_unpushed_count",
+    "reply_pushed_count",
+    "reply_existing_unpushed_count",
+    "reply_nonexistent_count",
+    "reply_rescued_by_followup",
     "reply_since_verdict",
+    "reply_is_clean_rescue",
+    "reply_has_effective_unpushed",
     "reply_verdict",
     "reply_allows",
     "check_api_failed",
@@ -28,7 +32,10 @@
   ],
   "invariants": [
     "statusSuccessRequiresAllThreeJobs",
+    "followupRescuePassesClaimingReply",
+    "cleanFollowupRescueRequiresPushedAndNoExistingUnpushed",
     "unpushedCommitAlwaysRejected",
+    "validPushedShaCoexistsWithNonexistentLiteral",
     "missingShaEnforcedFromCutoff",
     "checkFailClosedAndExitCode",
     "countsNonNegative"
@@ -46,10 +53,32 @@
       }
     },
     {
+      "id": "followup-rescue-rejected-instead-of-pass",
+      "replace": {
+        "from": "else if (rescuedByFollowup) \"Pass\"",
+        "to": "else if (rescuedByFollowup) \"FailMissingSha\""
+      },
+      "expect": {
+        "violated_invariants": ["followupRescuePassesClaimingReply", "validPushedShaCoexistsWithNonexistentLiteral"],
+        "mbt": { "action": "checkReply", "item": "reply_verdict" }
+      }
+    },
+    {
+      "id": "clean-followup-rescue-allows-bot-reply",
+      "replace": {
+        "from": "not(isBot) and pushedCount > 0 and existingUnpushedCount == 0",
+        "to": "pushedCount > 0 and existingUnpushedCount == 0"
+      },
+      "expect": {
+        "violated_invariants": ["cleanFollowupRescueRequiresPushedAndNoExistingUnpushed"],
+        "mbt": { "action": "checkReply", "item": "reply_is_clean_rescue" }
+      }
+    },
+    {
       "id": "unpushed-commit-passes-instead-of-fail",
       "replace": {
-        "from": "else if (unpushedCount > 0) \"FailUnpushedCommit\"",
-        "to": "else if (unpushedCount > 0) \"Pass\""
+        "from": "else if (evalHasEffectiveUnpushed(pushedCount, existingUnpushedCount, nonexistentCount)) \"FailUnpushedCommit\"",
+        "to": "else if (evalHasEffectiveUnpushed(pushedCount, existingUnpushedCount, nonexistentCount)) \"Pass\""
       },
       "expect": {
         "violated_invariants": ["unpushedCommitAlwaysRejected"],

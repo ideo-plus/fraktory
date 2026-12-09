@@ -11196,6 +11196,36 @@ def workflow.thread_fix_commits.decide.decide_merge_group_status
     ok
       workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.FailPrResolve
 
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::is_clean_followup_rescue]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 47:0-49:1
+    Visibility: public -/
+def workflow.thread_fix_commits.decide.is_clean_followup_rescue
+  (is_bot : Bool) (pushed_count : Std.U64) (existing_unpushed_count : Std.U64)
+  :
+  Result Bool
+  := do
+  if is_bot
+  then ok false
+  else
+    if pushed_count > 0#u64
+    then ok (existing_unpushed_count = 0#u64)
+    else ok false
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::has_effective_unpushed]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 54:0-56:1
+    Visibility: public -/
+def workflow.thread_fix_commits.decide.has_effective_unpushed
+  (pushed_count : Std.U64) (existing_unpushed_count : Std.U64)
+  (nonexistent_count : Std.U64) :
+  Result Bool
+  := do
+  if existing_unpushed_count > 0#u64
+  then ok true
+  else
+    if pushed_count = 0#u64
+    then ok (nonexistent_count > 0#u64)
+    else ok false
+
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::reply_verdict::ReplyVerdict]
     Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_verdict.rs', lines 5:0-16:1
     Visibility: public -/
@@ -11208,18 +11238,20 @@ inductive workflow.thread_fix_commits.reply_verdict.ReplyVerdict where
 | FailInvalidTimestamp : workflow.thread_fix_commits.reply_verdict.ReplyVerdict
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::reply_input::ReplyInput]
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_input.rs', lines 7:0-20:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_input.rs', lines 7:0-24:1
     Visibility: public -/
 structure workflow.thread_fix_commits.reply_input.ReplyInput where
   is_resolved : Bool
   is_bot : Bool
   claims_fix : Bool
-  cited_count : Std.U64
-  unpushed_count : Std.U64
+  pushed_count : Std.U64
+  existing_unpushed_count : Std.U64
+  nonexistent_count : Std.U64
+  rescued_by_followup : Bool
   since_verdict : local_gate.evidence.since_verdict.SinceVerdict
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::decide_reply]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 46:0-61:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 60:0-78:1
     Visibility: public -/
 def workflow.thread_fix_commits.decide.decide_reply
   (input : workflow.thread_fix_commits.reply_input.ReplyInput) :
@@ -11232,29 +11264,36 @@ def workflow.thread_fix_commits.decide.decide_reply
     else
       if input.claims_fix
       then
-        if input.unpushed_count > 0#u64
-        then
-          ok
-            workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailUnpushedCommit
+        if input.rescued_by_followup
+        then ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Pass
         else
-          if input.cited_count > 0#u64
-          then ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Pass
+          let b ←
+            workflow.thread_fix_commits.decide.has_effective_unpushed
+              input.pushed_count input.existing_unpushed_count
+              input.nonexistent_count
+          if b
+          then
+            ok
+              workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailUnpushedCommit
           else
-            match input.since_verdict with
-            | local_gate.evidence.since_verdict.SinceVerdict.Grandfathered =>
-              ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Pass
-            | local_gate.evidence.since_verdict.SinceVerdict.Enforce =>
-              ok
-                workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailMissingSha
-            | local_gate.evidence.since_verdict.SinceVerdict.InvalidTimestamp
-              =>
-              ok
-                workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailInvalidTimestamp
+            if input.pushed_count > 0#u64
+            then ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Pass
+            else
+              match input.since_verdict with
+              | local_gate.evidence.since_verdict.SinceVerdict.Grandfathered =>
+                ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Pass
+              | local_gate.evidence.since_verdict.SinceVerdict.Enforce =>
+                ok
+                  workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailMissingSha
+              | local_gate.evidence.since_verdict.SinceVerdict.InvalidTimestamp
+                =>
+                ok
+                  workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailInvalidTimestamp
       else ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Skip
   else ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Skip
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::decide_check]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 65:0-76:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 82:0-93:1
     Visibility: public -/
 def workflow.thread_fix_commits.decide.decide_check
   (api_failed : Bool) (unread_threads : Std.U64) (violation_count : Std.U64) :
@@ -11275,7 +11314,7 @@ def workflow.thread_fix_commits.decide.decide_check
       else ok workflow.thread_fix_commits.check_verdict.CheckVerdict.Pass
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::skip_leading_ws]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 80:2-89:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 97:2-106:3 -/
 @[rust_loop_body]
 def workflow.thread_fix_commits.decide.skip_leading_ws_loop.body
   (body : Slice Std.U8) (i : Std.Usize) :
@@ -11323,7 +11362,7 @@ def workflow.thread_fix_commits.decide.skip_leading_ws_loop.body
   else ok (done i)
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::skip_leading_ws]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 80:2-89:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 97:2-106:3 -/
 @[rust_loop]
 def workflow.thread_fix_commits.decide.skip_leading_ws_loop
   (body : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
@@ -11333,14 +11372,14 @@ def workflow.thread_fix_commits.decide.skip_leading_ws_loop
     i
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::skip_leading_ws]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 78:0-91:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 95:0-108:1 -/
 @[reducible]
 def workflow.thread_fix_commits.decide.skip_leading_ws
   (body : Slice Std.U8) : Result Std.Usize := do
   workflow.thread_fix_commits.decide.skip_leading_ws_loop body 0#usize
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_at]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 98:2-105:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 115:2-122:1 -/
 @[rust_loop_body]
 def workflow.thread_fix_commits.decide.starts_with_at_loop.body
   (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8)
@@ -11360,7 +11399,7 @@ def workflow.thread_fix_commits.decide.starts_with_at_loop.body
   else ok (done true)
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_at]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 98:2-105:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 115:2-122:1 -/
 @[rust_loop]
 def workflow.thread_fix_commits.decide.starts_with_at_loop
   (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8)
@@ -11373,7 +11412,7 @@ def workflow.thread_fix_commits.decide.starts_with_at_loop
     i
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_at]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 93:0-105:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 110:0-122:1 -/
 def workflow.thread_fix_commits.decide.starts_with_at
   (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8) :
   Result Bool
@@ -11392,7 +11431,7 @@ def workflow.thread_fix_commits.decide.starts_with_at
         «prefix» 0#usize
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_fix_word]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 109:0-117:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 126:0-134:1
     Visibility: public -/
 def workflow.thread_fix_commits.decide.starts_with_fix_word
   (body : Slice Std.U8) : Result Bool := do
@@ -11459,11 +11498,12 @@ def
     ok false
 
 /-- [fraktory_tool_decision::workflow::thread_fix_commits::reply_input::{fraktory_tool_decision::workflow::thread_fix_commits::reply_input::ReplyInput}::new]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_input.rs', lines 25:2-34:3
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_input.rs', lines 30:2-50:3
     Visibility: public -/
 def workflow.thread_fix_commits.reply_input.ReplyInput.new
   (is_resolved : Bool) (is_bot : Bool) (claims_fix : Bool)
-  (cited_count : Std.U64) (unpushed_count : Std.U64)
+  (pushed_count : Std.U64) (existing_unpushed_count : Std.U64)
+  (nonexistent_count : Std.U64) (rescued_by_followup : Bool)
   (since_verdict : local_gate.evidence.since_verdict.SinceVerdict) :
   Result workflow.thread_fix_commits.reply_input.ReplyInput
   := do
@@ -11472,8 +11512,10 @@ def workflow.thread_fix_commits.reply_input.ReplyInput.new
       is_resolved,
       is_bot,
       claims_fix,
-      cited_count,
-      unpushed_count,
+      pushed_count,
+      existing_unpushed_count,
+      nonexistent_count,
+      rescued_by_followup,
       since_verdict
     }
 

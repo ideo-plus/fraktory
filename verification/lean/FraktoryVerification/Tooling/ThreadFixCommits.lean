@@ -82,7 +82,53 @@ theorem statusSuccessRequiresAllThreeJobs
       · have hfix : Success fix_commits_result := hbfix.mp rfl
         simp [hpr, hrev, hfix]
 
-/-- 解決済み・非ボット・修正主張の返信が未 push コミットを 1 件でも引いていれば、`REQUIRE_SHA_SINCE` の前後を問わず
+/-- 後続返信による救済が成立するのは、非 Bot かつ push 済み SHA が 1 件以上あり、実在未 push コミットが 0 件のときだけ。
+
+Quint: `models/tooling/thread_fix_commits.qnt` の `cleanFollowupRescueRequiresPushedAndNoExistingUnpushed` -/
+@[step]
+theorem cleanFollowupRescueRequiresPushedAndNoExistingUnpushed
+    (is_bot : Bool) (pushed_count existing_unpushed_count : Std.U64) :
+    workflow.thread_fix_commits.decide.is_clean_followup_rescue is_bot pushed_count existing_unpushed_count ⦃ b =>
+      b = true ↔ is_bot = false ∧ pushed_count > 0#u64 ∧ existing_unpushed_count = 0#u64 ⦄ := by
+  unfold workflow.thread_fix_commits.decide.is_clean_followup_rescue
+  cases is_bot
+  · by_cases hp : pushed_count > 0#u64
+    · by_cases he : existing_unpushed_count = 0#u64 <;> simp [hp, he]
+    · simp [hp]
+  · simp
+
+/-- 有効な未 push 引用があると判定されるのは、実在未 push コミットが 1 件以上あるか、push 済み SHA が 0 件で
+非存在トークンが 1 件以上あるときだけ。 -/
+@[step]
+theorem has_effective_unpushed_spec
+    (pushed_count existing_unpushed_count nonexistent_count : Std.U64) :
+    workflow.thread_fix_commits.decide.has_effective_unpushed pushed_count existing_unpushed_count nonexistent_count ⦃ b =>
+      b = true ↔
+        existing_unpushed_count > 0#u64 ∨ (pushed_count = 0#u64 ∧ nonexistent_count > 0#u64) ⦄ := by
+  unfold workflow.thread_fix_commits.decide.has_effective_unpushed
+  by_cases he : existing_unpushed_count > 0#u64
+  · simp [he]
+  · by_cases hp : pushed_count = 0#u64
+    · by_cases hn : nonexistent_count > 0#u64 <;> simp [he, hp, hn]
+    · simp [he, hp]
+
+/-- 解決済み・非ボット・修正主張の返信が同一スレッドの後続返信で救済された場合は必ず `Pass` を返す。
+
+Quint: `models/tooling/thread_fix_commits.qnt` の `followupRescuePassesClaimingReply` -/
+@[step]
+theorem followupRescuePassesClaimingReply
+    (input : ReplyInput)
+    (hres : input.is_resolved = true)
+    (hbot : input.is_bot = false)
+    (hfix : input.claims_fix = true)
+    (hrescue : input.rescued_by_followup = true) :
+    workflow.thread_fix_commits.decide.decide_reply input ⦃ v =>
+      v = ReplyVerdict.Pass ⦄ := by
+  unfold workflow.thread_fix_commits.decide.decide_reply
+  rw [hres, hbot, hfix, hrescue]
+  simp
+
+/-- 解決済み・非ボット・修正主張・未救済の返信が有効な未 push 引用を持つ場合は、`REQUIRE_SHA_SINCE` の前後を問わず
 必ず `FailUnpushedCommit` を返す。
 
 Quint: `models/tooling/thread_fix_commits.qnt` の `unpushedCommitAlwaysRejected` -/
@@ -92,14 +138,50 @@ theorem unpushedCommitAlwaysRejected
     (hres : input.is_resolved = true)
     (hbot : input.is_bot = false)
     (hfix : input.claims_fix = true)
-    (hunp : input.unpushed_count > 0#u64) :
+    (hrescue : input.rescued_by_followup = false)
+    (heff : input.existing_unpushed_count > 0#u64 ∨ (input.pushed_count = 0#u64 ∧ input.nonexistent_count > 0#u64)) :
     workflow.thread_fix_commits.decide.decide_reply input ⦃ v =>
       v = ReplyVerdict.FailUnpushedCommit ⦄ := by
   unfold workflow.thread_fix_commits.decide.decide_reply
-  rw [hres, hbot, hfix]
-  simp [hunp]
+  rw [hres, hbot, hfix, hrescue]
+  simp only [↓reduceIte, Bool.false_eq_true]
+  step as ⟨ b, hb ⟩
+  have hbt : b = true := hb.mpr heff
+  simp [hbt]
 
-/-- 解決済み・非ボット・修正主張の返信で未 push が 0 件かつ SHA 引用が 0 件のとき、許可される（`Pass`）のは
+/-- 解決済み・非ボット・修正主張の返信に push 済み SHA が 1 件以上あり、実在未 push コミットが 0 件なら、
+非存在 hex リテラルが併記されていても `Pass` を返す。
+
+Quint: `models/tooling/thread_fix_commits.qnt` の `validPushedShaCoexistsWithNonexistentLiteral` -/
+@[step]
+theorem validPushedShaCoexistsWithNonexistentLiteral
+    (input : ReplyInput)
+    (hres : input.is_resolved = true)
+    (hbot : input.is_bot = false)
+    (hfix : input.claims_fix = true)
+    (hp : input.pushed_count > 0#u64)
+    (he : input.existing_unpushed_count = 0#u64) :
+    workflow.thread_fix_commits.decide.decide_reply input ⦃ v =>
+      v = ReplyVerdict.Pass ⦄ := by
+  unfold workflow.thread_fix_commits.decide.decide_reply
+  rw [hres, hbot, hfix]
+  cases hresc : input.rescued_by_followup
+  · simp only [↓reduceIte, Bool.false_eq_true]
+    step as ⟨ b, hb ⟩
+    have hnot_eff : ¬ (input.existing_unpushed_count > 0#u64 ∨ (input.pushed_count = 0#u64 ∧ input.nonexistent_count > 0#u64)) := by
+      rintro (h1 | ⟨h2, _⟩)
+      · rw [he] at h1
+        exact absurd h1 (by decide)
+      · rw [h2] at hp
+        exact absurd hp (by decide)
+    have hbf : b = false := by
+      cases b
+      · rfl
+      · exact absurd (hb.mp rfl) hnot_eff
+    simp [hbf, hp]
+  · simp
+
+/-- 解決済み・非ボット・修正主張・未救済の返信で SHA 引用が 0 件のとき、許可される（`Pass`）のは
 `SinceVerdict.Grandfathered` のときだけ。`Enforce` では `FailMissingSha`、`InvalidTimestamp` では `FailInvalidTimestamp`。
 
 Quint: `models/tooling/thread_fix_commits.qnt` の `missingShaEnforcedFromCutoff` -/
@@ -109,15 +191,29 @@ theorem missingShaEnforcedFromCutoff
     (hres : input.is_resolved = true)
     (hbot : input.is_bot = false)
     (hfix : input.claims_fix = true)
-    (hunp : input.unpushed_count = 0#u64)
-    (hcited : input.cited_count = 0#u64) :
+    (hrescue : input.rescued_by_followup = false)
+    (hp : input.pushed_count = 0#u64)
+    (he : input.existing_unpushed_count = 0#u64)
+    (hn : input.nonexistent_count = 0#u64) :
     workflow.thread_fix_commits.decide.decide_reply input ⦃ v =>
       ((v = ReplyVerdict.Skip ∨ v = ReplyVerdict.Pass) ↔ input.since_verdict = SinceVerdict.Grandfathered) ∧
       (v = ReplyVerdict.FailMissingSha ↔ input.since_verdict = SinceVerdict.Enforce) ∧
       (v = ReplyVerdict.FailInvalidTimestamp ↔ input.since_verdict = SinceVerdict.InvalidTimestamp) ⦄ := by
   unfold workflow.thread_fix_commits.decide.decide_reply
-  rw [hres, hbot, hfix, hunp, hcited]
+  rw [hres, hbot, hfix, hrescue]
+  simp only [↓reduceIte, Bool.false_eq_true]
+  step as ⟨ b, hb ⟩
+  have hnot_eff : ¬ (input.existing_unpushed_count > 0#u64 ∨ (input.pushed_count = 0#u64 ∧ input.nonexistent_count > 0#u64)) := by
+    rw [he, hn]
+    rintro (h1 | ⟨_, h2⟩)
+    · exact absurd h1 (by decide)
+    · exact absurd h2 (by decide)
+  have hbf : b = false := by
+    cases b
+    · rfl
+    · exact absurd (hb.mp rfl) hnot_eff
   have h0 : ¬ (0#u64 > 0#u64) := by decide
+  rw [hbf, hp]
   simp only [↓reduceIte, Bool.false_eq_true, h0]
   cases input.since_verdict <;> simp
 

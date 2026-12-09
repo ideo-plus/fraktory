@@ -41,16 +41,33 @@ pub const fn decide_merge_group_status(
   MergeGroupStatusVerdict::Success
 }
 
+/// Whether a non-bot follow-up reply cleanly rescues earlier claiming replies in the same thread:
+/// it cites at least one pushed SHA and zero existing unpushed repository commits.
+#[must_use]
+pub const fn is_clean_followup_rescue(is_bot: bool, pushed_count: u64, existing_unpushed_count: u64) -> bool {
+  !is_bot && pushed_count > 0 && existing_unpushed_count == 0
+}
+
+/// Whether a reply has at least one effective unpushed citation after classification:
+/// any existing unpushed repository commit fails, and nonexistent hex tokens fail when no valid pushed SHA is cited.
+#[must_use]
+pub const fn has_effective_unpushed(pushed_count: u64, existing_unpushed_count: u64, nonexistent_count: u64) -> bool {
+  existing_unpushed_count > 0 || (pushed_count == 0 && nonexistent_count > 0)
+}
+
 /// Evaluates one review-thread reply against the fix-commit policy.
 #[must_use]
 pub const fn decide_reply(input: ReplyInput) -> ReplyVerdict {
   if !input.is_resolved || input.is_bot || !input.claims_fix {
     return ReplyVerdict::Skip;
   }
-  if input.unpushed_count > 0 {
+  if input.rescued_by_followup {
+    return ReplyVerdict::Pass;
+  }
+  if has_effective_unpushed(input.pushed_count, input.existing_unpushed_count, input.nonexistent_count) {
     return ReplyVerdict::FailUnpushedCommit;
   }
-  if input.cited_count > 0 {
+  if input.pushed_count > 0 {
     return ReplyVerdict::Pass;
   }
   match input.since_verdict {

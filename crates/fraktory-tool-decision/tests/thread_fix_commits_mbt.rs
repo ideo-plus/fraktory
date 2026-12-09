@@ -3,8 +3,8 @@
 use fraktory_tool_decision::{
   local_gate::evidence::SinceVerdict,
   workflow::thread_fix_commits::{
-    decide_check, decide_merge_group_status, decide_reply, starts_with_fix_word, CheckVerdict, MergeGroupStatusVerdict,
-    ReplyInput, ReplyVerdict,
+    decide_check, decide_merge_group_status, decide_reply, has_effective_unpushed, is_clean_followup_rescue,
+    starts_with_fix_word, CheckVerdict, MergeGroupStatusVerdict, ReplyInput, ReplyVerdict,
   },
 };
 use quint_connect::{quint_run, switch, Driver, Result, State, Step};
@@ -14,6 +14,8 @@ use serde::Deserialize;
 struct ThreadFixCommitsState {
   status_verdict: String,
   status_is_success: bool,
+  reply_is_clean_rescue: bool,
+  reply_has_effective_unpushed: bool,
   reply_verdict: String,
   reply_allows: bool,
   check_verdict: String,
@@ -26,6 +28,8 @@ struct ThreadFixCommitsState {
 struct ThreadFixCommitsDriver {
   status_verdict: String,
   status_is_success: bool,
+  reply_is_clean_rescue: bool,
+  reply_has_effective_unpushed: bool,
   reply_verdict: String,
   reply_allows: bool,
   check_verdict: String,
@@ -39,6 +43,8 @@ impl State<ThreadFixCommitsDriver> for ThreadFixCommitsState {
     Ok(Self {
       status_verdict: driver.status_verdict.clone(),
       status_is_success: driver.status_is_success,
+      reply_is_clean_rescue: driver.reply_is_clean_rescue,
+      reply_has_effective_unpushed: driver.reply_has_effective_unpushed,
       reply_verdict: driver.reply_verdict.clone(),
       reply_allows: driver.reply_allows,
       check_verdict: driver.check_verdict.clone(),
@@ -118,22 +124,46 @@ impl Driver for ThreadFixCommitsDriver {
         self.status_is_success = verdict.is_success();
       },
       checkReply(
-        is_resolved: bool,
-        is_bot: bool,
-        claims_fix: bool,
-        cited_count: i64,
-        unpushed_count: i64,
+        reply_shape: String,
+        raw_is_resolved: bool,
+        raw_is_bot: bool,
+        raw_claims_fix: bool,
+        raw_pushed_count: i64,
+        raw_existing_unpushed_count: i64,
+        raw_nonexistent_count: i64,
+        raw_rescued_by_followup: bool,
         since_verdict: String
       ) => {
+        let claim_no_sha = reply_shape == "claim_no_sha";
+        let is_resolved = if claim_no_sha { true } else { raw_is_resolved };
+        let is_bot = if claim_no_sha { false } else { raw_is_bot };
+        let claims_fix = if claim_no_sha { true } else { raw_claims_fix };
+        let pushed_count = if claim_no_sha { 0 } else { raw_pushed_count };
+        let existing_unpushed_count = if claim_no_sha { 0 } else { raw_existing_unpushed_count };
+        let nonexistent_count = if claim_no_sha { 0 } else { raw_nonexistent_count };
+        let rescued_by_followup = if claim_no_sha { false } else { raw_rescued_by_followup };
+        let pushed = u64::try_from(pushed_count).map_err(|error| {
+          anyhow::anyhow!("driver parse failed: action=checkReply pushed_count={pushed_count}: {error}")
+        })?;
+        let existing_unpushed = u64::try_from(existing_unpushed_count).map_err(|error| {
+          anyhow::anyhow!("driver parse failed: action=checkReply existing_unpushed_count={existing_unpushed_count}: {error}")
+        })?;
+        let nonexistent = u64::try_from(nonexistent_count).map_err(|error| {
+          anyhow::anyhow!("driver parse failed: action=checkReply nonexistent_count={nonexistent_count}: {error}")
+        })?;
         let input = ReplyInput::new(
           is_resolved,
           is_bot,
           claims_fix,
-          u64::try_from(cited_count)?,
-          u64::try_from(unpushed_count)?,
+          pushed,
+          existing_unpushed,
+          nonexistent,
+          rescued_by_followup,
           since_verdict_of(&since_verdict)?,
         );
         let verdict = decide_reply(input);
+        self.reply_is_clean_rescue = is_clean_followup_rescue(is_bot, pushed, existing_unpushed);
+        self.reply_has_effective_unpushed = has_effective_unpushed(pushed, existing_unpushed, nonexistent);
         self.reply_verdict = reply_verdict_name(verdict).to_owned();
         self.reply_allows = verdict.allows();
       },
@@ -156,7 +186,7 @@ impl Driver for ThreadFixCommitsDriver {
   }
 }
 
-#[quint_run(spec = "../../models/tooling/thread_fix_commits.qnt", max_samples = 32, max_steps = 32, seed = "42")]
+#[quint_run(spec = "../../models/tooling/thread_fix_commits.qnt", max_samples = 64, max_steps = 32, seed = "42")]
 fn thread_fix_commits_matches_model() -> impl Driver {
   ThreadFixCommitsDriver::default()
 }

@@ -470,6 +470,23 @@ fn api_failures_missing_total_count_and_non_local_compare_fallback_behave_fail_c
     fx.run_check_env(&remote_reply, empty_pushes(), Some(&fx.fix_head), &[], &[("STUB_COMMIT_API_FAIL", "1")]);
   assert_eq!(out_500.status.code(), Some(2), "HTTP 500 on commits API must exit 2");
 
+  // Explanation-only thread with no human fix claim must skip citation lookups completely (no API call even if commits API fails).
+  let explain_with_hex = thread_json(
+    true,
+    "User",
+    &format!("確認しました（直さない）：{remote_sha} は別件です。\n詳細にも {remote_sha} があります。"),
+    "2026-12-09T03:00:00Z",
+    2,
+  );
+  let out_explain_skip =
+    fx.run_check_env(&explain_with_hex, empty_pushes(), Some(&fx.fix_head), &[], &[("STUB_COMMIT_API_FAIL", "1")]);
+  assert_eq!(
+    out_explain_skip.status.code(),
+    Some(0),
+    "thread with no human fix claim must skip citation lookups: {}",
+    String::from_utf8_lossy(&out_explain_skip.stderr)
+  );
+
   // Non-local commit confirmed by commits API + compare API fallback:
   // ahead -> pass (0), diverged -> reject (1), HTTP 502 -> Fail Closed (2).
   let out_ahead = fx.run_check_env(
