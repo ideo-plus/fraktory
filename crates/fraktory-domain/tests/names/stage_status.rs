@@ -24,7 +24,7 @@ fn any_stage_status() -> impl Strategy<Value = StageStatus> {
   ]
 }
 
-// [utest->req~attractor-stage-status-names~1]
+// [utest->req~attractor-stage-status-names~2]
 #[test]
 fn each_spec_name_parses_to_its_status() {
   for (name, status) in STATUSES_BY_NAME {
@@ -37,7 +37,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(StageStatus::parse(""), Err(ParseStageStatusError::Empty));
 }
 
-// [utest->req~attractor-stage-status-names~1]
+// [utest->req~attractor-stage-status-names~2]
 #[test]
 fn variations_of_names_are_rejected_as_unlisted() {
   for text in ["SUCCESS", "partial-success"] {
@@ -51,7 +51,7 @@ proptest! {
     prop_assert_eq!(StageStatus::parse(&status.to_string()), Ok(status));
   }
 
-  // [utest->req~attractor-stage-status-names~1]
+  // [utest->req~attractor-stage-status-names~2]
   #[test]
   fn only_names_in_the_table_are_accepted(
     text in prop_oneof![any::<String>(), proptest::sample::select(NAMES.to_vec()).prop_map(String::from), mutated_name(&NAMES)],
@@ -71,4 +71,17 @@ proptest! {
   fn parse_does_not_panic_on_any_text(text in any::<String>()) {
     let _ = StageStatus::parse(&text);
   }
+}
+
+// [utest->req~attractor-stage-status-names~2]
+#[test]
+fn parse_bytes_and_as_bytes_and_as_str_match_spec_table() {
+  for (name, status) in STATUSES_BY_NAME {
+    assert_eq!(status.as_str(), name);
+    assert_eq!(status.as_bytes(), name.as_bytes());
+    assert_eq!(StageStatus::parse_bytes(status.as_bytes()), Ok(status));
+  }
+  assert_eq!(StageStatus::parse_bytes(b""), Err(ParseStageStatusError::Empty));
+  assert_eq!(StageStatus::parse_bytes(b"SUCCESS"), Err(ParseStageStatusError::UnlistedName));
+  assert_eq!(StageStatus::parse_bytes(&[0xff, 0xfe]), Err(ParseStageStatusError::UnlistedName));
 }

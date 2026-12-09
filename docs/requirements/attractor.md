@@ -50,14 +50,14 @@ Needs: impl, utest, qnt, lean
 
 ### 組み込みの handler の名前
 
-`req~attractor-built-in-handler-type-names~1`
+`req~attractor-built-in-handler-type-names~2`
 
 BuiltInHandlerType は、`start`、`exit`、`codergen`、`wait.human`、`conditional`、`parallel`、`parallel.fan_in`、`tool`、`stack.manager_loop` のどれかと一致する文字列だけを受理し、受理した綴りで書き戻さなければならない。
 
 - 出典: §2.8、§4.2
 - EARS の型: 常時
 
-Needs: impl, utest
+Needs: impl, utest, lean
 
 ### 独自の handler の名前
 
@@ -74,20 +74,20 @@ Needs: impl, utest
 
 ### handler の名前の振り分け
 
-`req~attractor-handler-type-classification~1`
+`req~attractor-handler-type-classification~2`
 
 handler の名前を読むとき、HandlerType は、組み込みの名前を BuiltIn に、それ以外の空でない名前を Custom に振り分けなければならない。
 
 - 出典: §2.6（`type`）、§4.2、§4.12
 - EARS の型: 事象
 
-Needs: impl, utest
+Needs: impl, utest, lean
 
 ## StageStatus
 
 ### 段階の結果の名前
 
-`req~attractor-stage-status-names~1`
+`req~attractor-stage-status-names~2`
 
 StageStatus は、`success`、`partial_success`、`retry`、`fail`、`skipped` のどれかと一致する文字列だけを受理し、受理した綴りで書き戻さなければならない。
 
@@ -95,7 +95,7 @@ StageStatus は、`success`、`partial_success`、`retry`、`fail`、`skipped` �
 - EARS の型: 常時
 - 仕様との違い: §5.2 は大文字（`SUCCESS` など）で書き、付録 C の `status.json` は小文字で書くが `skipped` を挙げていない。綴りは小文字にそろえ、5種類を受理する（[attractor-vo-enums.md](../design/attractor-vo-enums.md)）。
 
-Needs: impl, utest
+Needs: impl, utest, lean
 
 ## FidelityMode
 

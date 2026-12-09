@@ -58,7 +58,7 @@ fn any_handler_type() -> impl Strategy<Value = HandlerType> {
   ]
 }
 
-// [utest->req~attractor-handler-type-classification~1]
+// [utest->req~attractor-handler-type-classification~2]
 #[test]
 fn built_in_names_are_classified_as_built_in() {
   for (name, built_in) in BUILT_INS_BY_NAME {
@@ -66,7 +66,7 @@ fn built_in_names_are_classified_as_built_in() {
   }
 }
 
-// [utest->req~attractor-handler-type-classification~1]
+// [utest->req~attractor-handler-type-classification~2]
 #[test]
 fn variations_of_built_in_names_are_classified_as_custom() {
   for text in ["Tool", "tool "] {
@@ -103,18 +103,31 @@ proptest! {
     let _ = HandlerType::parse(&text);
   }
 
-  // [utest->req~attractor-handler-type-classification~1]
+  // [utest->req~attractor-handler-type-classification~2]
   #[test]
   fn built_in_name_is_classified_as_built_in(built_in in any_built_in_handler_type()) {
     prop_assert_eq!(HandlerType::parse(&built_in.to_string()), Ok(HandlerType::BuiltIn(built_in)));
   }
 
-  // [utest->req~attractor-handler-type-classification~1]
+  // [utest->req~attractor-handler-type-classification~2]
   #[test]
   fn non_empty_non_built_in_name_is_classified_as_custom(text in custom_name()) {
     match HandlerType::parse(&text) {
       | Ok(HandlerType::Custom(custom)) => prop_assert_eq!(custom.to_string(), text),
       | other => prop_assert!(false, "{:?} は Custom になるはずが {:?} だった", text, other),
     }
+  }
+}
+
+// [utest->req~attractor-handler-type-classification~2]
+#[test]
+fn classify_bytes_matches_built_in_custom_and_empty() {
+  for (name, built_in) in BUILT_INS_BY_NAME {
+    assert_eq!(HandlerType::classify_bytes(name.as_bytes()), Ok(Some(built_in)), "{name}");
+    assert_eq!(HandlerType::classify_bytes(built_in.as_bytes()), Ok(Some(built_in)), "{name}");
+  }
+  assert_eq!(HandlerType::classify_bytes(b""), Err(ParseHandlerTypeError::Empty));
+  for bytes in [b"Tool".as_slice(), b"tool ", b" ", b"custom.handler", &[0xff, 0xfe]] {
+    assert_eq!(HandlerType::classify_bytes(bytes), Ok(None), "{bytes:?}");
   }
 }

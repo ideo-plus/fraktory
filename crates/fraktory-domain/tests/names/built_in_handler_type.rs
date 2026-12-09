@@ -42,7 +42,7 @@ fn any_built_in_handler_type() -> impl Strategy<Value = BuiltInHandlerType> {
   ]
 }
 
-// [utest->req~attractor-built-in-handler-type-names~1]
+// [utest->req~attractor-built-in-handler-type-names~2]
 #[test]
 fn each_spec_name_parses_to_its_handler_type() {
   for (name, handler) in HANDLERS_BY_NAME {
@@ -55,7 +55,7 @@ fn empty_text_is_rejected_as_empty() {
   assert_eq!(BuiltInHandlerType::parse(""), Err(ParseBuiltInHandlerTypeError::Empty));
 }
 
-// [utest->req~attractor-built-in-handler-type-names~1]
+// [utest->req~attractor-built-in-handler-type-names~2]
 #[test]
 fn variations_of_names_are_rejected_as_unlisted() {
   for text in ["wait_human", "Tool", "tool ", "parallel.fan"] {
@@ -69,7 +69,7 @@ proptest! {
     prop_assert_eq!(BuiltInHandlerType::parse(&handler.to_string()), Ok(handler));
   }
 
-  // [utest->req~attractor-built-in-handler-type-names~1]
+  // [utest->req~attractor-built-in-handler-type-names~2]
   #[test]
   fn only_names_in_the_table_are_accepted(
     text in prop_oneof![any::<String>(), proptest::sample::select(NAMES.to_vec()).prop_map(String::from), mutated_name(&NAMES)],
@@ -89,4 +89,17 @@ proptest! {
   fn parse_does_not_panic_on_any_text(text in any::<String>()) {
     let _ = BuiltInHandlerType::parse(&text);
   }
+}
+
+// [utest->req~attractor-built-in-handler-type-names~2]
+#[test]
+fn parse_bytes_and_as_bytes_and_as_str_match_spec_table() {
+  for (name, handler) in HANDLERS_BY_NAME {
+    assert_eq!(handler.as_str(), name);
+    assert_eq!(handler.as_bytes(), name.as_bytes());
+    assert_eq!(BuiltInHandlerType::parse_bytes(handler.as_bytes()), Ok(handler));
+  }
+  assert_eq!(BuiltInHandlerType::parse_bytes(b""), Err(ParseBuiltInHandlerTypeError::Empty));
+  assert_eq!(BuiltInHandlerType::parse_bytes(b"wait_human"), Err(ParseBuiltInHandlerTypeError::UnlistedName));
+  assert_eq!(BuiltInHandlerType::parse_bytes(&[0xff, 0xfe]), Err(ParseBuiltInHandlerTypeError::UnlistedName));
 }
