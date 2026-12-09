@@ -101,7 +101,7 @@ Needs: impl, utest
 
 ### 文脈の忠実度の名前
 
-`req~attractor-fidelity-mode-names~1`
+`req~attractor-fidelity-mode-names~2`
 
 FidelityMode は、`full`、`truncate`、`compact`、`summary:low`、`summary:medium`、`summary:high` のどれかと一致する文字列だけを受理し、受理した綴りで書き戻さなければならない。
 
@@ -114,7 +114,7 @@ Needs: impl, utest, lean
 
 ### 推論の度合いの名前
 
-`req~attractor-reasoning-effort-names~1`
+`req~attractor-reasoning-effort-names~2`
 
 ReasoningEffort は、`low`、`medium`、`high` のどれかと一致する文字列だけを受理し、受理した綴りで書き戻さなければならない。
 

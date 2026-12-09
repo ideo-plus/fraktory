@@ -75,4 +75,4 @@ impl fmt::Display for ReasoningEffort {
     f.write_str(self.as_str())
   }
 }
-// [impl->req~attractor-reasoning-effort-names~1]
+// [impl->req~attractor-reasoning-effort-names~2]

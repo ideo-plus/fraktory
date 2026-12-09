@@ -35,7 +35,7 @@ private theorem expectedBytes_injective {e₁ e₂ : ReasoningEffort}
 private theorem expectedBytes_ne_nil (e : ReasoningEffort) : expectedBytes e ≠ [] := by
   cases e <;> simp [expectedBytes]
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: 全 3 バリアントを場合分けし、`as_bytes` がそれぞれ対応する `expectedBytes` を
 panic せずに返すことを示す。 -/
 /-- `ReasoningEffort::as_bytes` は panic せず、仕様の正規バイト列を返す。 -/
@@ -44,7 +44,7 @@ theorem ReasoningEffort.as_bytes_spec (e : ReasoningEffort) :
     ReasoningEffort.as_bytes e ⦃ s => s.val = expectedBytes e ⦄ := by
   cases e <;> simp [ReasoningEffort.as_bytes, low_val, medium_val, high_val]
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: `as_bytes` の出力スライスが等しければその `.val` も等しく、`expectedBytes` の単射性から元のバリアントも一致する。 -/
 /-- `ReasoningEffort::as_bytes` は単射である。 -/
 theorem ReasoningEffort.as_bytes_injective (e₁ e₂ : ReasoningEffort)
@@ -54,7 +54,7 @@ theorem ReasoningEffort.as_bytes_injective (e₁ e₂ : ReasoningEffort)
     have hval := congrArg Slice.val h
     simp [LOW, MEDIUM, HIGH] at hval)
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: `parse_bytes` は先頭で空スライスなら `Err Empty` を返し、
 そうでなければ 3 つの正規定数と `bytes::equal` で順に照合して一致したバリアントを `Ok` で返し、
 いずれにも一致しなければ `Err UnlistedName` を返す。 -/
@@ -104,7 +104,7 @@ theorem ReasoningEffort.parse_bytes_spec (bytes : Slice Std.U8) :
           · exact h2 (hb2.mpr (by rw [he, medium_val]))
           · exact h3 (hb3.mpr (by rw [he, high_val]))
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: `parse_bytes_spec` に単調性を適用し、`Ok e'` 以外の分岐が `expectedBytes e` の仮定に矛盾することから `e' = e` を導く。 -/
 /-- 正規バイト列は panic せず対応する `ReasoningEffort` として必ず受理される。 -/
 theorem ReasoningEffort.parse_bytes_accepts_known (e : ReasoningEffort) (bytes : Slice Std.U8)
@@ -121,7 +121,7 @@ theorem ReasoningEffort.parse_bytes_accepts_known (e : ReasoningEffort) (bytes :
     | Empty => exact False.elim (expectedBytes_ne_nil e (by rw [← h, hr]))
     | UnlistedName => exact False.elim (hr.2 e h)
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: `parse_bytes_spec` を空スライスに適用すると、`Ok` と `UnlistedName` はどちらも `bytes.val ≠ []` を要求して矛盾するため `Err Empty` のみが残る。 -/
 /-- 空バイト列は panic せず必ず `ParseReasoningEffortError.Empty` で拒否される。 -/
 theorem ReasoningEffort.parse_bytes_rejects_empty (bytes : Slice Std.U8) (h : bytes.val = []) :
@@ -135,7 +135,7 @@ theorem ReasoningEffort.parse_bytes_rejects_empty (bytes : Slice Std.U8) (h : by
     | Empty => rfl
     | UnlistedName => exact False.elim (hr.1 h)
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: `parse_bytes_spec` を非空かつ表外のバイト列に適用すると、`Ok` と `Empty` が仮定に矛盾するため `Err UnlistedName` のみが残る。 -/
 /-- 非空かつ正規表に無いバイト列は panic せず必ず `ParseReasoningEffortError.UnlistedName` で拒否される。 -/
 theorem ReasoningEffort.parse_bytes_rejects_unlisted (bytes : Slice Std.U8)
@@ -150,7 +150,7 @@ theorem ReasoningEffort.parse_bytes_rejects_unlisted (bytes : Slice Std.U8)
     | Empty => exact False.elim (hne hr)
     | UnlistedName => rfl
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: `as_bytes_spec` で得た正規スライスに `parse_bytes_accepts_known` を適用してラウンドトリップを示す。 -/
 /-- 全バリアントについて `parse_bytes (as_bytes e) = Ok e`（ラウンドトリップ）が panic せずに成り立つ。 -/
 theorem ReasoningEffort.parse_bytes_roundtrip (e : ReasoningEffort) :
@@ -158,7 +158,7 @@ theorem ReasoningEffort.parse_bytes_roundtrip (e : ReasoningEffort) :
   step as ⟨ b, hb ⟩
   exact ReasoningEffort.parse_bytes_accepts_known e b hb
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: 同じ `e` へ受理される 2 つのスライスはどちらも `expectedBytes e` に等しい。 -/
 /-- 単射性: 同じ `ReasoningEffort` を返す 2 つのバイト列は一致する。 -/
 theorem ReasoningEffort.parse_bytes_injective (b₁ b₂ : Slice Std.U8) (e : ReasoningEffort)
@@ -171,7 +171,7 @@ theorem ReasoningEffort.parse_bytes_injective (b₁ b₂ : Slice Std.U8) (e : Re
   rw [h₂, WP.spec_ok] at hs₂
   rw [hs₁, hs₂]
 
--- [lean->req~attractor-reasoning-effort-names~1]
+-- [lean->req~attractor-reasoning-effort-names~2]
 /-! 非形式の筋: 各バリアントに対応する正規バイト列定数を証人として構成し、`parse_bytes_accepts_known` で受理を示す。 -/
 /-- 全射性: すべての `ReasoningEffort` に対して、それを返す正規バイト列が存在する。 -/
 theorem ReasoningEffort.parse_bytes_surjective (e : ReasoningEffort) :

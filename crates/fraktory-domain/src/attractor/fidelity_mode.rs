@@ -96,4 +96,4 @@ impl fmt::Display for FidelityMode {
     f.write_str(self.as_str())
   }
 }
-// [impl->req~attractor-fidelity-mode-names~1]
+// [impl->req~attractor-fidelity-mode-names~2]

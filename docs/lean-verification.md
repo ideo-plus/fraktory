@@ -43,7 +43,7 @@ Rust のコードを [Charon](https://github.com/AeneasVerif/charon) と [Aeneas
 - `local_gate::mode::decide`（Fail Closed な実行モード判定）
 - `local_gate::evidence::decide`、`parse_exemption_line`、`has_reserved_val_invariant`（`Lean 対象外` 厳格 4 類パーサ、証拠判定、`val invariant` 予約語検査）
 
-`crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId` 以外の各型の `parse` は、`NonZeroU64` と文字列の関数が axiom になるので証明の対象にせず、プロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は、規則の検査をバイト列の `check_identifier` に切り出し、そこを証明します。`parse` そのものは、中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明し、その前提はプロパティベーステストで守ります。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのは、この分け方のためです。
+`crates/fraktory-domain` の crate 全体を変換すると、生成物が Lean でビルドできません（「適用範囲の制約」）。`Timeout` の値と、`NodeId`・`FidelityMode`・`ReasoningEffort` 以外の未移行型の `parse` は、`NonZeroU64` や文字列の関数が axiom になるため引き続きプロパティベーステストで守ります（[testing.md](testing.md)）。`NodeId::parse` は規則の検査をバイト列の `check_identifier` に切り出して証明し、`parse` 本体は中で呼ぶ axiom（`str::as_bytes` と `String` の `From<&str>`）の振る舞いを前提にした形で証明します。`FidelityMode` と `ReasoningEffort` はバイト列の `parse_bytes` と `as_bytes`（および内部の `attractor::bytes::equal`）を切り出して標準 3 公理のみで証明し、外側の `parse(&str)` は `parse_bytes(text.as_bytes())` へ委譲します。量×単位→ミリ秒を `u64` だけで書いた `TimeUnit::millis_of` に切り出しているのも、同じ分け方のためです。
 
 検証対象をテストのコードに置く案は採りませんでした。固定している Charon 0.1.332 にはテストのコードだけを変換するオプション（`--test`）がありません。`charon cargo -- --lib --tests` で試したところ、結合テストが使う `quint_connect` や `serde` まで変換対象に入り、LLBC が約33万行になりました。
 

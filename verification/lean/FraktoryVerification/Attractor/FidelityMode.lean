@@ -47,7 +47,7 @@ private theorem expectedBytes_injective {m₁ m₂ : FidelityMode}
 private theorem expectedBytes_ne_nil (m : FidelityMode) : expectedBytes m ≠ [] := by
   cases m <;> simp [expectedBytes]
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: 全 6 バリアントを場合分けし、`as_bytes` がそれぞれ対応する `expectedBytes` を
 panic せずに返すことを示す。 -/
 /-- `FidelityMode::as_bytes` は panic せず、仕様の正規バイト列を返す。 -/
@@ -57,7 +57,7 @@ theorem FidelityMode.as_bytes_spec (m : FidelityMode) :
   cases m <;> simp [FidelityMode.as_bytes, full_val, truncate_val, compact_val,
     summary_low_val, summary_medium_val, summary_high_val]
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: `as_bytes` の出力スライスが等しければその `.val` も等しく、`expectedBytes` の単射性から元のバリアントも一致する。 -/
 /-- `FidelityMode::as_bytes` は単射である。 -/
 theorem FidelityMode.as_bytes_injective (m₁ m₂ : FidelityMode)
@@ -67,7 +67,7 @@ theorem FidelityMode.as_bytes_injective (m₁ m₂ : FidelityMode)
     have hval := congrArg Slice.val h
     simp [FULL, TRUNCATE, COMPACT, SUMMARY_LOW, SUMMARY_MEDIUM, SUMMARY_HIGH] at hval)
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: `parse_bytes` は先頭で空スライスなら `Err Empty` を返し、
 そうでなければ 6 つの正規定数と `bytes::equal` で順に照合して一致したバリアントを `Ok` で返し、
 いずれにも一致しなければ `Err UnlistedName` を返す。 -/
@@ -138,7 +138,7 @@ theorem FidelityMode.parse_bytes_spec (bytes : Slice Std.U8) :
                 · exact h5 (hb5.mpr (by rw [hm, summary_medium_val]))
                 · exact h6 (hb6.mpr (by rw [hm, summary_high_val]))
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: `parse_bytes_spec` に単調性を適用し、`Ok m'` 以外の分岐が `expectedBytes m` の仮定に矛盾することから `m' = m` を導く。 -/
 /-- 正規バイト列は panic せず対応する `FidelityMode` として必ず受理される。 -/
 theorem FidelityMode.parse_bytes_accepts_known (m : FidelityMode) (bytes : Slice Std.U8)
@@ -155,7 +155,7 @@ theorem FidelityMode.parse_bytes_accepts_known (m : FidelityMode) (bytes : Slice
     | Empty => exact False.elim (expectedBytes_ne_nil m (by rw [← h, hr]))
     | UnlistedName => exact False.elim (hr.2 m h)
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: `parse_bytes_spec` を空スライスに適用すると、`Ok` と `UnlistedName` はどちらも `bytes.val ≠ []` を要求して矛盾するため `Err Empty` のみが残る。 -/
 /-- 空バイト列は panic せず必ず `ParseFidelityModeError.Empty` で拒否される。 -/
 theorem FidelityMode.parse_bytes_rejects_empty (bytes : Slice Std.U8) (h : bytes.val = []) :
@@ -169,7 +169,7 @@ theorem FidelityMode.parse_bytes_rejects_empty (bytes : Slice Std.U8) (h : bytes
     | Empty => rfl
     | UnlistedName => exact False.elim (hr.1 h)
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: `parse_bytes_spec` を非空かつ表外のバイト列に適用すると、`Ok` と `Empty` が仮定に矛盾するため `Err UnlistedName` のみが残る。 -/
 /-- 非空かつ正規表に無いバイト列は panic せず必ず `ParseFidelityModeError.UnlistedName` で拒否される。 -/
 theorem FidelityMode.parse_bytes_rejects_unlisted (bytes : Slice Std.U8)
@@ -184,7 +184,7 @@ theorem FidelityMode.parse_bytes_rejects_unlisted (bytes : Slice Std.U8)
     | Empty => exact False.elim (hne hr)
     | UnlistedName => rfl
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: `as_bytes_spec` で得た正規スライスに `parse_bytes_accepts_known` を適用してラウンドトリップを示す。 -/
 /-- 全バリアントについて `parse_bytes (as_bytes m) = Ok m`（ラウンドトリップ）が panic せずに成り立つ。 -/
 theorem FidelityMode.parse_bytes_roundtrip (m : FidelityMode) :
@@ -192,7 +192,7 @@ theorem FidelityMode.parse_bytes_roundtrip (m : FidelityMode) :
   step as ⟨ b, hb ⟩
   exact FidelityMode.parse_bytes_accepts_known m b hb
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: 同じ `m` へ受理される 2 つのスライスはどちらも `expectedBytes m` に等しい。 -/
 /-- 単射性: 同じ `FidelityMode` を返す 2 つのバイト列は一致する。 -/
 theorem FidelityMode.parse_bytes_injective (b₁ b₂ : Slice Std.U8) (m : FidelityMode)
@@ -205,7 +205,7 @@ theorem FidelityMode.parse_bytes_injective (b₁ b₂ : Slice Std.U8) (m : Fidel
   rw [h₂, WP.spec_ok] at hs₂
   rw [hs₁, hs₂]
 
--- [lean->req~attractor-fidelity-mode-names~1]
+-- [lean->req~attractor-fidelity-mode-names~2]
 /-! 非形式の筋: 各バリアントに対応する正規バイト列定数を証人として構成し、`parse_bytes_accepts_known` で受理を示す。 -/
 /-- 全射性: すべての `FidelityMode` に対して、それを返す正規バイト列が存在する。 -/
 theorem FidelityMode.parse_bytes_surjective (m : FidelityMode) :
