@@ -1303,12 +1303,30 @@ def ContainsLine (lines target : List Std.U8) : Prop :=
   ∃ s e, (s = 0 ∨ ∃ (hp : s - 1 < lines.length), lines[s - 1]'hp = 10#u8) ∧
     s < lines.length ∧ LineEquals lines s e target
 
+private def ContainsLineBefore (lines target : List Std.U8) (limit : Nat) : Prop :=
+  ∃ s e, s < limit ∧ (s = 0 ∨ ∃ (hp : s - 1 < lines.length), lines[s - 1]'hp = 10#u8) ∧
+    s < lines.length ∧ LineEquals lines s e target
+
+private theorem is_line_end_unique (lines : List Std.U8) (s e1 e2 : Nat)
+    (h1 : Gate.IsLineEnd lines s e1) (h2 : Gate.IsLineEnd lines s e2) : e1 = e2 := by
+  by_cases hlt1 : e1 < e2
+  · have he1lt : e1 < lines.length := Nat.lt_of_lt_of_le hlt1 h2.2.1
+    have hnl : lines[e1]'he1lt = 10#u8 := h1.2.2.2 he1lt
+    have hne : lines[e1]'he1lt ≠ 10#u8 := h2.2.2.1 e1 he1lt h1.1 hlt1
+    exact False.elim (hne hnl)
+  · by_cases hlt2 : e2 < e1
+    · have he2lt : e2 < lines.length := Nat.lt_of_lt_of_le hlt2 h1.2.1
+      have hnl : lines[e2]'he2lt = 10#u8 := h2.2.2.2 he2lt
+      have hne : lines[e2]'he2lt ≠ 10#u8 := h1.2.2.1 e2 he2lt h2.1 hlt2
+      exact False.elim (hne hnl)
+    · exact Nat.le_antisymm (Nat.le_of_not_lt hlt2) (Nat.le_of_not_lt hlt1)
+
 private theorem equal_range_loop_exact_spec (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
     (index : Std.Usize) (hfit : start.val + expected.length ≤ text.length) (hi : index.val ≤ expected.length)
     (hpre : ∀ k, k < index.val → ∃ (ht : start.val + k < text.length) (he : k < expected.length),
       text.val[start.val + k]'ht = expected.val[k]'he) :
     workflow.checkout.equal_range_loop text start expected index ⦃ b =>
-      b = true → ∀ k (hk : k < expected.length), ∃ (ht : start.val + k < text.length),
+      b = true ↔ ∀ k (hk : k < expected.length), ∃ (ht : start.val + k < text.length),
         text.val[start.val + k]'ht = expected.val[k]'hk ⦄ := by
   unfold workflow.checkout.equal_range_loop
   apply loop.spec_decr_nat (fun (i : Std.Usize) => expected.length - i.val)
@@ -1324,7 +1342,14 @@ private theorem equal_range_loop_exact_spec (text : Slice Std.U8) (start : Std.U
       step as ⟨ x, hx ⟩
       step as ⟨ y, hy ⟩
       split
-      · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+      · rename_i hne
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro hall
+        have ⟨ht, heq⟩ := hall i.val (by scalar_tac)
+        have hx' : x = text.val[start.val + i.val]'ht := by
+          simpa [hi1] using hx
+        have hxy : x = y := by rw [hx', heq, ← hy]
+        simp [hxy] at hne
       · rename_i hxy
         have hxy' : x = y := UScalar.eq_of_val_eq (by simpa using hxy)
         step as ⟨ i', hi'1 ⟩
@@ -1340,7 +1365,7 @@ private theorem equal_range_loop_exact_spec (text : Slice Std.U8) (start : Std.U
           rw [hx', hxy', ← hy]
     · rename_i hge
       have hil : i.val = expected.length := by scalar_tac
-      simp only [WP.spec_ok, true_implies]
+      simp only [WP.spec_ok, true_iff]
       intro k hk
       have ⟨ht, _, heq⟩ := hipre k (by scalar_tac)
       exact ⟨ht, heq⟩
@@ -1348,20 +1373,33 @@ private theorem equal_range_loop_exact_spec (text : Slice Std.U8) (start : Std.U
 
 private theorem equal_range_exact_spec (text : Slice Std.U8) (start «end» : Std.Usize) (expected : Slice Std.U8) :
     workflow.checkout.equal_range text start «end» expected ⦃ b =>
-      b = true → start.val ≤ «end».val ∧ «end».val ≤ text.length ∧ «end».val - start.val = expected.length ∧
+      b = true ↔ start.val ≤ «end».val ∧ «end».val ≤ text.length ∧ «end».val - start.val = expected.length ∧
         ∀ k (hk : k < expected.length), ∃ (ht : start.val + k < text.length),
           text.val[start.val + k]'ht = expected.val[k]'hk ⦄ := by
   unfold workflow.checkout.equal_range
   dsimp only
   split
-  · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+  · rename_i hgt1
+    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+    intro h
+    exact absurd h.1 (by scalar_tac)
   · rename_i hle1
     split
-    · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+    · rename_i hgt2
+      simp only [WP.spec_ok, reduceCtorEq, false_iff]
+      intro h
+      exact absurd h.2.1 (by scalar_tac)
     · rename_i hle2
       step as ⟨ diff, hdiff ⟩
       split
-      · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+      · rename_i hne_len
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro h
+        have hlen_eq : diff = expected.len := by
+          apply UScalar.eq_of_val_eq
+          have h1 : diff.val = expected.length := by rw [hdiff]; exact h.2.2.1
+          simpa [Slice.len] using h1
+        simp [hlen_eq] at hne_len
       · rename_i hlen
         have hdiff_eq : «end».val - start.val = expected.length := by
           simp only [bne_iff_ne, ne_eq, not_not] at hlen
@@ -1370,18 +1408,24 @@ private theorem equal_range_exact_spec (text : Slice Std.U8) (start «end» : St
         have hfit : start.val + expected.length ≤ text.length := by scalar_tac
         step with (equal_range_loop_exact_spec text start expected 0#usize hfit (by simp)
           (fun _ hk => False.elim (Nat.not_lt_zero _ hk))) as ⟨ b, hb ⟩
-        exact ⟨by scalar_tac, by scalar_tac, hdiff_eq, hb ‹b = true›⟩
+        constructor
+        · intro hbt
+          exact ⟨by scalar_tac, by scalar_tac, hdiff_eq, hb.mp hbt⟩
+        · intro h
+          exact hb.mpr h.2.2.2
 
 private theorem contains_line_loop_spec (lines target : Slice Std.U8) (start : Std.Usize)
     (hs : start.val ≤ lines.length)
-    (hstart : start.val = 0 ∨ ∃ (hp : start.val - 1 < lines.length), lines.val[start.val - 1]'hp = 10#u8) :
+    (hstart : start.val = 0 ∨ ∃ (hp : start.val - 1 < lines.length), lines.val[start.val - 1]'hp = 10#u8)
+    (hnone : ¬ ContainsLineBefore lines.val target.val start.val) :
     workflow.checkout.contains_line_loop lines target start ⦃ b =>
-      b = true → ContainsLine lines.val target.val ⦄ := by
+      b = true ↔ ContainsLine lines.val target.val ⦄ := by
   unfold workflow.checkout.contains_line_loop
   apply loop.spec_decr_nat (fun (s : Std.Usize) => lines.length + 1 - s.val)
     (fun (s : Std.Usize) => s.val ≤ lines.length ∧
-      (s.val = 0 ∨ ∃ (hp : s.val - 1 < lines.length), lines.val[s.val - 1]'hp = 10#u8))
-  · rintro s ⟨hs', hboundary⟩
+      (s.val = 0 ∨ ∃ (hp : s.val - 1 < lines.length), lines.val[s.val - 1]'hp = 10#u8) ∧
+      ¬ ContainsLineBefore lines.val target.val s.val)
+  · rintro s ⟨hs', hboundary, hnone'⟩
     unfold workflow.checkout.contains_line_loop.body
     dsimp only
     split
@@ -1390,47 +1434,98 @@ private theorem contains_line_loop_spec (lines target : Slice Std.U8) (start : S
       step with (equal_range_exact_spec lines s e target) as ⟨ b, hb ⟩
       split
       · rename_i hbt
-        simp only [WP.spec_ok, true_implies]
-        have ⟨_, _, hlen, hchars⟩ := hb hbt
+        simp only [WP.spec_ok, true_iff]
+        have ⟨_, _, hlen, hchars⟩ := hb.mp hbt
         exact ⟨s.val, e.val, hboundary, by scalar_tac, he, hlen, hchars⟩
-      · split
-        · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+      · rename_i hbf
+        split
+        · rename_i hege
+          simp only [WP.spec_ok, reduceCtorEq, false_iff]
+          rintro ⟨s', e', hbd', hs'lt, he', hlen', hchars'⟩
+          by_cases hlt_s : s' < s.val
+          · exact hnone' ⟨s', e', hlt_s, hbd', hs'lt, he', hlen', hchars'⟩
+          · by_cases heq_s : s' = s.val
+            · subst heq_s
+              have he_eq : e' = e.val := is_line_end_unique lines.val s.val e' e.val he' he
+              subst he_eq
+              have hbt : b = true := hb.mpr ⟨he.1, he.2.1, hlen', hchars'⟩
+              exact hbf hbt
+            · have hs_gt : s.val < s' := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt_s) (Ne.symm heq_s)
+              rcases hbd' with hs0 | ⟨hp, hnl⟩
+              · exact absurd hs0 (Nat.ne_of_gt (Nat.lt_of_le_of_lt (Nat.zero_le _) hs_gt))
+              · have hprev_lt : s' - 1 < e.val := by scalar_tac
+                have hne : lines.val[s' - 1]'hp ≠ 10#u8 :=
+                  he.2.2.1 (s' - 1) hp (Nat.le_sub_one_of_lt hs_gt) hprev_lt
+                exact hne hnl
         · rename_i helen
           step as ⟨ s1, hs1 ⟩
           have hse : s.val ≤ e.val := he.1
           have helt : e.val < lines.length := by scalar_tac
           have hnl : lines.val[e.val]'helt = 10#u8 := he.2.2.2 helt
-          refine ⟨by scalar_tac, Or.inr ⟨by scalar_tac, ?_⟩, by scalar_tac⟩
-          have hsub : s1.val - 1 = e.val := by scalar_tac
-          simpa [hsub] using hnl
-    · simp only [WP.spec_ok, reduceCtorEq, false_implies]
-  · exact ⟨hs, hstart⟩
+          refine ⟨by scalar_tac, Or.inr ⟨by scalar_tac, ?_⟩, ?_, by scalar_tac⟩
+          · have hsub : s1.val - 1 = e.val := by scalar_tac
+            simpa [hsub] using hnl
+          · rintro ⟨s', e', hs'lt_s1, hbd', hs'lt, he', hlen', hchars'⟩
+            by_cases hlt_s : s' < s.val
+            · exact hnone' ⟨s', e', hlt_s, hbd', hs'lt, he', hlen', hchars'⟩
+            · by_cases heq_s : s' = s.val
+              · subst heq_s
+                have he_eq : e' = e.val := is_line_end_unique lines.val s.val e' e.val he' he
+                subst he_eq
+                have hbt : b = true := hb.mpr ⟨he.1, he.2.1, hlen', hchars'⟩
+                exact hbf hbt
+              · have hs_gt : s.val < s' := Nat.lt_of_le_of_ne (Nat.le_of_not_lt hlt_s) (Ne.symm heq_s)
+                rcases hbd' with hs0 | ⟨hp, hnl'⟩
+                · exact absurd hs0 (Nat.ne_of_gt (Nat.lt_of_le_of_lt (Nat.zero_le _) hs_gt))
+                · have hs'lt_e1 : s' < e.val + 1 := by rw [← hs1]; exact hs'lt_s1
+                  have hprev_lt : s' - 1 < e.val :=
+                    Nat.sub_one_lt_of_le (Nat.lt_of_le_of_lt (Nat.zero_le _) hs_gt) (Nat.le_of_lt_succ hs'lt_e1)
+                  have hne : lines.val[s' - 1]'hp ≠ 10#u8 :=
+                    he.2.2.1 (s' - 1) hp (Nat.le_sub_one_of_lt hs_gt) hprev_lt
+                  exact hne hnl'
+    · rename_i hsge
+      simp only [WP.spec_ok, reduceCtorEq, false_iff]
+      rintro ⟨s', e', hbd', hs'lt, he', hlen', hchars'⟩
+      exact hnone' ⟨s', e', by scalar_tac, hbd', hs'lt, he', hlen', hchars'⟩
+  · exact ⟨hs, hstart, hnone⟩
 
 @[step]
 private theorem contains_line_spec (lines target : Slice Std.U8) :
     workflow.checkout.contains_line lines target ⦃ b =>
-      b = true → ContainsLine lines.val target.val ⦄ :=
+      b = true ↔ ContainsLine lines.val target.val ⦄ :=
   contains_line_loop_spec lines target 0#usize (by simp) (Or.inl rfl)
+    (by rintro ⟨s, _, hlt, _⟩; exact Nat.not_lt_zero s hlt)
 
-/-- `merge_group_first_parent` は panic せず、base と head がどちらも空でなく checkout が head と一致し、かつ `first_parents` の改行区切り行として `base` が含まれるときだけ `true` を返す。
+/-- `merge_group_first_parent` は panic せず、base と head がどちらも空でなく checkout が head と一致し、かつ `first_parents` の改行区切り行として `base` が含まれるとき、またそのときに限り `true` を返す。
 
 Quint: `models/tooling/workflow.qnt` の `groupFirstParentNeedsBaseInChain` -/
 theorem groupFirstParentNeedsBaseInChain (checkout base head first_parents : Slice Std.U8) :
     workflow.checkout.merge_group_first_parent checkout base head first_parents ⦃ b =>
-      b = true → base.length ≠ 0 ∧ head.length ≠ 0 ∧ checkout.val = head.val ∧
+      b = true ↔ base.length ≠ 0 ∧ head.length ≠ 0 ∧ checkout.val = head.val ∧
         ContainsLine first_parents.val base.val ⦄ := by
   unfold workflow.checkout.merge_group_first_parent
   step as ⟨ b0, hb0 ⟩
   split
-  · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+  · rename_i hb0t
+    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+    intro h
+    exact h.1 (by scalar_tac)
   · rename_i hne0
     step with groupHeadNeedsSameCommit as ⟨ b1, hb1 ⟩
     split
     · rename_i hb1t
       step as ⟨ b2, hb2 ⟩
       have hgh := hb1.mp hb1t
-      exact ⟨by scalar_tac, hgh.1, hgh.2, hb2 ‹b2 = true›⟩
-    · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+      have hbase_ne : base.length ≠ 0 := by scalar_tac
+      constructor
+      · intro hb2t
+        exact ⟨hbase_ne, hgh.1, hgh.2, hb2.mp hb2t⟩
+      · intro h
+        exact hb2.mpr h.2.2.2
+    · rename_i hb1f
+      simp only [WP.spec_ok, reduceCtorEq, false_iff]
+      intro h
+      exact hb1f (hb1.mpr ⟨h.2.1, h.2.2.1⟩)
 
 private def PullRequestBytes : List Std.U8 :=
   [112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8, 117#u8, 101#u8, 115#u8, 116#u8]
