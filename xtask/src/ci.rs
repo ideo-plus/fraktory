@@ -10,8 +10,9 @@
 //! - `ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants>`: whether `Fraktory CI Gate` passes (`main-pr-ci.yml`).
 //! - `merge-group-pr <head ref>`: the pull request of a merge group; writes `number=<n>`
 //!   (`review-thread-resolution.yml`).
-//! - `merge-group-status <review result> <PR number> <head SHA> <run URL>`: publishes `Check unresolved comments` on
-//!   the head of the merge group; writes `published=true` once GitHub took it (`review-thread-resolution.yml`).
+//! - `merge-group-status <pr result> <review result> <fix-commits result> <PR number> <head SHA> <run URL>`:
+//!   publishes `Check unresolved comments` on the head of the merge group; writes `published=true` once GitHub took it
+//!   (`review-thread-resolution.yml`).
 
 use std::{
   env,
@@ -23,7 +24,8 @@ use std::{
 use fraktory_tool_decision::workflow::{
   all_succeeded,
   lean_changes::{any_relevant, decide, relevant, BaseSource, Need, Observations, Reason, Step},
-  merge_group_head, queue_pr_number, succeeded, test_merge,
+  merge_group_head, queue_pr_number, test_merge,
+  thread_fix_commits::{decide_merge_group_status, MergeGroupStatusVerdict},
 };
 
 use crate::command;
@@ -33,7 +35,8 @@ const LEAN_USAGE: &str =
   "使い方: cargo xtask lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット>";
 const GATE_USAGE: &str = "使い方: cargo xtask ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants>";
 const QUEUE_USAGE: &str = "使い方: cargo xtask merge-group-pr <head ref>";
-const STATUS_USAGE: &str = "使い方: cargo xtask merge-group-status <再評価の結果> <PR 番号> <head の SHA> <run の URL>";
+const STATUS_USAGE: &str =
+  "使い方: cargo xtask merge-group-status <PR 解決の結果> <再評価の結果> <fix-commits の結果> <PR 番号> <head の SHA> <run の URL>";
 const REQUIRED_CONTEXT: &str = "Check unresolved comments";
 
 /// Appends `key=value` to `$GITHUB_OUTPUT`, or prints it when the variable is not set (outside Actions).
@@ -254,16 +257,28 @@ pub(crate) fn run_queue_pr(args: &[String]) -> ExitCode {
 
 /// `merge-group-status`.
 pub(crate) fn run_status(args: &[String]) -> ExitCode {
-  let [result, number, head_sha, run_url] = args else {
+  let [pr_result, review_result, fix_commits_result, number, head_sha, run_url] = args else {
     eprintln!("{STATUS_USAGE}");
     return ExitCode::from(2);
   };
-  let (state, description) = if succeeded(result.as_bytes()) {
-    ("success", format!("PR #{number} has no unresolved review state."))
-  } else {
-    let number = if number.is_empty() { "?" } else { number.as_str() };
-    ("failure", format!("PR #{number} review-state check returned {}.", or_missing(result)))
-  };
+  let pr_label = if number.is_empty() { "?" } else { number.as_str() };
+  let (state, description) =
+    match decide_merge_group_status(pr_result.as_bytes(), review_result.as_bytes(), fix_commits_result.as_bytes()) {
+      | MergeGroupStatusVerdict::Success => ("success", format!("PR #{number} has no unresolved review state.")),
+      | MergeGroupStatusVerdict::FailPrResolve => {
+        ("failure", format!("PR #{pr_label} merge-group PR resolution returned {}.", or_missing(pr_result)))
+      },
+      | MergeGroupStatusVerdict::FailReview => {
+        ("failure", format!("PR #{pr_label} review-state check returned {}.", or_missing(review_result)))
+      },
+      | MergeGroupStatusVerdict::FailFixCommits => (
+        "failure",
+        format!(
+          "PR #{pr_label} resolved threads cite fixes not pushed before the head: {}.",
+          or_missing(fix_commits_result)
+        ),
+      ),
+    };
   exit(publish(state, &description, head_sha, run_url))
 }
 

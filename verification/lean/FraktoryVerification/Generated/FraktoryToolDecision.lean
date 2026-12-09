@@ -11049,6 +11049,448 @@ def workflow.sweep.decision.Decision.cancels
   | workflow.sweep.decision.Decision.Cancel => ok true
   | workflow.sweep.decision.Decision.Keep => ok false
 
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::check_verdict::CheckVerdict]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/check_verdict.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.thread_fix_commits.check_verdict.CheckVerdict where
+| Pass : workflow.thread_fix_commits.check_verdict.CheckVerdict
+| FailUnreadReplies : workflow.thread_fix_commits.check_verdict.CheckVerdict
+| FailViolations : workflow.thread_fix_commits.check_verdict.CheckVerdict
+| FailApiError : workflow.thread_fix_commits.check_verdict.CheckVerdict
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::check_verdict::{fraktory_tool_decision::workflow::thread_fix_commits::check_verdict::CheckVerdict}::passes]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/check_verdict.rs', lines 19:2-21:3
+    Visibility: public -/
+def workflow.thread_fix_commits.check_verdict.CheckVerdict.passes
+  (self : workflow.thread_fix_commits.check_verdict.CheckVerdict) :
+  Result Bool
+  := do
+  match self with
+  | workflow.thread_fix_commits.check_verdict.CheckVerdict.Pass => ok true
+  | workflow.thread_fix_commits.check_verdict.CheckVerdict.FailUnreadReplies =>
+    ok false
+  | workflow.thread_fix_commits.check_verdict.CheckVerdict.FailViolations =>
+    ok false
+  | workflow.thread_fix_commits.check_verdict.CheckVerdict.FailApiError =>
+    ok false
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::check_verdict::{fraktory_tool_decision::workflow::thread_fix_commits::check_verdict::CheckVerdict}::exit_code]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/check_verdict.rs', lines 25:2-31:3
+    Visibility: public -/
+def workflow.thread_fix_commits.check_verdict.CheckVerdict.exit_code
+  (self : workflow.thread_fix_commits.check_verdict.CheckVerdict) :
+  Result Std.U8
+  := do
+  match self with
+  | workflow.thread_fix_commits.check_verdict.CheckVerdict.Pass => ok 0#u8
+  | workflow.thread_fix_commits.check_verdict.CheckVerdict.FailUnreadReplies =>
+    ok 1#u8
+  | workflow.thread_fix_commits.check_verdict.CheckVerdict.FailViolations =>
+    ok 1#u8
+  | workflow.thread_fix_commits.check_verdict.CheckVerdict.FailApiError =>
+    ok 2#u8
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::FIX_WORD_1]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 9:0-9:100 -/
+@[global_simps, irreducible]
+def workflow.thread_fix_commits.decide.FIX_WORD_1 : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      229#u8, 175#u8, 190#u8, 229#u8, 191#u8, 156#u8, 230#u8, 184#u8, 136#u8,
+      227#u8, 129#u8, 191#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::FIX_WORD_2]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 11:0-12:112 -/
+@[global_simps, irreducible]
+def workflow.thread_fix_commits.decide.FIX_WORD_2 : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 18#usize [
+      229#u8, 175#u8, 190#u8, 229#u8, 191#u8, 156#u8, 227#u8, 129#u8, 151#u8,
+      227#u8, 129#u8, 190#u8, 227#u8, 129#u8, 151#u8, 227#u8, 129#u8, 159#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::FIX_WORD_3]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 14:0-15:112 -/
+@[global_simps, irreducible]
+def workflow.thread_fix_commits.decide.FIX_WORD_3 : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 18#usize [
+      229#u8, 175#u8, 190#u8, 229#u8, 135#u8, 166#u8, 227#u8, 129#u8, 151#u8,
+      227#u8, 129#u8, 190#u8, 227#u8, 129#u8, 151#u8, 227#u8, 129#u8, 159#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::FIX_WORD_4]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 17:0-17:100 -/
+@[global_simps, irreducible]
+def workflow.thread_fix_commits.decide.FIX_WORD_4 : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 12#usize [
+      228#u8, 191#u8, 174#u8, 230#u8, 173#u8, 163#u8, 230#u8, 184#u8, 136#u8,
+      227#u8, 129#u8, 191#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::FIX_WORD_5]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 19:0-20:112 -/
+@[global_simps, irreducible]
+def workflow.thread_fix_commits.decide.FIX_WORD_5 : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 18#usize [
+      228#u8, 191#u8, 174#u8, 230#u8, 173#u8, 163#u8, 227#u8, 129#u8, 151#u8,
+      227#u8, 129#u8, 190#u8, 227#u8, 129#u8, 151#u8, 227#u8, 129#u8, 159#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::FIX_WORD_6]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 22:0-22:118 -/
+@[global_simps, irreducible]
+def workflow.thread_fix_commits.decide.FIX_WORD_6 : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 15#usize [
+      231#u8, 155#u8, 180#u8, 227#u8, 129#u8, 151#u8, 227#u8, 129#u8, 190#u8,
+      227#u8, 129#u8, 151#u8, 227#u8, 129#u8, 159#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::merge_group_status_verdict::MergeGroupStatusVerdict]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/merge_group_status_verdict.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict
+  where
+| Success :
+  workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict
+| FailPrResolve :
+  workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict
+| FailReview :
+  workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict
+| FailFixCommits :
+  workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::decide_merge_group_status]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 27:0-42:1
+    Visibility: public -/
+def workflow.thread_fix_commits.decide.decide_merge_group_status
+  (pr_result : Slice Std.U8) (review_result : Slice Std.U8)
+  (fix_commits_result : Slice Std.U8) :
+  Result
+    workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict
+  := do
+  let b ← workflow.required.succeeded pr_result
+  if b
+  then
+    let b1 ← workflow.required.succeeded review_result
+    if b1
+    then
+      let b2 ← workflow.required.succeeded fix_commits_result
+      if b2
+      then
+        ok
+          workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.Success
+      else
+        ok
+          workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.FailFixCommits
+    else
+      ok
+        workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.FailReview
+  else
+    ok
+      workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.FailPrResolve
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::reply_verdict::ReplyVerdict]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_verdict.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.thread_fix_commits.reply_verdict.ReplyVerdict where
+| Skip : workflow.thread_fix_commits.reply_verdict.ReplyVerdict
+| Pass : workflow.thread_fix_commits.reply_verdict.ReplyVerdict
+| FailUnpushedCommit : workflow.thread_fix_commits.reply_verdict.ReplyVerdict
+| FailMissingSha : workflow.thread_fix_commits.reply_verdict.ReplyVerdict
+| FailInvalidTimestamp : workflow.thread_fix_commits.reply_verdict.ReplyVerdict
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::reply_input::ReplyInput]
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_input.rs', lines 7:0-20:1
+    Visibility: public -/
+structure workflow.thread_fix_commits.reply_input.ReplyInput where
+  is_resolved : Bool
+  is_bot : Bool
+  claims_fix : Bool
+  cited_count : Std.U64
+  unpushed_count : Std.U64
+  since_verdict : local_gate.evidence.since_verdict.SinceVerdict
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::decide_reply]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 46:0-61:1
+    Visibility: public -/
+def workflow.thread_fix_commits.decide.decide_reply
+  (input : workflow.thread_fix_commits.reply_input.ReplyInput) :
+  Result workflow.thread_fix_commits.reply_verdict.ReplyVerdict
+  := do
+  if input.is_resolved
+  then
+    if input.is_bot
+    then ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Skip
+    else
+      if input.claims_fix
+      then
+        if input.unpushed_count > 0#u64
+        then
+          ok
+            workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailUnpushedCommit
+        else
+          if input.cited_count > 0#u64
+          then ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Pass
+          else
+            match input.since_verdict with
+            | local_gate.evidence.since_verdict.SinceVerdict.Grandfathered =>
+              ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Pass
+            | local_gate.evidence.since_verdict.SinceVerdict.Enforce =>
+              ok
+                workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailMissingSha
+            | local_gate.evidence.since_verdict.SinceVerdict.InvalidTimestamp
+              =>
+              ok
+                workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailInvalidTimestamp
+      else ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Skip
+  else ok workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Skip
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::decide_check]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 65:0-76:1
+    Visibility: public -/
+def workflow.thread_fix_commits.decide.decide_check
+  (api_failed : Bool) (unread_threads : Std.U64) (violation_count : Std.U64) :
+  Result workflow.thread_fix_commits.check_verdict.CheckVerdict
+  := do
+  if api_failed
+  then ok workflow.thread_fix_commits.check_verdict.CheckVerdict.FailApiError
+  else
+    if unread_threads > 0#u64
+    then
+      ok
+        workflow.thread_fix_commits.check_verdict.CheckVerdict.FailUnreadReplies
+    else
+      if violation_count > 0#u64
+      then
+        ok
+          workflow.thread_fix_commits.check_verdict.CheckVerdict.FailViolations
+      else ok workflow.thread_fix_commits.check_verdict.CheckVerdict.Pass
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::skip_leading_ws]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 80:2-89:3 -/
+@[rust_loop_body]
+def workflow.thread_fix_commits.decide.skip_leading_ws_loop.body
+  (body : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 := Slice.len body
+  if i < i1
+  then
+    let b ← Slice.index_usize body i
+    if b = 32#u8
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else
+      if b = 9#u8
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else
+        if b = 13#u8
+        then let i2 ← i + 1#usize
+             ok (cont i2)
+        else
+          if b = 10#u8
+          then let i2 ← i + 1#usize
+               ok (cont i2)
+          else
+            let i2 ← i + 2#usize
+            let i3 := Slice.len body
+            if i2 < i3
+            then
+              if b = 227#u8
+              then
+                let i4 ← i + 1#usize
+                let i5 ← Slice.index_usize body i4
+                if i5 = 128#u8
+                then
+                  let i6 ← Slice.index_usize body i2
+                  if i6 = 128#u8
+                  then let i7 ← i + 3#usize
+                       ok (cont i7)
+                  else ok (done i)
+                else ok (done i)
+              else ok (done i)
+            else ok (done i)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::skip_leading_ws]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 80:2-89:3 -/
+@[rust_loop]
+def workflow.thread_fix_commits.decide.skip_leading_ws_loop
+  (body : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun i1 => workflow.thread_fix_commits.decide.skip_leading_ws_loop.body
+      body i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::skip_leading_ws]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 78:0-91:1 -/
+@[reducible]
+def workflow.thread_fix_commits.decide.skip_leading_ws
+  (body : Slice Std.U8) : Result Std.Usize := do
+  workflow.thread_fix_commits.decide.skip_leading_ws_loop body 0#usize
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_at]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 98:2-105:1 -/
+@[rust_loop_body]
+def workflow.thread_fix_commits.decide.starts_with_at_loop.body
+  (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len «prefix»
+  if i < i1
+  then
+    let i2 ← offset + i
+    let i3 ← Slice.index_usize body i2
+    let i4 ← Slice.index_usize «prefix» i
+    if i3 != i4
+    then ok (done false)
+    else let i5 ← i + 1#usize
+         ok (cont i5)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_at]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 98:2-105:1 -/
+@[rust_loop]
+def workflow.thread_fix_commits.decide.starts_with_at_loop
+  (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => workflow.thread_fix_commits.decide.starts_with_at_loop.body body
+      offset «prefix» i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_at]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 93:0-105:1 -/
+def workflow.thread_fix_commits.decide.starts_with_at
+  (body : Slice Std.U8) (offset : Std.Usize) («prefix» : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len «prefix»
+  let i1 ← offset + i
+  let i2 := Slice.len body
+  if i1 > i2
+  then ok false
+  else
+    workflow.thread_fix_commits.decide.starts_with_at_loop body offset
+      «prefix» 0#usize
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::decide::starts_with_fix_word]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/decide.rs', lines 109:0-117:1
+    Visibility: public -/
+def workflow.thread_fix_commits.decide.starts_with_fix_word
+  (body : Slice Std.U8) : Result Bool := do
+  let start ← workflow.thread_fix_commits.decide.skip_leading_ws body
+  let b ←
+    workflow.thread_fix_commits.decide.starts_with_at body start
+      workflow.thread_fix_commits.decide.FIX_WORD_1
+  if b
+  then ok true
+  else
+    let b1 ←
+      workflow.thread_fix_commits.decide.starts_with_at body start
+        workflow.thread_fix_commits.decide.FIX_WORD_2
+    if b1
+    then ok true
+    else
+      let b2 ←
+        workflow.thread_fix_commits.decide.starts_with_at body start
+          workflow.thread_fix_commits.decide.FIX_WORD_3
+      if b2
+      then ok true
+      else
+        let b3 ←
+          workflow.thread_fix_commits.decide.starts_with_at body start
+            workflow.thread_fix_commits.decide.FIX_WORD_4
+        if b3
+        then ok true
+        else
+          let b4 ←
+            workflow.thread_fix_commits.decide.starts_with_at body start
+              workflow.thread_fix_commits.decide.FIX_WORD_5
+          if b4
+          then ok true
+          else
+            workflow.thread_fix_commits.decide.starts_with_at body start
+              workflow.thread_fix_commits.decide.FIX_WORD_6
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::merge_group_status_verdict::{fraktory_tool_decision::workflow::thread_fix_commits::merge_group_status_verdict::MergeGroupStatusVerdict}::is_success]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/merge_group_status_verdict.rs', lines 19:2-21:3
+    Visibility: public -/
+def
+  workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.is_success
+  (self :
+  workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict)
+  :
+  Result Bool
+  := do
+  match self with
+  |
+    workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.Success
+    =>
+    ok true
+  |
+    workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.FailPrResolve
+    =>
+    ok false
+  |
+    workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.FailReview
+    =>
+    ok false
+  |
+    workflow.thread_fix_commits.merge_group_status_verdict.MergeGroupStatusVerdict.FailFixCommits
+    =>
+    ok false
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::reply_input::{fraktory_tool_decision::workflow::thread_fix_commits::reply_input::ReplyInput}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_input.rs', lines 25:2-34:3
+    Visibility: public -/
+def workflow.thread_fix_commits.reply_input.ReplyInput.new
+  (is_resolved : Bool) (is_bot : Bool) (claims_fix : Bool)
+  (cited_count : Std.U64) (unpushed_count : Std.U64)
+  (since_verdict : local_gate.evidence.since_verdict.SinceVerdict) :
+  Result workflow.thread_fix_commits.reply_input.ReplyInput
+  := do
+  ok
+    {
+      is_resolved,
+      is_bot,
+      claims_fix,
+      cited_count,
+      unpushed_count,
+      since_verdict
+    }
+
+/-- [fraktory_tool_decision::workflow::thread_fix_commits::reply_verdict::{fraktory_tool_decision::workflow::thread_fix_commits::reply_verdict::ReplyVerdict}::allows]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/thread_fix_commits/reply_verdict.rs', lines 21:2-23:3
+    Visibility: public -/
+def workflow.thread_fix_commits.reply_verdict.ReplyVerdict.allows
+  (self : workflow.thread_fix_commits.reply_verdict.ReplyVerdict) :
+  Result Bool
+  := do
+  match self with
+  | workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Skip => ok true
+  | workflow.thread_fix_commits.reply_verdict.ReplyVerdict.Pass => ok true
+  | workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailUnpushedCommit
+    =>
+    ok false
+  | workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailMissingSha =>
+    ok false
+  | workflow.thread_fix_commits.reply_verdict.ReplyVerdict.FailInvalidTimestamp
+    =>
+    ok false
+
 /-- [fraktory_tool_decision::workflow::trigger::value::Value]
     Source: 'crates/fraktory-tool-decision/src/workflow/trigger/value.rs', lines 9:0-22:1
     Visibility: public -/

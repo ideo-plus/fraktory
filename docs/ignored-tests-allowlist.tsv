@@ -9,6 +9,7 @@ crates/fraktory-tool-decision/tests/local_gate_mbt.rs	local_gate_matches_model_w
 crates/fraktory-tool-decision/tests/merge_pr_mbt.rs	merge_pr_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/mutate_model_mbt.rs	mutate_model_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/security_weekly_mbt.rs	security_weekly_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/thread_fix_commits_mbt.rs	thread_fix_commits_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/workflow_mbt.rs	workflow_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 xtask/tests/gate_base.rs	fetched_base_with_added_qnt_fails	requires mise
 xtask/tests/gate_base.rs	fetched_base_without_changes_is_skipped	requires mise

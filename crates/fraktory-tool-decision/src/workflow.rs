@@ -15,18 +15,22 @@
 //!   (`cargo xtask requirements-trace-daily`).
 //! - [`bug_pr_mbt`]: bug PR triage, closing issue reference extraction, and shift-left validation
 //!   (`cargo xtask bug-pr-mbt`).
+//! - [`thread_fix_commits`]: resolved-thread fix-commit verification and merge-group status aggregation
+//!   (`cargo xtask check-thread-fix-commits` and `cargo xtask merge-group-status`).
 //! - [`trivy`]: the summary of the Trivy scans of `security.yml` (`cargo xtask trivy-summary`).
 //! - [`weekly`]: whether `verification-weekly.yml` goes on, the summary of its Veil check, and the issue of a failed
 //!   scheduled run (`cargo xtask weekly-changes`, `cargo xtask veil-check`, `cargo xtask weekly-issue`).
 //!
-//! The reference model is `models/tooling/workflow.qnt`, `models/tooling/bug_pr_mbt.qnt` for [`bug_pr_mbt`], and
-//! `models/tooling/security_weekly.qnt` for [`trivy`] and [`weekly`].
+//! The reference model is `models/tooling/workflow.qnt`, `models/tooling/bug_pr_mbt.qnt` for [`bug_pr_mbt`],
+//! `models/tooling/thread_fix_commits.qnt` for [`thread_fix_commits`], and `models/tooling/security_weekly.qnt` for
+//! [`trivy`] and [`weekly`].
 
 pub mod bug_pr_mbt;
 pub mod ignored_tests;
 pub mod lean_changes;
 pub mod requirements_trace_daily;
 pub mod sweep;
+pub mod thread_fix_commits;
 pub mod trigger;
 pub mod trivy;
 pub mod weekly;

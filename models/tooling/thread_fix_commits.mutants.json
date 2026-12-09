@@ -1,0 +1,93 @@
+{
+  "spec": "models/tooling/thread_fix_commits.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "thread_fix_commits_mbt",
+  "actions": ["init", "checkMergeGroupStatus", "checkReply", "checkOverall", "checkFixWord"],
+  "state_fields": [
+    "status_pr_result",
+    "status_review_result",
+    "status_fix_commits_result",
+    "status_verdict",
+    "status_is_success",
+    "reply_is_resolved",
+    "reply_is_bot",
+    "reply_claims_fix",
+    "reply_cited_count",
+    "reply_unpushed_count",
+    "reply_since_verdict",
+    "reply_verdict",
+    "reply_allows",
+    "check_api_failed",
+    "check_unread_threads",
+    "check_violation_count",
+    "check_verdict",
+    "check_passes",
+    "check_exit_code",
+    "fix_word_sample",
+    "fix_word_matches"
+  ],
+  "invariants": [
+    "statusSuccessRequiresAllThreeJobs",
+    "unpushedCommitAlwaysRejected",
+    "missingShaEnforcedFromCutoff",
+    "checkFailClosedAndExitCode",
+    "countsNonNegative"
+  ],
+  "mutants": [
+    {
+      "id": "merge-group-status-ignores-fix-commits-failure",
+      "replace": {
+        "from": "else if (fixCommitsResult != \"success\") \"FailFixCommits\"",
+        "to": "else if (false) \"FailFixCommits\""
+      },
+      "expect": {
+        "violated_invariants": ["statusSuccessRequiresAllThreeJobs"],
+        "mbt": { "action": "checkMergeGroupStatus", "item": "status_verdict" }
+      }
+    },
+    {
+      "id": "unpushed-commit-passes-instead-of-fail",
+      "replace": {
+        "from": "else if (unpushedCount > 0) \"FailUnpushedCommit\"",
+        "to": "else if (unpushedCount > 0) \"Pass\""
+      },
+      "expect": {
+        "violated_invariants": ["unpushedCommitAlwaysRejected"],
+        "mbt": { "action": "checkReply", "item": "reply_verdict" }
+      }
+    },
+    {
+      "id": "missing-sha-after-cutoff-passes",
+      "replace": {
+        "from": "else if (sinceVerdict == \"Enforce\") \"FailMissingSha\"",
+        "to": "else if (sinceVerdict == \"Enforce\") \"Pass\""
+      },
+      "expect": {
+        "violated_invariants": ["missingShaEnforcedFromCutoff"],
+        "mbt": { "action": "checkReply", "item": "reply_verdict" }
+      }
+    },
+    {
+      "id": "api-error-passes-instead-of-fail-closed",
+      "replace": {
+        "from": "if (apiFailed) \"FailApiError\"",
+        "to": "if (apiFailed) \"Pass\""
+      },
+      "expect": {
+        "violated_invariants": ["checkFailClosedAndExitCode"],
+        "mbt": { "action": "checkOverall", "item": "check_verdict" }
+      }
+    },
+    {
+      "id": "negative-unread-threads-parse",
+      "replace": {
+        "from": "nondet unread_threads = COUNTS.oneOf()",
+        "to": "nondet unread_threads = Set(-1, 1, 2).oneOf()"
+      },
+      "expect": {
+        "violated_invariants": ["checkFailClosedAndExitCode", "countsNonNegative"],
+        "mbt": { "action": "checkOverall", "item": "parse" }
+      }
+    }
+  ]
+}

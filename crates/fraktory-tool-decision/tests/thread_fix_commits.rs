@@ -1,0 +1,104 @@
+//! Unit tests for `fraktory_tool_decision::workflow::thread_fix_commits`.
+
+use fraktory_tool_decision::{
+  local_gate::evidence::SinceVerdict,
+  workflow::thread_fix_commits::{
+    decide_check, decide_merge_group_status, decide_reply, starts_with_fix_word, CheckVerdict, MergeGroupStatusVerdict,
+    ReplyInput, ReplyVerdict,
+  },
+};
+
+#[test]
+fn merge_group_status_requires_all_three_jobs_to_succeed() {
+  assert_eq!(decide_merge_group_status(b"success", b"success", b"success"), MergeGroupStatusVerdict::Success);
+  assert!(decide_merge_group_status(b"success", b"success", b"success").is_success());
+
+  for bad in [b"failure".as_slice(), b"skipped", b"cancelled", b"", b"SUCCESS"] {
+    let pr_bad = decide_merge_group_status(bad, b"success", b"success");
+    assert_eq!(pr_bad, MergeGroupStatusVerdict::FailPrResolve);
+    assert!(!pr_bad.is_success());
+
+    let review_bad = decide_merge_group_status(b"success", bad, b"success");
+    assert_eq!(review_bad, MergeGroupStatusVerdict::FailReview);
+    assert!(!review_bad.is_success());
+
+    let fix_bad = decide_merge_group_status(b"success", b"success", bad);
+    assert_eq!(fix_bad, MergeGroupStatusVerdict::FailFixCommits);
+    assert!(!fix_bad.is_success());
+  }
+}
+
+#[test]
+fn reply_skips_unresolved_bot_and_non_fix_replies() {
+  let cases = [
+    ReplyInput::new(false, false, true, 0, 1, SinceVerdict::Enforce),
+    ReplyInput::new(true, true, true, 0, 1, SinceVerdict::Enforce),
+    ReplyInput::new(true, false, false, 0, 1, SinceVerdict::Enforce),
+  ];
+  for input in cases {
+    let verdict = decide_reply(input);
+    assert_eq!(verdict, ReplyVerdict::Skip);
+    assert!(verdict.allows());
+  }
+}
+
+#[test]
+fn reply_rejects_unpushed_commit_even_before_cutoff() {
+  for since in [SinceVerdict::Grandfathered, SinceVerdict::Enforce, SinceVerdict::InvalidTimestamp] {
+    let verdict = decide_reply(ReplyInput::new(true, false, true, 1, 1, since));
+    assert_eq!(verdict, ReplyVerdict::FailUnpushedCommit);
+    assert!(!verdict.allows());
+  }
+}
+
+#[test]
+fn reply_enforces_missing_sha_only_from_cutoff_and_fails_closed_on_invalid_timestamp() {
+  assert_eq!(decide_reply(ReplyInput::new(true, false, true, 0, 0, SinceVerdict::Grandfathered)), ReplyVerdict::Pass);
+  assert_eq!(
+    decide_reply(ReplyInput::new(true, false, true, 0, 0, SinceVerdict::Enforce)),
+    ReplyVerdict::FailMissingSha
+  );
+  assert_eq!(
+    decide_reply(ReplyInput::new(true, false, true, 0, 0, SinceVerdict::InvalidTimestamp)),
+    ReplyVerdict::FailInvalidTimestamp
+  );
+  assert_eq!(decide_reply(ReplyInput::new(true, false, true, 1, 0, SinceVerdict::Enforce)), ReplyVerdict::Pass);
+}
+
+#[test]
+fn check_verdict_is_fail_closed_and_maps_exit_codes() {
+  assert_eq!(decide_check(false, 0, 0), CheckVerdict::Pass);
+  assert!(decide_check(false, 0, 0).passes());
+  assert_eq!(decide_check(false, 0, 0).exit_code(), 0);
+
+  assert_eq!(decide_check(true, 0, 0), CheckVerdict::FailApiError);
+  assert_eq!(decide_check(true, 1, 1), CheckVerdict::FailApiError);
+  assert_eq!(decide_check(true, 0, 0).exit_code(), 2);
+
+  assert_eq!(decide_check(false, 1, 0), CheckVerdict::FailUnreadReplies);
+  assert_eq!(decide_check(false, 1, 2), CheckVerdict::FailUnreadReplies);
+  assert_eq!(decide_check(false, 1, 0).exit_code(), 1);
+
+  assert_eq!(decide_check(false, 0, 1), CheckVerdict::FailViolations);
+  assert_eq!(decide_check(false, 0, 1).exit_code(), 1);
+}
+
+#[test]
+fn starts_with_fix_word_matches_all_configured_prefixes_and_leading_whitespace() {
+  for body in [
+    "対応済み：1f667e72d で修正しました。",
+    "  \n\t対応しました（1f667e72d）",
+    "\u{3000}対処しました: 1f667e72d",
+    "修正済み（1f667e72d）",
+    "修正しました（1f667e72d）",
+    "直しました（1f667e72d）",
+  ] {
+    assert!(starts_with_fix_word(body.as_bytes()), "expected match for {body:?}");
+  }
+
+  for body in
+    ["確認しました（直さない）：既存仕様のため。", "これは対応済みではありません。", "", "   ", "fixed in 1f667e72d"]
+  {
+    assert!(!starts_with_fix_word(body.as_bytes()), "expected no match for {body:?}");
+  }
+}
