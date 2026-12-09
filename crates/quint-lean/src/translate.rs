@@ -15,6 +15,12 @@ mod action;
 mod collection;
 mod declaration;
 
+use fraktory_tool_decision::quint_lean::{
+  decide_let_binding, decide_record_match, decide_state_arg, decide_tuple_arity, decide_var_access, is_generated_name,
+  is_invariant_definition, is_valid_tuple_item_index, LetBindingVerdict, OpcodeCategory, QualifierKind,
+  RecordMatchVerdict, StateArgVerdict, TranslationMode, TupleSupportVerdict,
+};
+
 use crate::{
   ir::{Decl, Def, Expr, ExprKind, Ir, Ty},
   source_map::SourceMap,
@@ -30,19 +36,6 @@ pub(crate) struct Unsupported {
 
 pub(crate) type Translated<T> = Result<T, Unsupported>;
 
-/// What the state looks like where an expression is translated.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-  /// `pure val` and `pure def`: no state.
-  Pure,
-  /// `val` and `def`: the current state `σ`.
-  Read,
-  /// An action reachable from `step`: the current state `σ` and the next state `σ'`.
-  Step,
-  /// An action reachable from `init`: only the next state `σ'`.
-  Init,
-}
-
 #[derive(Clone, Debug)]
 struct Local {
   quint: String,
@@ -52,7 +45,7 @@ struct Local {
 
 #[derive(Clone, Debug)]
 struct Scope {
-  mode: Mode,
+  mode: TranslationMode,
   locals: Vec<Local>,
 }
 
@@ -80,10 +73,15 @@ impl Scope {
     }
   }
 
-  /// Binds a Quint name. When the name also occurs free in `outside` (the collection the binder ranges over, which
-  /// Lean puts under the binder), the Lean binder takes a fresh name so that it does not capture it.
+  /// Binds a Quint name. When the name collides with a generated Lean name or occurs free in `outside` (the
+  /// collection the binder ranges over, which Lean puts under the binder), the Lean binder takes a fresh name so that
+  /// it does not capture it.
   pub(crate) fn bind(&self, quint: &str, kind: Kind, outside: &[String]) -> (Scope, String) {
-    let lean = if outside.iter().any(|name| name == quint) { self.fresh() } else { ident(quint) };
+    let lean = if is_generated_name(quint.as_bytes()) || outside.iter().any(|name| name == quint) {
+      self.fresh()
+    } else {
+      ident(quint)
+    };
     let mut scope = self.clone();
     scope.locals.push(Local { quint: quint.to_string(), lean: lean.clone(), kind });
     (scope, lean)
@@ -106,14 +104,10 @@ struct RecordType {
   fields: Vec<(String, Ty)>,
 }
 
-/// The names the generated file declares besides the translated definitions.
-pub(crate) const GENERATED_NAMES: &[&str] =
-  &["State", "Init", "Next", "Reachable", "QMap", "QList", "QInt", "Init_exists_stmt"];
-
 /// How a top-level definition is used in Lean.
 #[derive(Clone, Debug)]
 struct Signature {
-  mode: Mode,
+  mode: TranslationMode,
   params: Vec<Ty>,
   result: Ty,
   /// Whether the definition has a `_defined` companion (its body can fail at run time).
@@ -124,11 +118,20 @@ struct Signature {
 pub(crate) fn invariants(ir: &Ir) -> Vec<String> {
   ir.modules
     .iter()
-    .filter(|module| module.name == ir.main)
-    .flat_map(|module| module.declarations.iter())
-    .filter_map(|decl| match decl {
-      | Decl::Def(def) if def.qualifier == "val" && ir.types.get(&def.id) == Some(&Ty::Bool) => Some(def.name.clone()),
-      | _ => None,
+    .flat_map(|module| {
+      let in_main = module.name == ir.main;
+      module.declarations.iter().filter_map(move |decl| match decl {
+        | Decl::Def(def)
+          if is_invariant_definition(
+            in_main,
+            QualifierKind::parse_bytes(def.qualifier.as_bytes()),
+            ir.types.get(&def.id) == Some(&Ty::Bool),
+          ) =>
+        {
+          Some(def.name.clone())
+        },
+        | _ => None,
+      })
     })
     .collect()
 }
@@ -271,10 +274,18 @@ impl<'a> Translator<'a> {
               fields.iter().any(|(actual_name, actual)| actual_name == name && self.ty_equiv(expected, actual))
             })
         });
-        match (matches.next(), matches.next()) {
-          | (Some((index, _)), None) => Ok(index),
-          | (Some(_), Some(_)) => Err(self.at(at, "同じ欄のレコード型が複数ある")),
-          | (None, _) => Err(self.at(at, "型の宣言のないレコード")),
+        let (first, count) = match (matches.next(), matches.next()) {
+          | (None, _) => (None, 0),
+          | (Some((index, _)), None) => (Some(index), 1),
+          | (Some(_), Some(_)) => (None, 2),
+        };
+        match decide_record_match(count) {
+          | RecordMatchVerdict::Unique => match first {
+            | Some(index) => Ok(index),
+            | None => Err(self.at(at, "型の宣言のないレコード")),
+          },
+          | RecordMatchVerdict::Ambiguous => Err(self.at(at, "同じ欄のレコード型が複数ある")),
+          | RecordMatchVerdict::Undeclared => Err(self.at(at, "型の宣言のないレコード")),
         }
       },
       | _ => Err(self.at(at, "レコードでない値の欄の参照")),
@@ -326,13 +337,17 @@ impl<'a> Translator<'a> {
       | Ty::Set(elem) => format!("Finset {}", wrap(&self.lean_ty(elem, at)?)),
       | Ty::List(elem) => format!("List {}", wrap(&self.lean_ty(elem, at)?)),
       | Ty::Map(key, value) => format!("QMap {} {}", wrap(&self.lean_ty(key, at)?), wrap(&self.lean_ty(value, at)?)),
-      | Ty::Tuple(members) if members.is_empty() => "Unit".to_string(),
-      | Ty::Tuple(members) if members.len() >= 2 => {
-        let members =
-          members.iter().map(|member| self.lean_ty(member, at).map(|ty| wrap(&ty))).collect::<Translated<Vec<_>>>()?;
-        format!("({})", members.join(" × "))
+      | Ty::Tuple(members) => match decide_tuple_arity(members.len()) {
+        | TupleSupportVerdict::Unit => "Unit".to_string(),
+        | TupleSupportVerdict::Product => {
+          let members = members
+            .iter()
+            .map(|member| self.lean_ty(member, at).map(|ty| wrap(&ty)))
+            .collect::<Translated<Vec<_>>>()?;
+          format!("({})", members.join(" × "))
+        },
+        | TupleSupportVerdict::UnsupportedSingleton => return Err(self.at(at, "要素が1つのタプル")),
       },
-      | Ty::Tuple(_) => return Err(self.at(at, "要素が1つのタプル")),
       | Ty::Oper(..) => return Err(self.at(at, "演算子を値として使うこと")),
       | Ty::Var(_) => return Err(self.at(at, "多相の型（型変数）")),
     })
@@ -400,10 +415,13 @@ impl<'a> Translator<'a> {
       return Ok(Term::value(format!("{}.{}", ident(&self.sums[*index].name), ident(label))));
     }
     if let Some((_, ty)) = self.vars.iter().find(|(var, _)| var == name) {
-      let state = match scope.mode {
-        | Mode::Read | Mode::Step => "σ",
-        | Mode::Pure => return Err(self.at(e.id, "pure の定義の中の状態変数")),
-        | Mode::Init => return Err(self.at(e.id, "init の中で今の状態を読むこと")),
+      let state = match decide_var_access(scope.mode) {
+        | StateArgVerdict::PassCurrentState => "σ",
+        | StateArgVerdict::ForbiddenReadInPure => return Err(self.at(e.id, "pure の定義の中の状態変数")),
+        | StateArgVerdict::ForbiddenReadInInit => return Err(self.at(e.id, "init の中で今の状態を読むこと")),
+        | StateArgVerdict::NoState | StateArgVerdict::ForbiddenActionAsExpr => {
+          return Err(self.at(e.id, "pure の定義の中の状態変数"));
+        },
       };
       let _ = ty;
       return Ok(Term::value(format!("{state}.{}", ident(name))));
@@ -411,7 +429,7 @@ impl<'a> Translator<'a> {
     let Some(signature) = self.signatures.get(name).cloned() else {
       return Err(self.at(e.id, &format!("名前 `{name}`")));
     };
-    if signature.mode == Mode::Step || signature.mode == Mode::Init {
+    if signature.mode.is_action() {
       return Err(self.at(e.id, "action を式として使うこと"));
     }
     if !signature.params.is_empty() {
@@ -421,13 +439,13 @@ impl<'a> Translator<'a> {
     self.call(name, &signature, state, Vec::new())
   }
 
-  fn state_arg(&self, callee: Mode, caller: Mode, at: u64) -> Translated<Option<&'static str>> {
-    match (callee, caller) {
-      | (Mode::Pure, _) => Ok(None),
-      | (Mode::Read, Mode::Read | Mode::Step) => Ok(Some("σ")),
-      | (Mode::Read, Mode::Pure) => Err(self.at(at, "pure の定義から状態を読む定義を呼ぶこと")),
-      | (Mode::Read, Mode::Init) => Err(self.at(at, "init の中で今の状態を読むこと")),
-      | _ => Err(self.at(at, "action を式として使うこと")),
+  fn state_arg(&self, callee: TranslationMode, caller: TranslationMode, at: u64) -> Translated<Option<&'static str>> {
+    match decide_state_arg(callee, caller) {
+      | StateArgVerdict::NoState => Ok(None),
+      | StateArgVerdict::PassCurrentState => Ok(Some("σ")),
+      | StateArgVerdict::ForbiddenReadInPure => Err(self.at(at, "pure の定義から状態を読む定義を呼ぶこと")),
+      | StateArgVerdict::ForbiddenReadInInit => Err(self.at(at, "init の中で今の状態を読むこと")),
+      | StateArgVerdict::ForbiddenActionAsExpr => Err(self.at(at, "action を式として使うこと")),
     }
   }
 
@@ -516,32 +534,38 @@ impl<'a> Translator<'a> {
         Ok(Term::prop(format!("¬{}", wrap(&operand.text))).with_defined(operand.defined))
       },
       | "ite" => self.ite(e, args, scope),
-      | "Set" | "contains" | "in" | "subseteq" | "union" | "intersect" | "exclude" | "size" | "map" | "filter"
-      | "forall" | "exists" | "to" | "Tup" | "item" | "Map" | "keys" | "get" | "set" | "put" | "List" | "length"
-      | "concat" | "nth" | "indices" | "foldl" | "Rec" | "field" => self.collection(e, opcode, args, scope),
-      | "matchVariant" => self.match_variant(e, args, scope),
-      | "with" | "fieldNames" => Err(self.at(e.id, "レコードの更新（with）・fieldNames")),
-      | "range" | "append" | "head" | "tail" | "slice" | "replaceAt" | "select" | "foldr" => {
-        Err(self.at(e.id, &format!("リストの演算子 `{opcode}`")))
-      },
-      | "variant" => Err(self.at(e.id, "型の宣言の外の variant")),
-      | "oneOf" => Err(self.at(e.id, "nondet の外の oneOf")),
-      | "fold" => Err(self.at(e.id, "集合の fold")),
-      | _ if self.constructors.contains_key(opcode) => {
-        let (index, label) = self.constructors[opcode].clone();
-        let [payload] =
-          <[Term; 1]>::try_from(self.values(args, scope)?).map_err(|_| self.at(e.id, "引数の数が違う構成子"))?;
-        let text = format!("{}.{} {}", ident(&self.sums[index].name), ident(&label), wrap(&payload.text));
-        Ok(Term::value(text).with_defined(payload.defined))
-      },
-      | _ => match self.signatures.get(opcode).cloned() {
-        | Some(signature) if signature.mode == Mode::Pure || signature.mode == Mode::Read => {
-          let state = self.state_arg(signature.mode, scope.mode, e.id)?;
-          let args = self.values(args, scope)?;
-          self.call(opcode, &signature, state, args)
+      | _ => match OpcodeCategory::classify_bytes(opcode.as_bytes()) {
+        | OpcodeCategory::Collection => self.collection(e, opcode, args, scope),
+        | OpcodeCategory::MatchVariant => self.match_variant(e, args, scope),
+        | OpcodeCategory::UnsupportedRecordOp => Err(self.at(e.id, "レコードの更新（with）・fieldNames")),
+        | OpcodeCategory::UnsupportedListOp => Err(self.at(e.id, &format!("リストの演算子 `{opcode}`"))),
+        | OpcodeCategory::UnsupportedVariant => Err(self.at(e.id, "型の宣言の外の variant")),
+        | OpcodeCategory::UnsupportedOneOf => Err(self.at(e.id, "nondet の外の oneOf")),
+        | OpcodeCategory::UnsupportedSetFold => Err(self.at(e.id, "集合の fold")),
+        | OpcodeCategory::Arithmetic
+        | OpcodeCategory::PartialArithmetic
+        | OpcodeCategory::Comparison
+        | OpcodeCategory::Logic
+        | OpcodeCategory::Conditional
+        | OpcodeCategory::UnsupportedActionOp
+        | OpcodeCategory::UserDefined => {
+          if let Some((index, label)) = self.constructors.get(opcode).cloned() {
+            let [payload] =
+              <[Term; 1]>::try_from(self.values(args, scope)?).map_err(|_| self.at(e.id, "引数の数が違う構成子"))?;
+            let text = format!("{}.{} {}", ident(&self.sums[index].name), ident(&label), wrap(&payload.text));
+            Ok(Term::value(text).with_defined(payload.defined))
+          } else {
+            match self.signatures.get(opcode).cloned() {
+              | Some(signature) if !signature.mode.is_action() => {
+                let state = self.state_arg(signature.mode, scope.mode, e.id)?;
+                let args = self.values(args, scope)?;
+                self.call(opcode, &signature, state, args)
+              },
+              | Some(_) => Err(self.at(e.id, "action を式として使うこと")),
+              | None => Err(self.at(e.id, &format!("演算子 `{opcode}`"))),
+            }
+          }
         },
-        | Some(_) => Err(self.at(e.id, "action を式として使うこと")),
-        | None => Err(self.at(e.id, &format!("演算子 `{opcode}`"))),
       },
     }
   }
@@ -632,7 +656,6 @@ impl<'a> Translator<'a> {
 
   fn reserved_binders(&self, outside: &[String]) -> Vec<String> {
     let mut reserved = outside.to_vec();
-    reserved.extend(GENERATED_NAMES.iter().map(|name| (*name).to_string()));
     for (name, signature) in &self.signatures {
       if signature.partial {
         reserved.push(format!("{name}_defined"));
@@ -701,7 +724,7 @@ impl<'a> Translator<'a> {
       return Err(self.at(e.id, "タプルでない値の item"));
     };
     let index: usize = index.parse().map_err(|_| self.at(e.id, "範囲の外の item"))?;
-    if index == 0 || index > members.len() {
+    if !is_valid_tuple_item_index(index, members.len()) {
       return Err(self.at(e.id, "範囲の外の item"));
     }
     let tuple = self.expr(tuple, scope)?.into_value();
@@ -765,8 +788,8 @@ impl<'a> Translator<'a> {
     scope: &Scope,
     translate_body: impl FnOnce(&mut Self, &Expr, &Scope) -> Translated<Term>,
   ) -> Translated<Term> {
-    match def.qualifier.as_str() {
-      | "val" | "pureval" => {
+    match decide_let_binding(QualifierKind::parse_bytes(def.qualifier.as_bytes()), false) {
+      | LetBindingVerdict::BindVal => {
         let bound = self.expr(&def.expr, scope)?;
         let (inner, binder) = scope.with(&def.name, bound.kind);
         let body = translate_body(self, body, &inner)?;
@@ -776,8 +799,10 @@ impl<'a> Translator<'a> {
         }
         Ok(Term { text: format!("let {binder} := {}; {}", bound.text, body.text), defined, kind: body.kind })
       },
-      | "nondet" => Err(self.at(e.id, "action の外の nondet")),
-      | _ => Err(self.at(e.id, "let で定義する演算子")),
+      | LetBindingVerdict::UnsupportedNondetOutsideAction | LetBindingVerdict::BindNondet => {
+        Err(self.at(e.id, "action の外の nondet"))
+      },
+      | LetBindingVerdict::UnsupportedLetOperator => Err(self.at(e.id, "let で定義する演算子")),
     }
   }
 }

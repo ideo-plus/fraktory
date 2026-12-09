@@ -238,7 +238,7 @@ pub(crate) fn run_verify_model() -> ExitCode {
     .ok()
     .filter(|value| !value.is_empty())
     .unwrap_or_else(|| DEFAULT_MAX_STEPS.to_owned());
-  let checks: [Vec<String>; 11] = [
+  let checks: [Vec<String>; 12] = [
     vec![
       "--max-steps".into(),
       max_steps.clone(),
@@ -309,6 +309,14 @@ pub(crate) fn run_verify_model() -> ExitCode {
       "--invariant".into(),
       "reqTraceInvariant".into(),
       "models/tooling/req_trace.qnt".into(),
+    ],
+    // quint_lean.qnt の手も直前の状態を読まないので、同じく1手で足りる。
+    vec![
+      "--max-steps".into(),
+      "1".into(),
+      "--invariant".into(),
+      "quintLeanInvariant".into(),
+      "models/tooling/quint_lean.qnt".into(),
     ],
   ];
   if github_actions && decided_jobs > 1 {

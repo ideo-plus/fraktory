@@ -1,0 +1,129 @@
+{
+  "spec": "models/tooling/quint_lean.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "quint_lean_mbt",
+  "verify_max_steps": 1,
+  "actions": [
+    "init",
+    "checkDefinitionMode",
+    "checkLetBinding",
+    "checkStateAndActionCall",
+    "checkTupleAndRecord",
+    "checkItfInvariant"
+  ],
+  "state_fields": [
+    "checked_mode",
+    "def_qualifier",
+    "def_in_init",
+    "def_in_step",
+    "def_in_main",
+    "def_is_bool",
+    "mode_verdict",
+    "mode_is_accepted",
+    "is_invariant",
+    "checked_let",
+    "let_qualifier",
+    "let_in_action",
+    "let_verdict",
+    "let_is_supported",
+    "checked_call",
+    "callee_mode",
+    "caller_mode",
+    "var_verdict",
+    "state_arg_verdict",
+    "state_arg_allowed",
+    "action_call_verdict",
+    "action_call_allowed",
+    "checked_shape",
+    "tuple_len",
+    "item_index",
+    "record_matches",
+    "tuple_verdict",
+    "tuple_is_supported",
+    "item_index_valid",
+    "record_verdict",
+    "record_is_unique",
+    "checked_itf",
+    "itf_has_next",
+    "itf_recorder_present",
+    "itf_recorder_value",
+    "itf_hold_at_end",
+    "itf_verdict",
+    "itf_emits_check"
+  ],
+  "invariants": [
+    "sharedActionRejected",
+    "nondetAllowedOnlyInAction",
+    "pureAndInitCannotReadState",
+    "singletonTupleUnsupported",
+    "itfMissingRecorderNeverEmits"
+  ],
+  "mutants": [
+    {
+      "id": "shared-action-accepted-as-init",
+      "replace": {
+        "from": "if (inInit and not(inStep)) \"Init\"",
+        "to": "if (inInit) \"Init\""
+      },
+      "expect": {
+        "violated_invariants": ["sharedActionRejected"],
+        "mbt": { "action": "checkDefinitionMode", "item": "mode_verdict" }
+      }
+    },
+    {
+      "id": "nondet-allowed-outside-action",
+      "replace": {
+        "from": "else if (qualifier == \"nondet\") (if (inAction) \"BindNondet\" else \"UnsupportedNondetOutsideAction\")",
+        "to": "else if (qualifier == \"nondet\") \"BindNondet\""
+      },
+      "expect": {
+        "violated_invariants": ["nondetAllowedOnlyInAction"],
+        "mbt": { "action": "checkLetBinding", "item": "let_verdict" }
+      }
+    },
+    {
+      "id": "unknown-mode-call-parse",
+      "replace": {
+        "from": "nondet callee = MODES.oneOf()",
+        "to": "nondet callee = Set(\"Unknown\", \"Pure\", \"Read\").oneOf()"
+      },
+      "expect": {
+        "violated_invariants": ["pureAndInitCannotReadState"],
+        "mbt": { "action": "checkStateAndActionCall", "item": "parse" }
+      }
+    },
+    {
+      "id": "init-allowed-to-read-state",
+      "replace": {
+        "from": "if (caller == \"Read\" or caller == \"Step\") \"PassCurrentState\"",
+        "to": "if (caller == \"Read\" or caller == \"Step\" or caller == \"Init\") \"PassCurrentState\""
+      },
+      "expect": {
+        "violated_invariants": ["pureAndInitCannotReadState"],
+        "mbt": { "action": "checkStateAndActionCall", "item": "var_verdict" }
+      }
+    },
+    {
+      "id": "singleton-tuple-marked-product",
+      "replace": {
+        "from": "else if (len == 1) \"UnsupportedSingleton\"",
+        "to": "else if (len == 1) \"Product\""
+      },
+      "expect": {
+        "violated_invariants": ["singletonTupleUnsupported"],
+        "mbt": { "action": "checkTupleAndRecord", "item": "tuple_verdict" }
+      }
+    },
+    {
+      "id": "missing-recorder-treated-as-true",
+      "replace": {
+        "from": "if (not(recorderPresent)) \"MissingRecorder\"",
+        "to": "if (not(recorderPresent)) \"ExpectTrue\""
+      },
+      "expect": {
+        "violated_invariants": ["itfMissingRecorderNeverEmits"],
+        "mbt": { "action": "checkItfInvariant", "item": "itf_verdict" }
+      }
+    }
+  ]
+}

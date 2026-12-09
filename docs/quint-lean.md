@@ -20,7 +20,7 @@ Quint のモデルを振る舞いの正本にし、モデルの不変条件と�
 | xtask | `xtask/src/quint_lean.rs`、`xtask/src/quint_lean/checks.rs` | `quint` と `lake` の呼び出し、ファイルの読み書き、対象のモデルの一覧（`SPECS`）、実行記録の種と手数、負の対照と変異の検査 |
 | 翻訳の本体 | `crates/quint-lean`（crate 名 `quint-lean`） | 中間表現の読み取り、Lean への訳、実行記録から照合の Lean を作る処理。入出力を持たない |
 
-`quint-lean` は、fraktory のほかの crate にも外部の crate にも依存しません。後で fraktor-rs の手書きの `Spec.lean` を置き換えるために、別のリポジトリへ切り出せる形にしてあります。JSON も自前で読みます。Quint の整数は上限がないので、数を `f64` や `i64` に通さず、字句のまま Lean に渡すためです。
+`quint-lean` は外部の crate には依存せず、Aeneas / Lean 4 で証明された純粋判定のみを `no_std` の `fraktory-tool-decision` crate から参照します（`crates/quint-lean/Cargo.toml` 参照）。JSON も自前で読みます。Quint の整数は上限がないので、数を `f64` や `i64` に通さず、字句のまま Lean に渡すためです。
 
 Lean の側のファイルは次のとおりです。
 

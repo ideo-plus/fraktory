@@ -5,4 +5,6 @@ edition = "2021"
 publish = false
 license.workspace = true
 
-# 外部の crate にも fraktory のほかの crate にも依存しない。後で別のリポジトリに切り出すため（docs/quint-lean.md）。
+# 外部の crate には依存せず、Aeneas/Lean 4 で証明された純粋判定のみを `fraktory-tool-decision` から参照する。
+[dependencies]
+fraktory-tool-decision = { path = "../fraktory-tool-decision" }

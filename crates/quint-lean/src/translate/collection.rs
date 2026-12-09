@@ -7,6 +7,8 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktory_tool_decision::quint_lean::{decide_tuple_arity, TupleSupportVerdict};
+
 use super::{collect_names, Scope, Translated, Translator};
 use crate::{
   ir::{Expr, ExprKind},
@@ -89,10 +91,10 @@ impl Translator<'_> {
       | "Tup" => {
         let members = self.values(args, scope)?;
         let defined = members.iter().flat_map(|member| member.defined.clone()).collect();
-        match members.len() {
-          | 0 => Ok(Term::value("()".to_string())),
-          | 1 => Err(self.at(e.id, "要素が1つのタプル")),
-          | _ => Ok(
+        match decide_tuple_arity(members.len()) {
+          | TupleSupportVerdict::Unit => Ok(Term::value("()".to_string())),
+          | TupleSupportVerdict::UnsupportedSingleton => Err(self.at(e.id, "要素が1つのタプル")),
+          | TupleSupportVerdict::Product => Ok(
             Term::value(format!("({})", members.iter().map(|m| m.text.clone()).collect::<Vec<_>>().join(", ")))
               .with_defined(defined),
           ),
