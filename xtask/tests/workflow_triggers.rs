@@ -878,3 +878,79 @@ fn wave6_ci_and_main_pr_ci_guardrails_hold_and_negative_controls_fail() {
   let bad_ci_cache = ci_yml.replace("prefix-key: \"v1-quint\"", "prefix-key: \"v1-check\"");
   assert!(check_ci_yml_guardrails(&bad_ci_cache).is_err(), "colliding rust-cache prefix-key must fail");
 }
+
+fn extract_qnt_block(src: &str, header: &str) -> Result<String, String> {
+  let lines: Vec<&str> = src.lines().collect();
+  let start = lines
+    .iter()
+    .position(|line| line.trim_start().starts_with(header))
+    .ok_or_else(|| format!("missing Quint definition starting with `{header}`"))?;
+  let mut block = vec![lines[start].trim().to_owned()];
+  for line in &lines[start + 1..] {
+    let trimmed = line.trim();
+    if trimmed.is_empty()
+      || trimmed.starts_with("//")
+      || trimmed.starts_with("pure ")
+      || trimmed.starts_with("val ")
+      || trimmed.starts_with("var ")
+      || trimmed.starts_with("action ")
+      || trimmed == "}"
+    {
+      break;
+    }
+    block.push(trimmed.to_owned());
+  }
+  Ok(block.join("\n"))
+}
+
+fn check_workflow_gate_veil_model_sync(workflow_qnt: &str, gate_veil_qnt: &str) -> Result<(), String> {
+  for header in [
+    "pure def veilBaseSource(",
+    "pure val VEIL_PATH_RELEVANT:",
+    "pure def veilDecision(",
+    "pure def gateResults(",
+    "pure def gatePasses(",
+    "pure val CI_CHECK_JOBS:",
+    "pure val CI_CHECK_DISPATCH_FILTERS:",
+    "pure def ciJobRuns(",
+    "val veilNoBaseRuns =",
+    "val veilOtherEventsRun =",
+    "val veilSkipNeedsNoRelevantChange =",
+    "val veilUnchangedSkips =",
+    "val gatePassesOnlyWhenAllSucceed =",
+    "val ciJobLeanOnlySkipsNonLean =",
+    "val ciJobMergeGroupSkipsQntMutants =",
+    "val ciJobWorkflowCallUnaffectedByDispatchFilter =",
+  ] {
+    let left = extract_qnt_block(workflow_qnt, header)?;
+    let right = extract_qnt_block(gate_veil_qnt, header)?;
+    if left != right {
+      return Err(format!(
+        "drift detected for `{header}`:\n--- workflow.qnt ---\n{left}\n--- workflow_gate_veil.qnt ---\n{right}"
+      ));
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn workflow_and_workflow_gate_veil_models_stay_in_sync() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
+  let workflow_qnt = fs::read_to_string(root.join("models/tooling/workflow.qnt")).expect("read workflow.qnt");
+  let gate_veil_qnt =
+    fs::read_to_string(root.join("models/tooling/workflow_gate_veil.qnt")).expect("read workflow_gate_veil.qnt");
+
+  check_workflow_gate_veil_model_sync(&workflow_qnt, &gate_veil_qnt).expect("shared Veil/Gate definitions must match");
+
+  // Negative controls: drifting VEIL_PATH_RELEVANT or gatePasses must be caught.
+  let drifted_veil = gate_veil_qnt.replace("\"crates/fraktory-tool-decision/src/lib.rs\" -> true,", "");
+  assert!(
+    check_workflow_gate_veil_model_sync(&workflow_qnt, &drifted_veil).is_err(),
+    "drifted VEIL_PATH_RELEVANT must fail sync check"
+  );
+  let drifted_gate = gate_veil_qnt.replace("results.length() == 7", "results.length() == 6");
+  assert!(
+    check_workflow_gate_veil_model_sync(&workflow_qnt, &drifted_gate).is_err(),
+    "drifted gatePasses must fail sync check"
+  );
+}

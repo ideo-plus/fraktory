@@ -4,7 +4,7 @@
 //! makes the decisions (`workflow`); these functions only read git and the arguments, and render.
 //!
 //! - `ci-checkout pull-request <base> <head>` and `ci-checkout merge-group <base> <head>`: whether the checkout is
-//!   the commit that the event names (`ci.yml`, job `Rust and Quint`).
+//!   the commit that the event names (`ci.yml`, job `Rust checks`).
 //! - `lean-changes <event> <PR base> <merge group base> <commit before the push>`: whether the job `Lean proofs`
 //!   runs the Lean checks; writes `changed=true` or `changed=false` (`ci.yml`).
 //! - `veil-changes <event> <PR base> <merge group base> <commit before the push>`: whether the job
