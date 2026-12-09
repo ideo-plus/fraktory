@@ -1,5 +1,6 @@
 //! Acceptance and rejection, and the properties of `parse` and `Display` for `FidelityMode`.
 
+use crate::byte_inputs::{any_byte_input, invalid_utf8_bytes};
 use crate::name_mutation::mutated_name;
 use fraktory_domain::attractor::{FidelityMode, ParseFidelityModeError};
 use proptest::prelude::*;
@@ -72,6 +73,47 @@ proptest! {
   #[test]
   fn parse_does_not_panic_on_any_text(text in any::<String>()) {
     let _ = FidelityMode::parse(&text);
+  }
+
+  // [utest->req~attractor-fidelity-mode-names~2]
+  #[test]
+  fn parse_bytes_matches_parse_on_any_utf8_text(
+    text in prop_oneof![
+      Just(String::new()),
+      any::<String>(),
+      proptest::sample::select(NAMES.to_vec()).prop_map(String::from),
+      mutated_name(&NAMES),
+    ],
+  ) {
+    prop_assert_eq!(FidelityMode::parse_bytes(text.as_bytes()), FidelityMode::parse(&text));
+  }
+
+  // [utest->req~attractor-fidelity-mode-names~2]
+  #[test]
+  fn parse_bytes_does_not_panic_on_any_bytes(bytes in any_byte_input(&NAMES)) {
+    let parsed = FidelityMode::parse_bytes(&bytes);
+    if bytes.is_empty() {
+      prop_assert_eq!(parsed, Err(ParseFidelityModeError::Empty));
+    } else if let Ok(mode) = parsed {
+      prop_assert_eq!(mode.as_bytes(), bytes.as_slice());
+    }
+  }
+
+  // [utest->req~attractor-fidelity-mode-names~2]
+  #[test]
+  fn parse_bytes_rejects_non_utf8_bytes(bytes in invalid_utf8_bytes(&NAMES)) {
+    prop_assert_eq!(FidelityMode::parse_bytes(&bytes), Err(ParseFidelityModeError::UnlistedName));
+  }
+
+  // [utest->req~attractor-fidelity-mode-names~2]
+  #[test]
+  fn as_bytes_as_str_and_display_round_trip(mode in any_fidelity_mode()) {
+    prop_assert_eq!(mode.as_bytes(), mode.as_str().as_bytes());
+    prop_assert_eq!(mode.to_string(), mode.as_str());
+    prop_assert_eq!(FidelityMode::parse_bytes(mode.as_bytes()), Ok(mode));
+    prop_assert_eq!(FidelityMode::parse_bytes(mode.as_str().as_bytes()), Ok(mode));
+    prop_assert_eq!(FidelityMode::parse_bytes(mode.to_string().as_bytes()), Ok(mode));
+    prop_assert_eq!(FidelityMode::parse(mode.as_str()), Ok(mode));
   }
 }
 

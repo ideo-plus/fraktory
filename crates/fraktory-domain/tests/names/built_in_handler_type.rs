@@ -1,5 +1,6 @@
 //! Acceptance and rejection, and the properties of `parse` and `Display` for `BuiltInHandlerType`.
 
+use crate::byte_inputs::{any_byte_input, invalid_utf8_bytes};
 use crate::name_mutation::mutated_name;
 use fraktory_domain::attractor::{BuiltInHandlerType, ParseBuiltInHandlerTypeError};
 use proptest::prelude::*;
@@ -88,6 +89,47 @@ proptest! {
   #[test]
   fn parse_does_not_panic_on_any_text(text in any::<String>()) {
     let _ = BuiltInHandlerType::parse(&text);
+  }
+
+  // [utest->req~attractor-built-in-handler-type-names~2]
+  #[test]
+  fn parse_bytes_matches_parse_on_any_utf8_text(
+    text in prop_oneof![
+      Just(String::new()),
+      any::<String>(),
+      proptest::sample::select(NAMES.to_vec()).prop_map(String::from),
+      mutated_name(&NAMES),
+    ],
+  ) {
+    prop_assert_eq!(BuiltInHandlerType::parse_bytes(text.as_bytes()), BuiltInHandlerType::parse(&text));
+  }
+
+  // [utest->req~attractor-built-in-handler-type-names~2]
+  #[test]
+  fn parse_bytes_does_not_panic_on_any_bytes(bytes in any_byte_input(&NAMES)) {
+    let parsed = BuiltInHandlerType::parse_bytes(&bytes);
+    if bytes.is_empty() {
+      prop_assert_eq!(parsed, Err(ParseBuiltInHandlerTypeError::Empty));
+    } else if let Ok(handler) = parsed {
+      prop_assert_eq!(handler.as_bytes(), bytes.as_slice());
+    }
+  }
+
+  // [utest->req~attractor-built-in-handler-type-names~2]
+  #[test]
+  fn parse_bytes_rejects_non_utf8_bytes(bytes in invalid_utf8_bytes(&NAMES)) {
+    prop_assert_eq!(BuiltInHandlerType::parse_bytes(&bytes), Err(ParseBuiltInHandlerTypeError::UnlistedName));
+  }
+
+  // [utest->req~attractor-built-in-handler-type-names~2]
+  #[test]
+  fn as_bytes_as_str_and_display_round_trip(handler in any_built_in_handler_type()) {
+    prop_assert_eq!(handler.as_bytes(), handler.as_str().as_bytes());
+    prop_assert_eq!(handler.to_string(), handler.as_str());
+    prop_assert_eq!(BuiltInHandlerType::parse_bytes(handler.as_bytes()), Ok(handler));
+    prop_assert_eq!(BuiltInHandlerType::parse_bytes(handler.as_str().as_bytes()), Ok(handler));
+    prop_assert_eq!(BuiltInHandlerType::parse_bytes(handler.to_string().as_bytes()), Ok(handler));
+    prop_assert_eq!(BuiltInHandlerType::parse(handler.as_str()), Ok(handler));
   }
 }
 

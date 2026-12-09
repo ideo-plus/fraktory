@@ -124,6 +124,90 @@ fn is_valid_spelling(text: &str) -> bool {
   unit.len() < text.len() && UNITS.iter().any(|(name, _)| *name == unit)
 }
 
+fn invalid_utf8_fragment() -> impl Strategy<Value = Vec<u8>> {
+  prop_oneof![
+    Just(vec![0xff]),
+    Just(vec![0xfe]),
+    Just(vec![0xc0, 0xaf]),
+    Just(vec![0xc1, 0xbf]),
+    Just(vec![0xf5, 0x80, 0x80, 0x80]),
+    Just(vec![0xed, 0xa0, 0x80]),
+    Just(vec![0x80]),
+    Just(vec![0xc2]),
+    Just(vec![0xe0, 0xa0]),
+    Just(vec![0xf0, 0x90, 0x80]),
+  ]
+}
+
+fn control_or_whitespace_byte() -> impl Strategy<Value = u8> {
+  prop_oneof![Just(0x00), Just(0x01), Just(b'\t'), Just(b'\n'), Just(b'\r'), Just(b' '), Just(0x7f),]
+}
+
+/// Raw byte sequences that fail `core::str::from_utf8`, including valid timeout spellings corrupted with non-UTF-8
+/// bytes and long inputs.
+fn invalid_utf8_bytes() -> impl Strategy<Value = Vec<u8>> {
+  let surrounding_random = (
+    proptest::collection::vec(any::<u8>(), 0..=32),
+    invalid_utf8_fragment(),
+    proptest::collection::vec(any::<u8>(), 0..=32),
+  )
+    .prop_map(|(mut prefix, fragment, suffix)| {
+      prefix.extend_from_slice(&fragment);
+      prefix.extend_from_slice(&suffix);
+      prefix
+    });
+
+  let corrupted_spelling =
+    (valid_spelling(), invalid_utf8_fragment(), any::<Index>()).prop_map(|(spelling, fragment, index)| {
+      let mut bytes = spelling.text().into_bytes();
+      let at = index.index(bytes.len() + 1);
+      bytes.splice(at..at, fragment);
+      bytes
+    });
+
+  let long_invalid =
+    (proptest::collection::vec(any::<u8>(), 128..=1024), invalid_utf8_fragment()).prop_map(|(mut prefix, fragment)| {
+      prefix.extend_from_slice(&fragment);
+      prefix
+    });
+
+  prop_oneof![surrounding_random, corrupted_spelling, long_invalid]
+    .prop_filter("偶然に有効な UTF-8 になった", |bytes| core::str::from_utf8(bytes).is_err())
+}
+
+/// Arbitrary byte sequences mixed with valid/broken timeout spellings, NUL/control/whitespace-padded spellings, long
+/// inputs, and invalid UTF-8 sequences.
+fn any_byte_input() -> impl Strategy<Value = Vec<u8>> {
+  let padded_spelling =
+    (valid_spelling(), control_or_whitespace_byte(), any::<bool>()).prop_map(|(spelling, byte, at_start)| {
+      let mut bytes = spelling.text().into_bytes();
+      if at_start {
+        bytes.insert(0, byte);
+      } else {
+        bytes.push(byte);
+      }
+      bytes
+    });
+
+  let long_zero_prefixed = (unit_index(), 128_usize..=1024).prop_map(|(unit, zeros)| {
+    let mut bytes = vec![b'0'; zeros];
+    bytes.push(b'1');
+    bytes.extend_from_slice(UNITS[unit].0.as_bytes());
+    bytes
+  });
+
+  prop_oneof![
+    Just(Vec::new()),
+    proptest::collection::vec(any::<u8>(), 0..=64),
+    proptest::collection::vec(any::<u8>(), 128..=1024),
+    valid_spelling().prop_map(|spelling| spelling.text().into_bytes()),
+    broken_spelling().prop_map(|(text, _)| text.into_bytes()),
+    padded_spelling,
+    long_zero_prefixed,
+    invalid_utf8_bytes(),
+  ]
+}
+
 // [utest->req~attractor-timeout-millis~1]
 #[test]
 fn accepted_spellings_hold_their_millis() {
@@ -329,5 +413,53 @@ proptest! {
   #[test]
   fn parse_does_not_panic_on_any_text(text in any::<String>()) {
     let _ = Timeout::parse(&text);
+  }
+
+  // [utest->req~attractor-timeout-syntax~2]
+  // [utest->req~attractor-timeout-millis~1]
+  // [utest->req~attractor-timeout-overflow~1]
+  /// T7
+  #[test]
+  fn parse_bytes_and_parse_millis_bytes_match_parse_on_any_utf8_text(
+    text in prop_oneof![
+      Just(String::new()),
+      any::<String>(),
+      valid_spelling().prop_map(|spelling| spelling.text()),
+      broken_spelling().prop_map(|(text, _)| text),
+    ],
+  ) {
+    let parsed = Timeout::parse(&text);
+    prop_assert_eq!(Timeout::parse_bytes(text.as_bytes()), parsed);
+    prop_assert_eq!(Timeout::parse_millis_bytes(text.as_bytes()), parsed.map(|timeout| timeout.millis().get()));
+  }
+
+  // [utest->req~attractor-timeout-syntax~2]
+  /// T8
+  #[test]
+  fn parse_bytes_does_not_panic_on_any_bytes(bytes in any_byte_input()) {
+    let parsed = Timeout::parse_bytes(&bytes);
+    let millis = Timeout::parse_millis_bytes(&bytes);
+    prop_assert_eq!(parsed.map(|timeout| timeout.millis().get()), millis);
+    if bytes.is_empty() {
+      prop_assert_eq!(parsed, Err(ParseTimeoutError::Empty));
+    }
+  }
+
+  // [utest->req~attractor-timeout-syntax~2]
+  /// T9
+  #[test]
+  fn parse_bytes_rejects_non_utf8_bytes(bytes in invalid_utf8_bytes()) {
+    prop_assert!(Timeout::parse_bytes(&bytes).is_err());
+    prop_assert!(Timeout::parse_millis_bytes(&bytes).is_err());
+  }
+
+  // [utest->req~attractor-timeout-display~2]
+  /// T10
+  #[test]
+  fn display_round_trips_through_parse_bytes_and_parse_millis_bytes(millis in millis_with_every_unit()) {
+    let timeout = Timeout::new(millis);
+    let written = timeout.to_string();
+    prop_assert_eq!(Timeout::parse_bytes(written.as_bytes()), Ok(timeout));
+    prop_assert_eq!(Timeout::parse_millis_bytes(written.as_bytes()), Ok(millis.get()));
   }
 }
