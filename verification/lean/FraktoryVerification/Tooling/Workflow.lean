@@ -1291,4 +1291,275 @@ theorem dailyRecoveryClosesExisting
   rw [hapi, htrace, hspec, hopen]
   simp
 
+/-! ### Wave 6: CI check 強化・concurrency・1-running + 1-pending・第 1 親検証・80% マージン（#148） -/
+
+private theorem contains_line_loop_spec (lines target : Slice Std.U8) (start : Std.Usize)
+    (hs : start.val ≤ lines.length) :
+    workflow.checkout.contains_line_loop lines target start ⦃ _ => True ⦄ := by
+  unfold workflow.checkout.contains_line_loop
+  apply loop.spec_decr_nat (fun (s : Std.Usize) => lines.length + 1 - s.val)
+    (fun (s : Std.Usize) => s.val ≤ lines.length)
+  · intro s hs'
+    unfold workflow.checkout.contains_line_loop.body
+    step*
+  · exact hs
+
+@[step]
+private theorem contains_line_spec (lines target : Slice Std.U8) :
+    workflow.checkout.contains_line lines target ⦃ _ => True ⦄ :=
+  contains_line_loop_spec lines target 0#usize (by simp)
+
+/-- `merge_group_first_parent` は panic せず、base と head がどちらも空でなく checkout が head と一致するときだけ `true` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `groupFirstParentNeedsBaseInChain` -/
+theorem groupFirstParentNeedsBaseInChain (checkout base head first_parents : Slice Std.U8) :
+    workflow.checkout.merge_group_first_parent checkout base head first_parents ⦃ b =>
+      b = true → base.length ≠ 0 ∧ head.length ≠ 0 ∧ checkout.val = head.val ⦄ := by
+  unfold workflow.checkout.merge_group_first_parent
+  step as ⟨ b0, hb0 ⟩
+  split
+  · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+  · rename_i hne0
+    step with groupHeadNeedsSameCommit as ⟨ b1, hb1 ⟩
+    split
+    · rename_i hb1t
+      step as ⟨ _, _ ⟩
+      have hgh := hb1.mp hb1t
+      exact ⟨by scalar_tac, hgh.1, hgh.2⟩
+    · simp only [WP.spec_ok, reduceCtorEq, false_implies]
+
+private def PullRequestBytes : List Std.U8 :=
+  [112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8, 117#u8, 101#u8, 115#u8, 116#u8]
+
+private def SynchronizeBytes : List Std.U8 :=
+  [115#u8, 121#u8, 110#u8, 99#u8, 104#u8, 114#u8, 111#u8, 110#u8, 105#u8, 122#u8, 101#u8]
+
+/-- `pull_request` の 12 バイト（ASCII）。 -/
+def PullRequestEvent (event : Slice Std.U8) : Prop := event.val = PullRequestBytes
+
+/-- `synchronize` の 11 バイト（ASCII）。 -/
+def SynchronizeAction (action : Slice Std.U8) : Prop := action.val = SynchronizeBytes
+
+/-- `main-pr-ci.yml`: `merge_group` は `action` や `run_attempt` に関わらず必ず `MainPrCiMergeGroup` に入り、`cancel-in-progress = false`。
+
+Quint: `models/tooling/workflow.qnt` の `mainPrCiMergeGroupNeverCancels` -/
+theorem mainPrCiMergeGroupNeverCancels (event action : Slice Std.U8) (run_attempt : Std.U32)
+    (hmg : MergeGroup event) :
+    workflow.ci_check.decide.decide_main_pr_ci_concurrency event action run_attempt ⦃ d =>
+      d.group = workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.MainPrCiMergeGroup ∧
+      d.cancel_in_progress = false ⦄ := by
+  unfold workflow.ci_check.decide.decide_main_pr_ci_concurrency
+    workflow.ci_check.concurrency_decision.ConcurrencyDecision.new
+  step as ⟨ s, hs ⟩
+  step as ⟨ is_pr, his_pr ⟩
+  have hnot_pr : is_pr = false := by
+    cases h : is_pr
+    · rfl
+    · exfalso
+      have h1 : event.val = s.val := his_pr.mp h
+      rw [hmg] at h1
+      have h2 : MergeGroupBytes ≠ s.val := by
+        rw [hs]
+        decide
+      exact h2 h1
+  rw [hnot_pr]
+  simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+  step as ⟨ s1, hs1 ⟩
+  step as ⟨ b, hb ⟩
+  have hbm : b = true := by
+    apply hb.mpr
+    rw [hmg, hs1]
+    rfl
+  rw [hbm]
+  simp only [↓reduceIte, bind_ok, WP.spec_ok, and_self]
+
+/-- `main-pr-ci.yml`: `cancel-in-progress` は `pull_request` かつ `synchronize` のときだけ `true`。
+
+Quint: `models/tooling/workflow.qnt` の `mainPrCiCancelOnlyOnPrSynchronize` -/
+theorem mainPrCiCancelOnlyOnPrSynchronize (event action : Slice Std.U8) (run_attempt : Std.U32) :
+    workflow.ci_check.decide.decide_main_pr_ci_concurrency event action run_attempt ⦃ d =>
+      d.cancel_in_progress = true ↔ PullRequestEvent event ∧ SynchronizeAction action ⦄ := by
+  unfold workflow.ci_check.decide.decide_main_pr_ci_concurrency
+    workflow.ci_check.concurrency_decision.ConcurrencyDecision.new
+    PullRequestEvent SynchronizeAction
+  step as ⟨ s, hs ⟩
+  step as ⟨ is_pr, his_pr ⟩
+  cases hpr : is_pr
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+    step as ⟨ s1, _ ⟩
+    step as ⟨ b, _ ⟩
+    cases b <;> simp only [↓reduceIte, Bool.false_eq_true, bind_ok, WP.spec_ok, false_iff, not_and]
+    · intro hev _
+      have htrue : is_pr = true := his_pr.mpr (by rw [hev, hs]; rfl)
+      rw [hpr] at htrue
+      exact Bool.noConfusion htrue
+    · intro hev _
+      have htrue : is_pr = true := his_pr.mpr (by rw [hev, hs]; rfl)
+      rw [hpr] at htrue
+      exact Bool.noConfusion htrue
+  · simp only [↓reduceIte]
+    step as ⟨ s_sync, hs_sync ⟩
+    step as ⟨ cancel, hcancel ⟩
+    step as ⟨ s1, _ ⟩
+    step as ⟨ b, _ ⟩
+    have hev : event.val = PullRequestBytes := by
+      have h1 := his_pr.mp hpr
+      rw [h1, hs]
+      rfl
+    have hact : cancel = true ↔ action.val = SynchronizeBytes := by
+      constructor
+      · intro hc
+        have h1 := hcancel.mp hc
+        rw [h1, hs_sync]
+        rfl
+      · intro ha
+        apply hcancel.mpr
+        rw [ha, hs_sync]
+        rfl
+    cases b
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      split <;> simp only [bind_ok, WP.spec_ok, hact, hev, true_and]
+    · simp only [↓reduceIte, bind_ok, WP.spec_ok, hact, hev, true_and]
+
+/-- `ci.yml`: 他ワークフロー（`workflow_call` 等、`workflow_is_ci = false`）からは必ず `CiIsolatedRun` かつ `cancel-in-progress = false` で干渉しない。
+
+Quint: `models/tooling/workflow.qnt` の `ciWorkflowCallNeverInterferes` -/
+theorem ciWorkflowCallNeverInterferes (event action : Slice Std.U8) (ref_is_main : Bool) (run_attempt : Std.U32) :
+    workflow.ci_check.decide.decide_ci_concurrency false event ref_is_main action run_attempt ⦃ d =>
+      d.group = workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun ∧
+      d.cancel_in_progress = false ⦄ := by
+  unfold workflow.ci_check.decide.decide_ci_concurrency
+    workflow.ci_check.concurrency_decision.ConcurrencyDecision.new
+  simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, and_self]
+
+/-- `ci.yml` `ci-push-main`（GitHub Actions 1-running + 1-pending 仕様）:
+実行中の先頭 1 本（`state.running = some r`）は新しい push が到着しても決してキャンセルされず、最新 1 本が `pending` に入る。
+
+Quint: `models/tooling/workflow.qnt` の `ciPushMainNeverCancelsRunning` -/
+theorem ciPushMainNeverCancelsRunning
+    (state : workflow.ci_check.push_main_queue_state.PushMainQueueState)
+    (r incoming : Std.U32) (hrun : state.running = some r) :
+    workflow.ci_check.decide.enqueue_push_main state incoming ⦃ next =>
+      next.running = some r ∧ next.pending = some incoming ⦄ := by
+  unfold workflow.ci_check.decide.enqueue_push_main
+    workflow.ci_check.push_main_queue_state.PushMainQueueState.new
+  rw [hrun]
+  cases state.pending
+  · simp only [WP.spec_ok, and_self]
+  · by_cases hlt : state.replaced_count < core.num.U32.MAX
+    · simp only [hlt, ↓reduceIte]
+      have hlt_nat : state.replaced_count.val < Std.U32.max := by
+        have h : state.replaced_count.val < 4294967295 := by simpa [core.num.U32.MAX, Std.U32.rMax] using hlt
+        scalar_tac
+      step*
+    · simp only [hlt, ↓reduceIte, bind_ok, WP.spec_ok, and_self]
+
+/-- `ci.yml` `ci-push-main`（GitHub Actions 1-running + 1-pending 仕様）:
+実行中 1 本かつ待機中 1 本のときに 3 本目の push が到着すると、先頭 1 本は維持され、中間の pending が置換されて `replaced_count` が 1 増える。
+
+Quint: `models/tooling/workflow.qnt` の `ciPushMainReplacesPendingOnThirdPush` -/
+theorem ciPushMainReplacesPendingOnThirdPush
+    (state : workflow.ci_check.push_main_queue_state.PushMainQueueState)
+    (r p incoming : Std.U32)
+    (hrun : state.running = some r) (hpend : state.pending = some p)
+    (hlt : state.replaced_count.val < Std.U32.max) :
+    workflow.ci_check.decide.enqueue_push_main state incoming ⦃ next =>
+      next.running = some r ∧ next.pending = some incoming ∧
+      next.replaced_count.val = state.replaced_count.val + 1 ⦄ := by
+  unfold workflow.ci_check.decide.enqueue_push_main
+    workflow.ci_check.push_main_queue_state.PushMainQueueState.new
+  rw [hrun, hpend]
+  have hlt' : state.replaced_count < core.num.U32.MAX := by
+    have h : state.replaced_count.val < 4294967295 := by scalar_tac
+    simpa [core.num.U32.MAX, Std.U32.rMax] using h
+  simp only [hlt', ↓reduceIte]
+  step*
+
+/-- `ci-push-main` の実行完了時は待機中の run を `running` に昇格させ `pending` を空にする。 -/
+theorem ciFinishPushMainPromotesPending
+    (state : workflow.ci_check.push_main_queue_state.PushMainQueueState) :
+    workflow.ci_check.decide.finish_push_main state ⦃ next =>
+      next.running = state.pending ∧ next.pending = none ∧ next.replaced_count = state.replaced_count ⦄ := by
+  unfold workflow.ci_check.decide.finish_push_main
+    workflow.ci_check.push_main_queue_state.PushMainQueueState.new
+  simp only [WP.spec_ok, and_self]
+
+/-- `syn-check-guard`: `syn-check:` 抑制コメントを検知した場合は無条件で `SuppressionForbidden` を返し通過させない。
+
+Quint: `models/tooling/workflow.qnt` の `synCheckSuppressionAlwaysFails` -/
+theorem synCheckSuppressionAlwaysFails
+    (plan : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan)
+    (base_commit_exists base_script_exists : Bool)
+    (base_violations head_violations : Std.U32) :
+    workflow.ci_check.decide.decide_syn_check_guard
+      true plan base_commit_exists base_script_exists base_violations head_violations ⦃ v =>
+      v = workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.SuppressionForbidden ∧
+      workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.passes v = ok false ⦄ := by
+  unfold workflow.ci_check.decide.decide_syn_check_guard
+    workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.passes
+  simp only [↓reduceIte, WP.spec_ok, and_self]
+
+/-- `syn-check-guard`: `pull_request` / `merge_group` 等で base が欠落（`MissingBase`）した場合は Fail Closed で通過させない。
+
+Quint: `models/tooling/workflow.qnt` の `synCheckPrAndMergeGroupRequireBase` -/
+theorem synCheckPrAndMergeGroupRequireBase
+    (base_commit_exists base_script_exists : Bool)
+    (base_violations : Std.U32) :
+    workflow.ci_check.decide.decide_syn_check_guard
+      false workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.MissingBase
+      base_commit_exists base_script_exists base_violations 0#u32 ⦃ v =>
+      v = workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBase ∧
+      workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.passes v = ok false ⦄ := by
+  unfold workflow.ci_check.decide.decide_syn_check_guard
+    workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.passes
+  have h0 : ¬ (0#u32 > 0#u32) := by scalar_tac
+  simp only [Bool.false_eq_true, h0, ↓reduceIte, WP.spec_ok, and_self]
+
+/-- `elapsed_seconds` は panic せず、`finished_at ≥ started_at` なら差を、逆転時は 0 を返す。 -/
+theorem elapsed_seconds_spec (started_at finished_at : Std.U64) :
+    workflow.ci_check.decide.elapsed_seconds started_at finished_at ⦃ r =>
+      (finished_at.val ≥ started_at.val → r.val = finished_at.val - started_at.val) ∧
+      (finished_at.val < started_at.val → r.val = 0) ⦄ := by
+  unfold workflow.ci_check.decide.elapsed_seconds
+  split
+  · rename_i hge
+    step as ⟨ d, hd ⟩
+    exact ⟨fun _ => hd, fun hlt => absurd hge (by scalar_tac)⟩
+  · rename_i hlt
+    simp only [WP.spec_ok]
+    exact ⟨fun hge => absurd hge (by scalar_tac), fun _ => rfl⟩
+
+/-- 80% タイムアウト枠マージン警告: `0 < timeout_minutes` かつオーバーフローしない範囲で、経過秒数が `timeout_minutes * 48` 秒（80%）を厳密に超えた場合だけ `true` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `timeMarginExceedsOnlyAboveEightyPercent` -/
+theorem timeMarginExceedsOnlyAboveEightyPercent (elapsed_secs timeout_minutes : Std.U64)
+    (hpos : 0 < timeout_minutes.val) (hbound : timeout_minutes.val ≤ Std.U64.rMax / 48) :
+    workflow.ci_check.decide.exceeds_time_margin elapsed_secs timeout_minutes ⦃ b =>
+      b = true ↔ elapsed_secs.val > timeout_minutes.val * 48 ⦄ := by
+  unfold workflow.ci_check.decide.exceeds_time_margin
+  have hne : ¬ (timeout_minutes = 0#u64) := by
+    intro h0
+    rw [h0] at hpos
+    exact Nat.lt_irrefl 0 hpos
+  simp only [hne, ↓reduceIte]
+  step as ⟨ q, hq ⟩
+  have hnot_gt : ¬ (timeout_minutes > q) := by
+    have hqval : q.val = Std.U64.rMax / 48 := by
+      simpa [core.num.U64.MAX] using hq
+    intro hgt
+    have hgt' : timeout_minutes.val > Std.U64.rMax / 48 := by
+      rw [← hqval]
+      exact hgt
+    exact Nat.not_le_of_gt hgt' hbound
+  simp only [hnot_gt, ↓reduceIte]
+  have hmul_le : timeout_minutes.val * 48 ≤ Std.U64.rMax := by
+    have h1 := Nat.mul_le_mul_right 48 hbound
+    exact Nat.le_trans h1 (Nat.div_mul_le_self Std.U64.rMax 48)
+  step as ⟨ limit, hlimit ⟩
+  · have h : timeout_minutes.val * 48 ≤ 18446744073709551615 := by simpa [Std.U64.rMax] using hmul_le
+    scalar_tac
+  · rw [decide_eq_true_eq]
+    change limit.val < elapsed_secs.val ↔ timeout_minutes.val * 48 < elapsed_secs.val
+    rw [hlimit]
+
 end fraktory_tool_decision.Workflow

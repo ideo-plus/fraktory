@@ -26,9 +26,8 @@ if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$parents" != "$BASE_SHA"$'\n'"$HEAD_S
 fi
 "#;
 
-/// `ci.yml`, step `Verify merge group head`.
+/// `ci.yml`, step `Verify merge group head` (with first-parent chain verification).
 const GROUP_HEAD: &str = r#"checkout_sha=$(git rev-parse --verify HEAD)
-# Parents depend on the merge method and on queue grouping, so only log them.
 parents=$(git cat-file commit "$checkout_sha" | awk '
   /^$/ { body = 1 }
   !body && /^parent / { print $2 }
@@ -37,6 +36,12 @@ printf 'Checkout SHA: %s\nCheckout parents:\n%s\nEvent base SHA: %s\nEvent head 
   "$checkout_sha" "$parents" "$BASE_SHA" "$HEAD_SHA"
 if [[ -z "$HEAD_SHA" || "$checkout_sha" != "$HEAD_SHA" ]]; then
   echo '::error::The checkout is not the merge group head.'
+  exit 1
+fi
+first_parents=$(git rev-list --first-parent --skip=1 HEAD)
+printf 'First parent: %s\n' "$(head -n 1 <<< "$first_parents")"
+if [[ -z "$BASE_SHA" ]] || ! grep -qx "$BASE_SHA" <<< "$first_parents"; then
+  echo '::error::The merge group base is not on the first-parent chain of the merge group head.'
   exit 1
 fi
 "#;
@@ -511,4 +516,107 @@ fn the_merge_group_status_is_published_as_before() {
   assert!(failed.github_output.is_empty());
   failed.github_output.clear();
   assert_eq!(failed, before);
+}
+
+#[test]
+fn merge_group_first_parent_rejects_second_parent_and_accepts_ancestor_chain() {
+  let dir = Dir::new("merge-group-first-parent");
+  let work = repository(&dir.0);
+  let base = commit_file(&work, "base.txt", "base");
+  git(&work, &["checkout", "-q", "-b", "topic"]);
+  let topic = commit_file(&work, "topic.txt", "topic");
+  // Advance main so base2 is NOT an ancestor of topic.
+  git(&work, &["checkout", "-q", "main"]);
+  let base2 = commit_file(&work, "main2.txt", "main2");
+  // Queue entry 1 on top of base2, queue entry 2 on top of entry 1.
+  let entry1 = commit_with(&work, &[&base2, &topic]);
+  let entry2 = commit_with(&work, &[&entry1, &topic]);
+  // Swapped merge where base2 is the second parent (NOT on the first-parent chain topic -> base).
+  let swapped = commit_with(&work, &[&topic, &base2]);
+  let _ = base;
+
+  // Multi-commit first-parent chain: base2 -> entry1 -> entry2 passes.
+  git(&work, &["checkout", "-q", "--detach", &entry2]);
+  let ok = new(&dir.0, &work, &["ci-checkout", "merge-group", &base2, &entry2], &[]);
+  assert!(ok.success, "ancestor on first-parent chain should pass: {ok:?}");
+
+  // Negative control: base2 is only a second parent, NOT on the first-parent chain -> must fail!
+  git(&work, &["checkout", "-q", "--detach", &swapped]);
+  let bad = new(&dir.0, &work, &["ci-checkout", "merge-group", &base2, &swapped], &[]);
+  assert!(!bad.success, "non-first-parent base must fail closed");
+  assert!(bad.stdout.contains("not on the first-parent chain"), "unexpected output: {bad:?}");
+}
+
+#[test]
+fn syn_check_guard_handles_four_events_and_negative_controls() {
+  let dir = Dir::new("syn-check-guard");
+  let work = repository(&dir.0);
+  // Install a lightweight stub scripts/syn-check.sh that fails when any file contains "FORBIDDEN_RULE_VIOLATION".
+  let strict_script = "#!/usr/bin/env bash\nset -euo pipefail\nif grep -rn 'FORBIDDEN_RULE_VIOLATION' \"$1\" >/dev/null 2>&1; then\n  echo 'rule violation'\n  exit 1\nfi\n";
+  let loose_script = "#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n";
+  fs::create_dir_all(work.join("scripts")).expect("scripts dir");
+  let _ = commit_file(&work, "scripts/syn-check.sh", strict_script);
+  fs::set_permissions(work.join("scripts/syn-check.sh"), fs::Permissions::from_mode(0o755)).expect("chmod");
+  let base = commit_file(&work, "crates/demo/src/lib.rs", "// Clean Rust file.\npub struct Demo;\n");
+  let zero = "0000000000000000000000000000000000000000";
+
+  // 1. All 4 events pass cleanly on valid inputs and legitimate skip boundaries.
+  for args in [
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "pull_request", &base, "", "", ""],
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "merge_group", "", &base, "", ""],
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "push", "", "", &base, ""],
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "push", "", "", zero, ""],
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "workflow_dispatch", "", "", "", ""],
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "workflow_dispatch", "", "", "", &base],
+  ] {
+    let seen = new(&dir.0, &work, &args, &[]);
+    assert!(seen.success, "expected success for {args:?}: {seen:?}");
+  }
+
+  // 2. Negative control: missing/zero base on pull_request and merge_group fails closed.
+  for args in [
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "pull_request", "", "", "", ""],
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "pull_request", zero, "", "", ""],
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "merge_group", "", "", "", ""],
+    vec!["syn-check-guard", "--root", work.to_str().unwrap(), "merge_group", "", zero, "", ""],
+  ] {
+    let seen = new(&dir.0, &work, &args, &[]);
+    assert!(!seen.success, "missing base must fail closed for {args:?}");
+    assert!(seen.stdout.contains("requires a valid base SHA"), "unexpected output: {seen:?}");
+  }
+
+  // 3. Negative control: syn-check: suppression comment fails immediately.
+  fs::write(work.join("crates/demo/src/lib.rs"), "// syn-check: allow(type-per-file)\npub struct Demo;\n")
+    .expect("write suppression");
+  let suppressed = new(
+    &dir.0,
+    &work,
+    &["syn-check-guard", "--root", work.to_str().unwrap(), "workflow_dispatch", "", "", "", ""],
+    &[],
+  );
+  assert!(!suppressed.success, "suppression comment must fail");
+  assert!(
+    suppressed.stdout.contains("syn-check suppression comments are forbidden"),
+    "unexpected output: {suppressed:?}"
+  );
+
+  // 4. Negative control: loosening scripts/syn-check.sh in HEAD while introducing a violation fails via base script.
+  fs::write(work.join("scripts/syn-check.sh"), loose_script).expect("write loose script");
+  fs::write(work.join("crates/demo/src/lib.rs"), "pub struct FORBIDDEN_RULE_VIOLATION;\n").expect("write violation");
+  let loosened =
+    new(&dir.0, &work, &["syn-check-guard", "--root", work.to_str().unwrap(), "pull_request", &base, "", "", ""], &[]);
+  assert!(!loosened.success, "loosening syn-check.sh in the same PR must be caught by base script");
+  assert!(loosened.stdout.contains("failed scripts/syn-check.sh from base commit"), "unexpected output: {loosened:?}");
+}
+
+#[test]
+fn ci_time_margin_warns_only_above_eighty_percent() {
+  let dir = Dir::new("ci-time-margin");
+  let at_threshold = new(&dir.0, &dir.0, &["ci-time-margin", "check", "1000", "25", "--now", "2200"], &[]);
+  assert!(at_threshold.success);
+  assert!(!at_threshold.stdout.contains("::warning::"), "exactly 80% (1200s) must not warn: {at_threshold:?}");
+
+  let over_threshold = new(&dir.0, &dir.0, &["ci-time-margin", "check", "1000", "25", "--now", "2201"], &[]);
+  assert!(over_threshold.success);
+  assert!(over_threshold.stdout.contains("::warning::"), "over 80% (1201s) must emit warning: {over_threshold:?}");
 }

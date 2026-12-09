@@ -35,6 +35,8 @@ const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] [--p
                      mutate-model-changes <イベント名> [<base>] | \
                      quint-lean <命令> | verify-model | quint-verify <quint verify の引数...> | workflow-triggers | \
                      ci-checkout <pull-request|merge-group> <base> <head> | \
+                     syn-check-guard [--root <ディレクトリ>] <イベント名> <PR の base> <マージキューの base> <push の前のコミット> <dispatch の base> | \
+                     ci-time-margin <ジョブ名> <開始UNIX秒> <制限分数> [--now <現在UNIX秒>] | \
                      lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット> | \
                      ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants> | merge-group-pr <head ref> | \
                      merge-group-status <PR 解決の結果> <再評価の結果> <fix-commits の結果> <PR 番号> <head の SHA> <run の URL> | \
@@ -64,6 +66,8 @@ fn main() -> ExitCode {
     | Some("quint-verify") => quint_verify::run(&args.collect::<Vec<_>>()),
     | Some("workflow-triggers") => workflow_triggers::run(&args.collect::<Vec<_>>()),
     | Some("ci-checkout") => ci::run_checkout(&args.collect::<Vec<_>>()),
+    | Some("syn-check-guard") => ci::run_syn_check_guard(&args.collect::<Vec<_>>()),
+    | Some("ci-time-margin") => ci::run_time_margin(&args.collect::<Vec<_>>()),
     | Some("lean-changes") => ci::run_lean_changes(&args.collect::<Vec<_>>()),
     | Some("ci-gate") => ci::run_gate(&args.collect::<Vec<_>>()),
     | Some("merge-group-pr") => ci::run_queue_pr(&args.collect::<Vec<_>>()),

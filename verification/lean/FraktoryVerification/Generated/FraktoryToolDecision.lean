@@ -9516,7 +9516,7 @@ def workflow.checkout.PARENT : Slice Std.U8 :=
 def workflow.checkout.PARENT_LEN : Std.Usize := 7#usize
 
 /-- [fraktory_tool_decision::workflow::checkout::starts_with_parent]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 71:0-73:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 100:0-102:1 -/
 def workflow.checkout.starts_with_parent
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -9530,7 +9530,7 @@ def workflow.checkout.starts_with_parent
   else ok false
 
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 103:2-110:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 132:2-139:1 -/
 @[rust_loop_body]
 def workflow.checkout.equal_range_loop.body
   (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
@@ -9550,7 +9550,7 @@ def workflow.checkout.equal_range_loop.body
   else ok (done true)
 
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 103:2-110:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 132:2-139:1 -/
 @[rust_loop]
 def workflow.checkout.equal_range_loop
   (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
@@ -9563,7 +9563,7 @@ def workflow.checkout.equal_range_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 98:0-110:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 127:0-139:1 -/
 def workflow.checkout.equal_range
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (expected : Slice Std.U8) :
@@ -9583,14 +9583,14 @@ def workflow.checkout.equal_range
       else workflow.checkout.equal_range_loop text start expected 0#usize
 
 /-- [fraktory_tool_decision::workflow::checkout::blank]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 75:0-77:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 104:0-106:1 -/
 def workflow.checkout.blank (byte : Std.U8) : Result Bool := do
   if byte = 32#u8
   then ok true
   else ok (byte = 9#u8)
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 91:2-93:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 120:2-122:3 -/
 @[rust_loop_body]
 def workflow.checkout.field_end_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -9611,7 +9611,7 @@ def workflow.checkout.field_end_loop.body
   else ok (done index)
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 91:2-93:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 120:2-122:3 -/
 @[rust_loop]
 def workflow.checkout.field_end_loop
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -9622,7 +9622,7 @@ def workflow.checkout.field_end_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 89:0-95:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 118:0-124:1 -/
 @[reducible]
 def workflow.checkout.field_end
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -9631,7 +9631,7 @@ def workflow.checkout.field_end
   workflow.checkout.field_end_loop text «end» start
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 82:2-84:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 111:2-113:3 -/
 @[rust_loop_body]
 def workflow.checkout.skip_blanks_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -9652,7 +9652,7 @@ def workflow.checkout.skip_blanks_loop.body
   else ok (done index)
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 82:2-84:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 111:2-113:3 -/
 @[rust_loop]
 def workflow.checkout.skip_blanks_loop
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -9663,7 +9663,7 @@ def workflow.checkout.skip_blanks_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 80:0-86:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 109:0-115:1 -/
 @[reducible]
 def workflow.checkout.skip_blanks
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -9773,6 +9773,1273 @@ def workflow.checkout.merge_group_head
   if b
   then ok false
   else workflow.bytes.equal checkout head
+
+/-- [fraktory_tool_decision::workflow::checkout::contains_line]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 87:2-98:1 -/
+@[rust_loop_body]
+def workflow.checkout.contains_line_loop.body
+  (lines : Slice Std.U8) (target : Slice Std.U8) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len lines
+  if start < i
+  then
+    let «end» ← gate.bytes.line_end lines start
+    let b ← workflow.checkout.equal_range lines start «end» target
+    if b
+    then ok (done true)
+    else
+      let i1 := Slice.len lines
+      if «end» >= i1
+      then ok (done false)
+      else let start1 ← «end» + 1#usize
+           ok (cont start1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::workflow::checkout::contains_line]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 87:2-98:1 -/
+@[rust_loop]
+def workflow.checkout.contains_line_loop
+  (lines : Slice Std.U8) (target : Slice Std.U8) (start : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun start1 => workflow.checkout.contains_line_loop.body lines target
+      start1)
+    start
+
+/-- [fraktory_tool_decision::workflow::checkout::contains_line]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 85:0-98:1 -/
+@[reducible]
+def workflow.checkout.contains_line
+  (lines : Slice Std.U8) (target : Slice Std.U8) : Result Bool := do
+  workflow.checkout.contains_line_loop lines target 0#usize
+
+/-- [fraktory_tool_decision::workflow::checkout::merge_group_first_parent]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 77:0-82:1
+    Visibility: public -/
+def workflow.checkout.merge_group_first_parent
+  (checkout : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
+  (first_parents : Slice Std.U8) :
+  Result Bool
+  := do
+  let b ← core.slice.Slice.is_empty base
+  if b
+  then ok false
+  else
+    let b1 ← workflow.checkout.merge_group_head checkout head
+    if b1
+    then workflow.checkout.contains_line first_parents base
+    else ok false
+
+/-- [fraktory_tool_decision::workflow::ci_check::ci_job::CiJob]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/ci_job.rs', lines 5:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.ci_check.ci_job.CiJob where
+| Check : workflow.ci_check.ci_job.CiJob
+| Aislop : workflow.ci_check.ci_job.CiJob
+| Lean : workflow.ci_check.ci_job.CiJob
+| QntMutants : workflow.ci_check.ci_job.CiJob
+
+/-- [fraktory_tool_decision::workflow::ci_check::concurrency_group_kind::ConcurrencyGroupKind]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/concurrency_group_kind.rs', lines 5:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind where
+| MainPrCiMergeGroup :
+  workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind
+| MainPrCiPullRequest :
+  workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind
+| MainPrCiIsolatedRun :
+  workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind
+| CiPushMain : workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind
+| CiPullRequest : workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind
+| CiIsolatedRun : workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind
+
+/-- [fraktory_tool_decision::workflow::ci_check::concurrency_decision::ConcurrencyDecision]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/concurrency_decision.rs', lines 7:0-12:1
+    Visibility: public -/
+structure workflow.ci_check.concurrency_decision.ConcurrencyDecision where
+  group : workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind
+  cancel_in_progress : Bool
+
+/-- [fraktory_tool_decision::workflow::ci_check::concurrency_decision::{fraktory_tool_decision::workflow::ci_check::concurrency_decision::ConcurrencyDecision}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/concurrency_decision.rs', lines 17:2-19:3
+    Visibility: public -/
+def workflow.ci_check.concurrency_decision.ConcurrencyDecision.new
+  (group : workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind)
+  (cancel_in_progress : Bool) :
+  Result workflow.ci_check.concurrency_decision.ConcurrencyDecision
+  := do
+  ok { group, cancel_in_progress }
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::SUPPRESSION_MARKER]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 9:0-9:48 -/
+@[global_simps, irreducible]
+def workflow.ci_check.decide.SUPPRESSION_MARKER : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 10#usize [
+      115#u8, 121#u8, 110#u8, 45#u8, 99#u8, 104#u8, 101#u8, 99#u8, 107#u8,
+      58#u8
+      ])
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::decide_main_pr_ci_concurrency]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 19:0-30:1
+    Visibility: public -/
+def workflow.ci_check.decide.decide_main_pr_ci_concurrency
+  (event : Slice Std.U8) (action : Slice Std.U8) (run_attempt : Std.U32) :
+  Result workflow.ci_check.concurrency_decision.ConcurrencyDecision
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 12#usize [
+        112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8, 117#u8,
+        101#u8, 115#u8, 116#u8
+        ]))
+  let is_pr ← workflow.bytes.equal event s
+  let cancel ←
+    if is_pr
+    then
+      do
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 11#usize [
+            115#u8, 121#u8, 110#u8, 99#u8, 104#u8, 114#u8, 111#u8, 110#u8,
+            105#u8, 122#u8, 101#u8
+            ]))
+      workflow.bytes.equal action s1
+    else ok false
+  let s1 ←
+    lift (Array.to_slice
+      (Array.make 11#usize [
+        109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8, 111#u8,
+        117#u8, 112#u8
+        ]))
+  let b ← workflow.bytes.equal event s1
+  let group ←
+    if b
+    then
+      ok
+        workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.MainPrCiMergeGroup
+    else
+      if is_pr
+      then
+        if run_attempt = 1#u32
+        then
+          ok
+            workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.MainPrCiPullRequest
+        else
+          ok
+            workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.MainPrCiIsolatedRun
+      else
+        ok
+          workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.MainPrCiIsolatedRun
+  workflow.ci_check.concurrency_decision.ConcurrencyDecision.new group cancel
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::decide_ci_concurrency]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 41:0-61:1
+    Visibility: public -/
+def workflow.ci_check.decide.decide_ci_concurrency
+  (workflow_is_ci : Bool) (event : Slice Std.U8) (ref_is_main : Bool)
+  (action : Slice Std.U8) (run_attempt : Std.U32) :
+  Result workflow.ci_check.concurrency_decision.ConcurrencyDecision
+  := do
+  if workflow_is_ci
+  then
+    let s ←
+      lift (Array.to_slice
+        (Array.make 12#usize [
+          112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8,
+          117#u8, 101#u8, 115#u8, 116#u8
+          ]))
+    let is_pr ← workflow.bytes.equal event s
+    let cancel ←
+      if is_pr
+      then
+        do
+        let s1 ←
+          lift (Array.to_slice
+            (Array.make 11#usize [
+              115#u8, 121#u8, 110#u8, 99#u8, 104#u8, 114#u8, 111#u8, 110#u8,
+              105#u8, 122#u8, 101#u8
+              ]))
+        workflow.bytes.equal action s1
+      else ok false
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 112#u8, 117#u8, 115#u8, 104#u8 ]))
+    let b ← workflow.bytes.equal event s1
+    let group ←
+      if b
+      then
+        if ref_is_main
+        then
+          if run_attempt = 1#u32
+          then
+            ok
+              workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiPushMain
+          else
+            if is_pr
+            then
+              if run_attempt = 1#u32
+              then
+                ok
+                  workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiPullRequest
+              else
+                ok
+                  workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun
+            else
+              ok
+                workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun
+        else
+          if is_pr
+          then
+            if run_attempt = 1#u32
+            then
+              ok
+                workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiPullRequest
+            else
+              ok
+                workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun
+          else
+            ok
+              workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun
+      else
+        if is_pr
+        then
+          if run_attempt = 1#u32
+          then
+            ok
+              workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiPullRequest
+          else
+            ok
+              workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun
+        else
+          ok
+            workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun
+    workflow.ci_check.concurrency_decision.ConcurrencyDecision.new group cancel
+  else
+    workflow.ci_check.concurrency_decision.ConcurrencyDecision.new
+      workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun
+      false
+
+/-- [fraktory_tool_decision::workflow::ci_check::push_main_queue_state::PushMainQueueState]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/push_main_queue_state.rs', lines 9:0-16:1
+    Visibility: public -/
+structure workflow.ci_check.push_main_queue_state.PushMainQueueState where
+  running : Option Std.U32
+  pending : Option Std.U32
+  replaced_count : Std.U32
+
+/-- [fraktory_tool_decision::workflow::ci_check::push_main_queue_state::{fraktory_tool_decision::workflow::ci_check::push_main_queue_state::PushMainQueueState}::new]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/push_main_queue_state.rs', lines 24:2-26:3
+    Visibility: public -/
+def workflow.ci_check.push_main_queue_state.PushMainQueueState.new
+  (running : Option Std.U32) (pending : Option Std.U32)
+  (replaced_count : Std.U32) :
+  Result workflow.ci_check.push_main_queue_state.PushMainQueueState
+  := do
+  ok { running, pending, replaced_count }
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::enqueue_push_main]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 70:0-81:1
+    Visibility: public -/
+def workflow.ci_check.decide.enqueue_push_main
+  (state : workflow.ci_check.push_main_queue_state.PushMainQueueState)
+  (run_id : Std.U32) :
+  Result workflow.ci_check.push_main_queue_state.PushMainQueueState
+  := do
+  match state.running with
+  | none =>
+    workflow.ci_check.push_main_queue_state.PushMainQueueState.new (some
+      run_id) none state.replaced_count
+  | some _ =>
+    match state.pending with
+    | none =>
+      workflow.ci_check.push_main_queue_state.PushMainQueueState.new
+        state.running (some run_id) state.replaced_count
+    | some _ =>
+      let next_replaced ←
+        if state.replaced_count < core.num.U32.MAX
+        then state.replaced_count + 1#u32
+        else ok core.num.U32.MAX
+      workflow.ci_check.push_main_queue_state.PushMainQueueState.new
+        state.running (some run_id) next_replaced
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::finish_push_main]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 85:0-87:1
+    Visibility: public -/
+def workflow.ci_check.decide.finish_push_main
+  (state : workflow.ci_check.push_main_queue_state.PushMainQueueState) :
+  Result workflow.ci_check.push_main_queue_state.PushMainQueueState
+  := do
+  workflow.ci_check.push_main_queue_state.PushMainQueueState.new state.pending
+    none state.replaced_count
+
+/-- [fraktory_tool_decision::workflow::ci_check::dispatch_job_filter::DispatchJobFilter]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/dispatch_job_filter.rs', lines 7:0-20:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.ci_check.dispatch_job_filter.DispatchJobFilter where
+| All : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+| Check : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+| Aislop : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+| Lean : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+| QntMutants : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+| Invalid : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::should_run_ci_job]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 98:0-122:1
+    Visibility: public -/
+def workflow.ci_check.decide.should_run_ci_job
+  (job : workflow.ci_check.ci_job.CiJob) (workflow_is_ci : Bool)
+  (event : Slice Std.U8) (lean_only : Bool)
+  (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter) :
+  Result Bool
+  := do
+  if lean_only
+  then
+    let b ←
+      match job with
+      | workflow.ci_check.ci_job.CiJob.Check => ok false
+      | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+      | workflow.ci_check.ci_job.CiJob.Lean => ok true
+      | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+    if b
+    then
+      let b1 ←
+        match job with
+        | workflow.ci_check.ci_job.CiJob.Check => ok false
+        | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+        | workflow.ci_check.ci_job.CiJob.Lean => ok false
+        | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
+      if b1
+      then
+        let s ←
+          lift (Array.to_slice
+            (Array.make 11#usize [
+              109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8,
+              111#u8, 117#u8, 112#u8
+              ]))
+        let b2 ← workflow.bytes.equal event s
+        if b2
+        then ok false
+        else
+          if workflow_is_ci
+          then
+            let s1 ←
+              lift (Array.to_slice
+                (Array.make 17#usize [
+                  119#u8, 111#u8, 114#u8, 107#u8, 102#u8, 108#u8, 111#u8,
+                  119#u8, 95#u8, 100#u8, 105#u8, 115#u8, 112#u8, 97#u8, 116#u8,
+                  99#u8, 104#u8
+                  ]))
+            let b3 ← workflow.bytes.equal event s1
+            if b3
+            then
+              match dispatch_filter with
+              | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.All =>
+                ok true
+              | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Check
+                =>
+                match job with
+                | workflow.ci_check.ci_job.CiJob.Check => ok true
+                | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+                | workflow.ci_check.ci_job.CiJob.Lean => ok false
+                | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+              | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop
+                =>
+                match job with
+                | workflow.ci_check.ci_job.CiJob.Check => ok false
+                | workflow.ci_check.ci_job.CiJob.Aislop => ok true
+                | workflow.ci_check.ci_job.CiJob.Lean => ok false
+                | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+              | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean =>
+                match job with
+                | workflow.ci_check.ci_job.CiJob.Check => ok false
+                | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+                | workflow.ci_check.ci_job.CiJob.Lean => ok true
+                | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+              |
+                workflow.ci_check.dispatch_job_filter.DispatchJobFilter.QntMutants
+                =>
+                match job with
+                | workflow.ci_check.ci_job.CiJob.Check => ok false
+                | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+                | workflow.ci_check.ci_job.CiJob.Lean => ok false
+                | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
+              | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Invalid
+                =>
+                ok false
+            else ok true
+          else ok true
+      else
+        if workflow_is_ci
+        then
+          let s ←
+            lift (Array.to_slice
+              (Array.make 17#usize [
+                119#u8, 111#u8, 114#u8, 107#u8, 102#u8, 108#u8, 111#u8, 119#u8,
+                95#u8, 100#u8, 105#u8, 115#u8, 112#u8, 97#u8, 116#u8, 99#u8,
+                104#u8
+                ]))
+          let b2 ← workflow.bytes.equal event s
+          if b2
+          then
+            match dispatch_filter with
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.All =>
+              ok true
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Check =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok true
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok true
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok true
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            |
+              workflow.ci_check.dispatch_job_filter.DispatchJobFilter.QntMutants
+              =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Invalid
+              =>
+              ok false
+          else ok true
+        else ok true
+    else ok false
+  else
+    let b ←
+      match job with
+      | workflow.ci_check.ci_job.CiJob.Check => ok false
+      | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+      | workflow.ci_check.ci_job.CiJob.Lean => ok false
+      | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
+    if b
+    then
+      let s ←
+        lift (Array.to_slice
+          (Array.make 11#usize [
+            109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8,
+            111#u8, 117#u8, 112#u8
+            ]))
+      let b1 ← workflow.bytes.equal event s
+      if b1
+      then ok false
+      else
+        if workflow_is_ci
+        then
+          let s1 ←
+            lift (Array.to_slice
+              (Array.make 17#usize [
+                119#u8, 111#u8, 114#u8, 107#u8, 102#u8, 108#u8, 111#u8, 119#u8,
+                95#u8, 100#u8, 105#u8, 115#u8, 112#u8, 97#u8, 116#u8, 99#u8,
+                104#u8
+                ]))
+          let b2 ← workflow.bytes.equal event s1
+          if b2
+          then
+            match dispatch_filter with
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.All =>
+              ok true
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Check =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok true
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok true
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok true
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            |
+              workflow.ci_check.dispatch_job_filter.DispatchJobFilter.QntMutants
+              =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Invalid
+              =>
+              ok false
+          else ok true
+        else ok true
+    else
+      if workflow_is_ci
+      then
+        let s ←
+          lift (Array.to_slice
+            (Array.make 17#usize [
+              119#u8, 111#u8, 114#u8, 107#u8, 102#u8, 108#u8, 111#u8, 119#u8,
+              95#u8, 100#u8, 105#u8, 115#u8, 112#u8, 97#u8, 116#u8, 99#u8,
+              104#u8
+              ]))
+        let b1 ← workflow.bytes.equal event s
+        if b1
+        then
+          match dispatch_filter with
+          | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.All =>
+            ok true
+          | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Check =>
+            match job with
+            | workflow.ci_check.ci_job.CiJob.Check => ok true
+            | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+            | workflow.ci_check.ci_job.CiJob.Lean => ok false
+            | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+          | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop =>
+            match job with
+            | workflow.ci_check.ci_job.CiJob.Check => ok false
+            | workflow.ci_check.ci_job.CiJob.Aislop => ok true
+            | workflow.ci_check.ci_job.CiJob.Lean => ok false
+            | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+          | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean =>
+            match job with
+            | workflow.ci_check.ci_job.CiJob.Check => ok false
+            | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+            | workflow.ci_check.ci_job.CiJob.Lean => ok true
+            | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+          | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.QntMutants
+            =>
+            match job with
+            | workflow.ci_check.ci_job.CiJob.Check => ok false
+            | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+            | workflow.ci_check.ci_job.CiJob.Lean => ok false
+            | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
+          | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Invalid =>
+            ok false
+        else ok true
+      else ok true
+
+/-- [fraktory_tool_decision::workflow::ci_check::syn_check_base_plan::SynCheckBasePlan]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/syn_check_base_plan.rs', lines 5:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.ci_check.syn_check_base_plan.SynCheckBasePlan where
+| ComparePullRequest : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan
+| CompareMergeGroup : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan
+| ComparePushBefore : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan
+| CompareDispatchBase : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan
+| SkipBaseDiff : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan
+| MissingBase : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::decide_syn_check_base]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 130:0-164:1
+    Visibility: public -/
+def workflow.ci_check.decide.decide_syn_check_base
+  (event : Slice Std.U8) (pr_base : Slice Std.U8)
+  (merge_group_base : Slice Std.U8) (push_before : Slice Std.U8)
+  (dispatch_base : Slice Std.U8) :
+  Result workflow.ci_check.syn_check_base_plan.SynCheckBasePlan
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 12#usize [
+        112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8, 117#u8,
+        101#u8, 115#u8, 116#u8
+        ]))
+  let b ← workflow.bytes.equal event s
+  if b
+  then
+    let b1 ← mutate_model.changes.decide.names_commit pr_base
+    if b1
+    then
+      ok
+        workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePullRequest
+    else ok workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.MissingBase
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 11#usize [
+          109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8,
+          111#u8, 117#u8, 112#u8
+          ]))
+    let b1 ← workflow.bytes.equal event s1
+    if b1
+    then
+      let b2 ← mutate_model.changes.decide.names_commit merge_group_base
+      if b2
+      then
+        ok
+          workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareMergeGroup
+      else
+        ok workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.MissingBase
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 112#u8, 117#u8, 115#u8, 104#u8 ]))
+      let b2 ← workflow.bytes.equal event s2
+      if b2
+      then
+        let b3 ← mutate_model.changes.decide.names_commit push_before
+        if b3
+        then
+          ok
+            workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePushBefore
+        else
+          ok
+            workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.SkipBaseDiff
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 17#usize [
+              119#u8, 111#u8, 114#u8, 107#u8, 102#u8, 108#u8, 111#u8, 119#u8,
+              95#u8, 100#u8, 105#u8, 115#u8, 112#u8, 97#u8, 116#u8, 99#u8,
+              104#u8
+              ]))
+        let b3 ← workflow.bytes.equal event s3
+        if b3
+        then
+          let b4 ← mutate_model.changes.decide.names_commit dispatch_base
+          if b4
+          then
+            ok
+              workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareDispatchBase
+          else
+            ok
+              workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.SkipBaseDiff
+        else
+          ok
+            workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.SkipBaseDiff
+
+/-- [fraktory_tool_decision::workflow::ci_check::syn_check_guard_verdict::SynCheckGuardVerdict]
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/syn_check_guard_verdict.rs', lines 5:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict where
+| Pass : workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+| PassSkippedBase :
+  workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+| SuppressionForbidden :
+  workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+| HeadViolations :
+  workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+| MissingBase : workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+| MissingBaseCommit :
+  workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+| MissingBaseScript :
+  workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+| BaseRuleViolations :
+  workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::decide_syn_check_guard]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 168:0-200:1
+    Visibility: public -/
+def workflow.ci_check.decide.decide_syn_check_guard
+  (has_suppression : Bool)
+  (base_plan : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan)
+  (base_commit_exists : Bool) (base_script_exists : Bool)
+  (base_violations : Std.U32) (head_violations : Std.U32) :
+  Result workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
+  := do
+  if has_suppression
+  then
+    ok
+      workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.SuppressionForbidden
+  else
+    if head_violations > 0#u32
+    then
+      ok
+        workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.HeadViolations
+    else
+      match base_plan with
+      |
+        workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePullRequest
+        =>
+        if base_commit_exists
+        then
+          if base_script_exists
+          then
+            if base_violations > 0#u32
+            then
+              ok
+                workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.BaseRuleViolations
+            else
+              ok
+                workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.Pass
+          else
+            ok
+              workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseScript
+        else
+          ok
+            workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseCommit
+      |
+        workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareMergeGroup
+        =>
+        if base_commit_exists
+        then
+          if base_script_exists
+          then
+            if base_violations > 0#u32
+            then
+              ok
+                workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.BaseRuleViolations
+            else
+              ok
+                workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.Pass
+          else
+            ok
+              workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseScript
+        else
+          ok
+            workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseCommit
+      |
+        workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePushBefore
+        =>
+        if base_commit_exists
+        then
+          if base_script_exists
+          then
+            if base_violations > 0#u32
+            then
+              ok
+                workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.BaseRuleViolations
+            else
+              ok
+                workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.Pass
+          else
+            ok
+              workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseScript
+        else
+          ok
+            workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseCommit
+      |
+        workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareDispatchBase
+        =>
+        if base_commit_exists
+        then
+          if base_script_exists
+          then
+            if base_violations > 0#u32
+            then
+              ok
+                workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.BaseRuleViolations
+            else
+              ok
+                workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.Pass
+          else
+            ok
+              workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseScript
+        else
+          ok
+            workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseCommit
+      | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.SkipBaseDiff =>
+        ok
+          workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.PassSkippedBase
+      | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.MissingBase =>
+        ok
+          workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBase
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::ascii_lower]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 255:0-261:1 -/
+def workflow.ci_check.decide.ascii_lower (byte : Std.U8) : Result Std.U8 := do
+  if byte >= 65#u8
+  then if byte <= 90#u8
+       then byte + 32#u8
+       else ok byte
+  else ok byte
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::starts_with_marker_ci]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 276:2-283:1 -/
+@[rust_loop_body]
+def workflow.ci_check.decide.starts_with_marker_ci_loop.body
+  (bytes : Slice Std.U8) (start : Std.Usize) (marker : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len marker
+  if i < i1
+  then
+    let i2 ← start + i
+    let i3 ← Slice.index_usize bytes i2
+    let i4 ← workflow.ci_check.decide.ascii_lower i3
+    let i5 ← Slice.index_usize marker i
+    if i4 != i5
+    then ok (done false)
+    else let i6 ← i + 1#usize
+         ok (cont i6)
+  else ok (done true)
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::starts_with_marker_ci]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 276:2-283:1 -/
+@[rust_loop]
+def workflow.ci_check.decide.starts_with_marker_ci_loop
+  (bytes : Slice Std.U8) (start : Std.Usize) (marker : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => workflow.ci_check.decide.starts_with_marker_ci_loop.body bytes
+      start marker i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::starts_with_marker_ci]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 271:0-283:1 -/
+def workflow.ci_check.decide.starts_with_marker_ci
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (marker : Slice Std.U8) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len bytes
+    if «end» > i
+    then ok false
+    else
+      let i1 ← «end» - start
+      let i2 := Slice.len marker
+      if i1 < i2
+      then ok false
+      else
+        workflow.ci_check.decide.starts_with_marker_ci_loop bytes start marker
+          0#usize
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::is_space_or_tab]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 251:0-253:1 -/
+def workflow.ci_check.decide.is_space_or_tab
+  (byte : Std.U8) : Result Bool := do
+  if byte = 32#u8
+  then ok true
+  else ok (byte = 9#u8)
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_spaces]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 265:2-267:3 -/
+@[rust_loop_body]
+def workflow.ci_check.decide.skip_spaces_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  if i < «end»
+  then
+    let i1 := Slice.len bytes
+    if i < i1
+    then
+      let i2 ← Slice.index_usize bytes i
+      let b ← workflow.ci_check.decide.is_space_or_tab i2
+      if b
+      then let i3 ← i + 1#usize
+           ok (cont i3)
+      else ok (done i)
+    else ok (done i)
+  else ok (done i)
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_spaces]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 265:2-267:3 -/
+@[rust_loop]
+def workflow.ci_check.decide.skip_spaces_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun i1 => workflow.ci_check.decide.skip_spaces_loop.body bytes «end» i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::skip_spaces]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 263:0-269:1 -/
+@[reducible]
+def workflow.ci_check.decide.skip_spaces
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  workflow.ci_check.decide.skip_spaces_loop bytes «end» start
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 296:2-314:1 -/
+@[rust_loop_body]
+def workflow.ci_check.decide.line_has_suppression_loop.body
+  (bytes : Slice Std.U8) («end» : Std.Usize) (marker : Slice Std.U8)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 ← i + 1#usize
+  if i1 < «end»
+  then
+    let i2 := Slice.len bytes
+    if i1 < i2
+    then
+      let i3 ← Slice.index_usize bytes i
+      if i3 = 47#u8
+      then
+        let i4 ← Slice.index_usize bytes i1
+        if i4 = 47#u8
+        then
+          let i5 ← Slice.index_usize bytes i1
+          let after ← i + 2#usize
+          let after1 ←
+            if after < «end»
+            then
+              let i6 := Slice.len bytes
+              if after < i6
+              then
+                do
+                let next ← Slice.index_usize bytes after
+                if i5 = 47#u8
+                then
+                  if next = 47#u8
+                  then after + 1#usize
+                  else
+                    if next = 33#u8
+                    then after + 1#usize
+                    else
+                      if i5 = 47#u8
+                      then ok after
+                      else
+                        if next = 42#u8
+                        then after + 1#usize
+                        else if next = 33#u8
+                             then after + 1#usize
+                             else ok after
+                else
+                  if i5 = 47#u8
+                  then ok after
+                  else
+                    if next = 42#u8
+                    then after + 1#usize
+                    else if next = 33#u8
+                         then after + 1#usize
+                         else ok after
+              else ok after
+            else ok after
+          let marker_pos ←
+            workflow.ci_check.decide.skip_spaces bytes after1 «end»
+          let b ←
+            workflow.ci_check.decide.starts_with_marker_ci bytes marker_pos
+              «end» marker
+          if b
+          then ok (done true)
+          else ok (cont i1)
+        else
+          let i5 ← Slice.index_usize bytes i1
+          if i5 = 42#u8
+          then
+            let i6 ← Slice.index_usize bytes i1
+            let after ← i + 2#usize
+            let after1 ←
+              if after < «end»
+              then
+                let i7 := Slice.len bytes
+                if after < i7
+                then
+                  do
+                  let next ← Slice.index_usize bytes after
+                  if i6 = 47#u8
+                  then
+                    if next = 47#u8
+                    then after + 1#usize
+                    else
+                      if next = 33#u8
+                      then after + 1#usize
+                      else
+                        if i6 = 47#u8
+                        then ok after
+                        else
+                          if next = 42#u8
+                          then after + 1#usize
+                          else
+                            if next = 33#u8
+                            then after + 1#usize
+                            else ok after
+                  else
+                    if i6 = 47#u8
+                    then ok after
+                    else
+                      if next = 42#u8
+                      then after + 1#usize
+                      else if next = 33#u8
+                           then after + 1#usize
+                           else ok after
+                else ok after
+              else ok after
+            let marker_pos ←
+              workflow.ci_check.decide.skip_spaces bytes after1 «end»
+            let b ←
+              workflow.ci_check.decide.starts_with_marker_ci bytes marker_pos
+                «end» marker
+            if b
+            then ok (done true)
+            else ok (cont i1)
+          else ok (cont i1)
+      else ok (cont i1)
+    else ok (done false)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 296:2-314:1 -/
+@[rust_loop]
+def workflow.ci_check.decide.line_has_suppression_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (marker : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => workflow.ci_check.decide.line_has_suppression_loop.body bytes
+      «end» marker i1)
+    i
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 285:0-314:1 -/
+def workflow.ci_check.decide.line_has_suppression
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (marker : Slice Std.U8) :
+  Result Bool
+  := do
+  let pos ← workflow.ci_check.decide.skip_spaces bytes start «end»
+  let pos1 ←
+    if pos < «end»
+    then
+      let i := Slice.len bytes
+      if pos < i
+      then
+        do
+        let i1 ← Slice.index_usize bytes pos
+        if i1 = 42#u8
+        then
+          let i2 ← pos + 1#usize
+          workflow.ci_check.decide.skip_spaces bytes i2 «end»
+        else ok pos
+      else ok pos
+    else ok pos
+  let b ←
+    workflow.ci_check.decide.starts_with_marker_ci bytes pos1 «end» marker
+  if b
+  then ok true
+  else
+    workflow.ci_check.decide.line_has_suppression_loop bytes «end» marker
+      start
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::has_suppression_with_marker]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 216:2-227:1 -/
+@[rust_loop_body]
+def workflow.ci_check.decide.has_suppression_with_marker_loop.body
+  (content : Slice Std.U8) (marker : Slice Std.U8) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len content
+  if start < i
+  then
+    let «end» ← gate.bytes.line_end content start
+    let b ←
+      workflow.ci_check.decide.line_has_suppression content start «end»
+        marker
+    if b
+    then ok (done true)
+    else
+      let i1 := Slice.len content
+      if «end» >= i1
+      then ok (done false)
+      else let start1 ← «end» + 1#usize
+           ok (cont start1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::has_suppression_with_marker]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 216:2-227:1 -/
+@[rust_loop]
+def workflow.ci_check.decide.has_suppression_with_marker_loop
+  (content : Slice Std.U8) (marker : Slice Std.U8) (start : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun start1 =>
+      workflow.ci_check.decide.has_suppression_with_marker_loop.body content
+      marker start1)
+    start
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::has_suppression_with_marker]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 214:0-227:1 -/
+@[reducible]
+def workflow.ci_check.decide.has_suppression_with_marker
+  (content : Slice Std.U8) (marker : Slice Std.U8) : Result Bool := do
+  workflow.ci_check.decide.has_suppression_with_marker_loop content marker
+    0#usize
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::has_syn_check_suppression]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 210:0-212:1
+    Visibility: public -/
+def workflow.ci_check.decide.has_syn_check_suppression
+  (content : Slice Std.U8) : Result Bool := do
+  workflow.ci_check.decide.has_suppression_with_marker content
+    workflow.ci_check.decide.SUPPRESSION_MARKER
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::elapsed_seconds]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 232:0-238:1
+    Visibility: public -/
+def workflow.ci_check.decide.elapsed_seconds
+  (started_at : Std.U64) (finished_at : Std.U64) : Result Std.U64 := do
+  if finished_at >= started_at
+  then finished_at - started_at
+  else ok 0#u64
+
+/-- [fraktory_tool_decision::workflow::ci_check::decide::exceeds_time_margin]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 244:0-249:1
+    Visibility: public -/
+def workflow.ci_check.decide.exceeds_time_margin
+  (elapsed_secs : Std.U64) (timeout_minutes : Std.U64) : Result Bool := do
+  if timeout_minutes = 0#u64
+  then ok false
+  else
+    let i ← core.num.U64.MAX / 48#u64
+    if timeout_minutes > i
+    then ok false
+    else let i1 ← timeout_minutes * 48#u64
+         ok (elapsed_secs > i1)
+
+/-- [fraktory_tool_decision::workflow::ci_check::dispatch_job_filter::{fraktory_tool_decision::workflow::ci_check::dispatch_job_filter::DispatchJobFilter}::parse]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/dispatch_job_filter.rs', lines 25:2-39:3
+    Visibility: public -/
+def workflow.ci_check.dispatch_job_filter.DispatchJobFilter.parse
+  (raw : Slice Std.U8) :
+  Result workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+  := do
+  let s ←
+    lift (Array.to_slice (Array.make 3#usize [ 97#u8, 108#u8, 108#u8 ]))
+  let b ← workflow.bytes.equal raw s
+  if b
+  then ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.All
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 99#u8, 104#u8, 101#u8, 99#u8, 107#u8 ]))
+    let b1 ← workflow.bytes.equal raw s1
+    if b1
+    then ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Check
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 6#usize [
+            97#u8, 105#u8, 115#u8, 108#u8, 111#u8, 112#u8
+            ]))
+      let b2 ← workflow.bytes.equal raw s2
+      if b2
+      then ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop
+      else
+        let s3 ←
+          lift (Array.to_slice
+            (Array.make 4#usize [ 108#u8, 101#u8, 97#u8, 110#u8 ]))
+        let b3 ← workflow.bytes.equal raw s3
+        if b3
+        then ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 11#usize [
+                113#u8, 110#u8, 116#u8, 45#u8, 109#u8, 117#u8, 116#u8, 97#u8,
+                110#u8, 116#u8, 115#u8
+                ]))
+          let b4 ← workflow.bytes.equal raw s4
+          if b4
+          then
+            ok
+              workflow.ci_check.dispatch_job_filter.DispatchJobFilter.QntMutants
+          else
+            ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Invalid
+
+/-- [fraktory_tool_decision::workflow::ci_check::syn_check_base_plan::{fraktory_tool_decision::workflow::ci_check::syn_check_base_plan::SynCheckBasePlan}::requires_base_comparison]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/syn_check_base_plan.rs', lines 23:2-28:3
+    Visibility: public -/
+def
+  workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.requires_base_comparison
+  (self : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan) :
+  Result Bool
+  := do
+  match self with
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePullRequest
+    =>
+    ok true
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareMergeGroup =>
+    ok true
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePushBefore =>
+    ok true
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareDispatchBase
+    =>
+    ok true
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.SkipBaseDiff =>
+    ok false
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.MissingBase =>
+    ok false
+
+/-- [fraktory_tool_decision::workflow::ci_check::syn_check_base_plan::{fraktory_tool_decision::workflow::ci_check::syn_check_base_plan::SynCheckBasePlan}::is_error]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/syn_check_base_plan.rs', lines 32:2-34:3
+    Visibility: public -/
+def workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.is_error
+  (self : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan) :
+  Result Bool
+  := do
+  match self with
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePullRequest
+    =>
+    ok false
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareMergeGroup =>
+    ok false
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.ComparePushBefore =>
+    ok false
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.CompareDispatchBase
+    =>
+    ok false
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.SkipBaseDiff =>
+    ok false
+  | workflow.ci_check.syn_check_base_plan.SynCheckBasePlan.MissingBase =>
+    ok true
+
+/-- [fraktory_tool_decision::workflow::ci_check::syn_check_guard_verdict::{fraktory_tool_decision::workflow::ci_check::syn_check_guard_verdict::SynCheckGuardVerdict}::passes]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/syn_check_guard_verdict.rs', lines 27:2-29:3
+    Visibility: public -/
+def workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.passes
+  (self : workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict) :
+  Result Bool
+  := do
+  match self with
+  | workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.Pass =>
+    ok true
+  |
+    workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.PassSkippedBase
+    =>
+    ok true
+  |
+    workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.SuppressionForbidden
+    =>
+    ok false
+  |
+    workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.HeadViolations
+    =>
+    ok false
+  | workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBase
+    =>
+    ok false
+  |
+    workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseCommit
+    =>
+    ok false
+  |
+    workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBaseScript
+    =>
+    ok false
+  |
+    workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.BaseRuleViolations
+    =>
+    ok false
 
 /-- [fraktory_tool_decision::workflow::ignored_tests::audit_verdict::AuditVerdict]
     Source: 'crates/fraktory-tool-decision/src/workflow/ignored_tests/audit_verdict.rs', lines 5:0-16:1

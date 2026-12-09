@@ -12,9 +12,12 @@
 
 use fraktory_tool_decision::workflow::{
   all_succeeded,
+  ci_check::{
+    self, CiJob, ConcurrencyGroupKind, DispatchJobFilter, PushMainQueueState, SynCheckBasePlan, SynCheckGuardVerdict,
+  },
   ignored_tests::{self, AuditVerdict, EntryInput, EntryVerdict, IssueState},
   lean_changes::{self, any_relevant, BaseSource, Need, Observations, Reason, Step},
-  merge_group_head, queue_pr_number,
+  merge_group_first_parent, merge_group_head, queue_pr_number,
   requirements_trace_daily::{self, DailyInput, IssueAction},
   succeeded,
   sweep::{self, BranchStatus, Decision, RunMeta},
@@ -75,6 +78,7 @@ struct WorkflowState {
   trigger_outcome: String,
   test_merge_ok: bool,
   group_head_ok: bool,
+  group_first_parent_ok: bool,
   lean_source: String,
   lean_relevant: bool,
   lean_run: bool,
@@ -89,6 +93,18 @@ struct WorkflowState {
   daily_action: String,
   daily_mutates_issue: bool,
   daily_exits_cleanly: bool,
+  ci_main_pr_group: String,
+  ci_main_pr_cancel: bool,
+  ci_group: String,
+  ci_cancel: bool,
+  ci_queue_running_after: i64,
+  ci_queue_pending_after: i64,
+  ci_queue_replaced: i64,
+  ci_job_runs: bool,
+  ci_syn_base_plan: String,
+  ci_syn_verdict: String,
+  ci_syn_passes: bool,
+  ci_exceeds_margin: bool,
 }
 
 #[derive(Default)]
@@ -98,6 +114,7 @@ struct WorkflowDriver {
   trigger_outcome: String,
   test_merge_ok: bool,
   group_head_ok: bool,
+  group_first_parent_ok: bool,
   lean_source: String,
   lean_relevant: bool,
   lean_run: bool,
@@ -112,6 +129,18 @@ struct WorkflowDriver {
   daily_action: String,
   daily_mutates_issue: bool,
   daily_exits_cleanly: bool,
+  ci_main_pr_group: String,
+  ci_main_pr_cancel: bool,
+  ci_group: String,
+  ci_cancel: bool,
+  ci_queue_running_after: i64,
+  ci_queue_pending_after: i64,
+  ci_queue_replaced: i64,
+  ci_job_runs: bool,
+  ci_syn_base_plan: String,
+  ci_syn_verdict: String,
+  ci_syn_passes: bool,
+  ci_exceeds_margin: bool,
 }
 
 impl State<WorkflowDriver> for WorkflowState {
@@ -122,6 +151,7 @@ impl State<WorkflowDriver> for WorkflowState {
       trigger_outcome: driver.trigger_outcome.clone(),
       test_merge_ok: driver.test_merge_ok,
       group_head_ok: driver.group_head_ok,
+      group_first_parent_ok: driver.group_first_parent_ok,
       lean_source: driver.lean_source.clone(),
       lean_relevant: driver.lean_relevant,
       lean_run: driver.lean_run,
@@ -136,6 +166,18 @@ impl State<WorkflowDriver> for WorkflowState {
       daily_action: driver.daily_action.clone(),
       daily_mutates_issue: driver.daily_mutates_issue,
       daily_exits_cleanly: driver.daily_exits_cleanly,
+      ci_main_pr_group: driver.ci_main_pr_group.clone(),
+      ci_main_pr_cancel: driver.ci_main_pr_cancel,
+      ci_group: driver.ci_group.clone(),
+      ci_cancel: driver.ci_cancel,
+      ci_queue_running_after: driver.ci_queue_running_after,
+      ci_queue_pending_after: driver.ci_queue_pending_after,
+      ci_queue_replaced: driver.ci_queue_replaced,
+      ci_job_runs: driver.ci_job_runs,
+      ci_syn_base_plan: driver.ci_syn_base_plan.clone(),
+      ci_syn_verdict: driver.ci_syn_verdict.clone(),
+      ci_syn_passes: driver.ci_syn_passes,
+      ci_exceeds_margin: driver.ci_exceeds_margin,
     })
   }
 }
@@ -289,6 +331,51 @@ const fn daily_action_name(action: IssueAction) -> &'static str {
   }
 }
 
+const fn concurrency_group_name(group: ConcurrencyGroupKind) -> &'static str {
+  match group {
+    | ConcurrencyGroupKind::MainPrCiMergeGroup => "MainPrCiMergeGroup",
+    | ConcurrencyGroupKind::MainPrCiPullRequest => "MainPrCiPullRequest",
+    | ConcurrencyGroupKind::MainPrCiIsolatedRun => "MainPrCiIsolatedRun",
+    | ConcurrencyGroupKind::CiPushMain => "CiPushMain",
+    | ConcurrencyGroupKind::CiPullRequest => "CiPullRequest",
+    | ConcurrencyGroupKind::CiIsolatedRun => "CiIsolatedRun",
+  }
+}
+
+fn ci_job_of(name: &str) -> Result<CiJob> {
+  Ok(match name {
+    | "Check" => CiJob::Check,
+    | "Aislop" => CiJob::Aislop,
+    | "Lean" => CiJob::Lean,
+    | "QntMutants" => CiJob::QntMutants,
+    | other => return Err(anyhow::anyhow!("unknown CI job {other:?}")),
+  })
+}
+
+const fn syn_check_plan_name(plan: SynCheckBasePlan) -> &'static str {
+  match plan {
+    | SynCheckBasePlan::ComparePullRequest => "ComparePullRequest",
+    | SynCheckBasePlan::CompareMergeGroup => "CompareMergeGroup",
+    | SynCheckBasePlan::ComparePushBefore => "ComparePushBefore",
+    | SynCheckBasePlan::CompareDispatchBase => "CompareDispatchBase",
+    | SynCheckBasePlan::SkipBaseDiff => "SkipBaseDiff",
+    | SynCheckBasePlan::MissingBase => "MissingBase",
+  }
+}
+
+const fn syn_check_verdict_name(verdict: SynCheckGuardVerdict) -> &'static str {
+  match verdict {
+    | SynCheckGuardVerdict::Pass => "Pass",
+    | SynCheckGuardVerdict::PassSkippedBase => "PassSkippedBase",
+    | SynCheckGuardVerdict::SuppressionForbidden => "SuppressionForbidden",
+    | SynCheckGuardVerdict::HeadViolations => "HeadViolations",
+    | SynCheckGuardVerdict::MissingBase => "MissingBase",
+    | SynCheckGuardVerdict::MissingBaseCommit => "MissingBaseCommit",
+    | SynCheckGuardVerdict::MissingBaseScript => "MissingBaseScript",
+    | SynCheckGuardVerdict::BaseRuleViolations => "BaseRuleViolations",
+  }
+}
+
 /// The five results of `gateResults` of the model: all `success`, all `success` but the one at `at`, or the picks.
 fn gate_results(shape: &str, at: i64, bad: &str, picks: [String; 5]) -> Result<[String; 5]> {
   Ok(match shape {
@@ -331,10 +418,13 @@ impl WorkflowDriver {
     Ok(())
   }
 
-  fn check_checkout(&mut self, header: &[String], base: &str, head: &str, commit: &str) {
+  fn check_checkout(&mut self, header: &[String], first_parents: &[String], base: &str, head: &str, commit: &str) {
     let header = header.join("\n");
+    let first_parents = first_parents.join("\n");
     self.test_merge_ok = test_merge(header.as_bytes(), base.as_bytes(), head.as_bytes());
     self.group_head_ok = merge_group_head(commit.as_bytes(), head.as_bytes());
+    self.group_first_parent_ok =
+      merge_group_first_parent(commit.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.as_bytes());
   }
 
   fn decide_lean(&mut self, event: &str, base: &str, base_is_commit: bool, changed: &[String]) -> Result {
@@ -430,6 +520,66 @@ impl WorkflowDriver {
     self.daily_mutates_issue = action.mutates_issue();
     self.daily_exits_cleanly = action.exits_cleanly();
   }
+
+  #[allow(clippy::too_many_arguments)]
+  fn decide_ci_check(
+    &mut self,
+    workflow_is_ci: bool,
+    event: &str,
+    ref_is_main: bool,
+    event_action: &str,
+    attempt: i64,
+    running_before: i64,
+    pending_before: i64,
+    incoming: i64,
+    job: &str,
+    lean_only: bool,
+    dispatch_filter: &str,
+    has_suppression: bool,
+    base_named: bool,
+    base_commit_exists: bool,
+    base_script_exists: bool,
+    base_violations: i64,
+    head_violations: i64,
+    elapsed: i64,
+    timeout_mins: i64,
+  ) -> Result {
+    let attempt = u32::try_from(attempt)?;
+    let main_pr = ci_check::decide_main_pr_ci_concurrency(event.as_bytes(), event_action.as_bytes(), attempt);
+    let ci =
+      ci_check::decide_ci_concurrency(workflow_is_ci, event.as_bytes(), ref_is_main, event_action.as_bytes(), attempt);
+    let queue_before = PushMainQueueState::new(
+      (running_before > 0).then(|| u32::try_from(running_before).expect("non-negative")),
+      (pending_before > 0).then(|| u32::try_from(pending_before).expect("non-negative")),
+      0,
+    );
+    let queue_after = ci_check::enqueue_push_main(queue_before, u32::try_from(incoming)?);
+    let filter = DispatchJobFilter::parse(dispatch_filter.as_bytes());
+    let job_runs = ci_check::should_run_ci_job(ci_job_of(job)?, workflow_is_ci, event.as_bytes(), lean_only, filter);
+    let base_sha: &[u8] = if base_named { b"20ceb35c3a1f1b0e7bd0d3e8d1c5f9a7b6e4d2c1" } else { b"" };
+    let plan = ci_check::decide_syn_check_base(event.as_bytes(), base_sha, base_sha, base_sha, base_sha);
+    let verdict = ci_check::decide_syn_check_guard(
+      has_suppression,
+      plan,
+      base_commit_exists,
+      base_script_exists,
+      u32::try_from(base_violations)?,
+      u32::try_from(head_violations)?,
+    );
+    self.ci_main_pr_group = concurrency_group_name(main_pr.group).to_owned();
+    self.ci_main_pr_cancel = main_pr.cancel_in_progress;
+    self.ci_group = concurrency_group_name(ci.group).to_owned();
+    self.ci_cancel = ci.cancel_in_progress;
+    self.ci_queue_running_after = i64::from(queue_after.running.unwrap_or(0));
+    self.ci_queue_pending_after = i64::from(queue_after.pending.unwrap_or(0));
+    self.ci_queue_replaced = i64::from(queue_after.replaced_count);
+    self.ci_job_runs = job_runs;
+    self.ci_syn_base_plan = syn_check_plan_name(plan).to_owned();
+    self.ci_syn_verdict = syn_check_verdict_name(verdict).to_owned();
+    self.ci_syn_passes = verdict.passes();
+    self.ci_exceeds_margin = ci_check::exceeds_time_margin(u64::try_from(elapsed)?, u64::try_from(timeout_mins)?);
+    Ok(())
+  }
 }
 
 impl Driver for WorkflowDriver {
@@ -454,8 +604,8 @@ impl Driver for WorkflowDriver {
         self.fire_trigger(&fired)?;
       },
       fireReviewThreadResolution => {},
-      checkCheckout(header: Vec<String>, base: String, head_sha: String, commit: String) => {
-        self.check_checkout(&header, &base, &head_sha, &commit);
+      checkCheckout(header: Vec<String>, first_parents: Vec<String>, base: String, head_sha: String, commit: String) => {
+        self.check_checkout(&header, &first_parents, &base, &head_sha, &commit);
       },
       decideLean(event: String, base: String, base_is_commit: bool, changed: Vec<String>) => {
         self.decide_lean(&event, &base, base_is_commit, &changed)?;
@@ -534,6 +684,49 @@ impl Driver for WorkflowDriver {
           api_failed,
           &issue_body,
         );
+      },
+      decideCiCheck(
+        workflow_is_ci: bool,
+        event: String,
+        ref_is_main: bool,
+        event_action: String,
+        attempt: i64,
+        running_before: i64,
+        pending_before: i64,
+        incoming: i64,
+        job: String,
+        lean_only: bool,
+        dispatch_filter: String,
+        has_suppression: bool,
+        base_named: bool,
+        base_commit_exists: bool,
+        base_script_exists: bool,
+        base_violations: i64,
+        head_violations: i64,
+        elapsed: i64,
+        timeout_mins: i64
+      ) => {
+        self.decide_ci_check(
+          workflow_is_ci,
+          &event,
+          ref_is_main,
+          &event_action,
+          attempt,
+          running_before,
+          pending_before,
+          incoming,
+          &job,
+          lean_only,
+          &dispatch_filter,
+          has_suppression,
+          base_named,
+          base_commit_exists,
+          base_script_exists,
+          base_violations,
+          head_violations,
+          elapsed,
+          timeout_mins,
+        )?;
       },
     })
   }
