@@ -554,6 +554,22 @@ fn parse_tag(line: &str, marker: usize) -> Option<(String, RequirementId)> {
   ))
 }
 
+/// Evaluates a tag's syntactic site via `decide_tag_site`, deferring the filesystem-backed `check_compiled` probe
+/// until all prerequisite checks (known type, placement, line comment, running test) pass for a `utest` tag.
+fn evaluate_tag_site(
+  artifact: Option<ArtifactKind>,
+  path_admitted: bool,
+  in_comment: bool,
+  on_running_test: bool,
+  check_compiled: impl FnOnce() -> bool,
+) -> TagSiteVerdict {
+  let preliminary = decide_tag_site(TagSiteInput::new(artifact, path_admitted, in_comment, on_running_test, true));
+  if !preliminary.is_valid() || !matches!(artifact, Some(ArtifactKind::Utest)) {
+    return preliminary;
+  }
+  decide_tag_site(TagSiteInput::new(artifact, path_admitted, in_comment, on_running_test, check_compiled()))
+}
+
 /// Matches the tags to the requirements, and returns the number of tags that cover a requirement, by artifact type.
 fn check(
   requirements: &[Requirement],
@@ -585,15 +601,9 @@ fn check(
   for tag in tags {
     let artifact = ArtifactKind::parse_bytes(tag.artifact_type.as_bytes());
     let path_admitted = artifact.is_some_and(|kind| path_admitted_for(kind, &tag.location.path));
-    let compiled_by_test_target = !matches!(artifact, Some(ArtifactKind::Utest))
-      || test_site::is_compiled_by_test_target(&tag.location.path, sources);
-    match decide_tag_site(TagSiteInput::new(
-      artifact,
-      path_admitted,
-      tag.in_comment,
-      tag.on_running_test,
-      compiled_by_test_target,
-    )) {
+    match evaluate_tag_site(artifact, path_admitted, tag.in_comment, tag.on_running_test, || {
+      test_site::is_compiled_by_test_target(&tag.location.path, sources)
+    }) {
       | TagSiteVerdict::UnknownType => {
         defects.push(Defect::UnknownType { tag });
         continue;
@@ -721,5 +731,37 @@ fn print_summary(
     println!("OK");
   } else {
     println!("NG 欠陥 {} 件", defects.len());
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn evaluate_tag_site_skips_test_target_probe_when_prerequisite_fails() {
+    for (artifact, path_admitted, in_comment, on_running_test, expected) in [
+      (None, true, true, true, TagSiteVerdict::UnknownType),
+      (Some(ArtifactKind::Impl), true, true, false, TagSiteVerdict::Valid),
+      (Some(ArtifactKind::Utest), false, true, true, TagSiteVerdict::Misplaced),
+      (Some(ArtifactKind::Utest), true, false, true, TagSiteVerdict::NotInComment),
+      (Some(ArtifactKind::Utest), true, true, false, TagSiteVerdict::NotOnRunningTest),
+    ] {
+      let mut probed = false;
+      let verdict = evaluate_tag_site(artifact, path_admitted, in_comment, on_running_test, || {
+        probed = true;
+        true
+      });
+      assert_eq!(verdict, expected);
+      assert!(!probed, "test-target probe must not run for {expected:?}");
+    }
+
+    let mut probed = false;
+    let verdict = evaluate_tag_site(Some(ArtifactKind::Utest), true, true, true, || {
+      probed = true;
+      false
+    });
+    assert_eq!(verdict, TagSiteVerdict::NotCompiledByTestTarget);
+    assert!(probed, "test-target probe must run when utest prerequisites pass");
   }
 }

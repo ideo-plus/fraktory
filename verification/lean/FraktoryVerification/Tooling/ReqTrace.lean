@@ -462,12 +462,12 @@ private theorem parse_u32_range_no_panic (bytes : Slice Std.U8) (start «end» :
 
 attribute [step] parse_u32_range_no_panic
 
-/-- `RequirementIdSpan::parse_range` はどの入力でも panic せず、成功時は有効な範囲を返す。 -/
+/-- `RequirementIdSpan::parse_range` はどの入力でも panic せず、成功時は `name_start = start + 4` かつ有効な範囲を返す。 -/
 @[step]
 theorem requirement_id_span_parse_range_spec (bytes : Slice Std.U8) (start «end» : Std.Usize) :
     RequirementIdSpan.parse_range bytes start «end» ⦃ r =>
       ∀ span, r = some span →
-        start.val < span.name_start.val ∧ span.name_start.val < span.name_end.val ∧
+        span.name_start.val = start.val + 4 ∧ span.name_start.val < span.name_end.val ∧
         span.name_end.val < «end».val ∧ «end».val ≤ bytes.length ⦄ := by
   unfold RequirementIdSpan.parse_range
   step*
@@ -477,7 +477,8 @@ theorem requirement_id_span_parse_range_spec (bytes : Slice Std.U8) (start «end
 theorem requirement_id_span_parse_spec (bytes : Slice Std.U8) :
     RequirementIdSpan.parse bytes ⦃ r =>
       ∀ span, r = some span →
-        span.name_start.val < span.name_end.val ∧ span.name_end.val < bytes.length ⦄ := by
+        span.name_start.val = 4 ∧ span.name_start.val < span.name_end.val ∧
+        span.name_end.val < bytes.length ⦄ := by
   unfold RequirementIdSpan.parse
   step*
 
@@ -537,17 +538,24 @@ private theorem is_artifact_syntax_range_loop_no_panic (line : Slice Std.U8) («
 
 attribute [step] is_artifact_syntax_range_loop_no_panic
 
-private theorem is_artifact_syntax_range_no_panic (line : Slice Std.U8) (start «end» : Std.Usize) :
-    req_trace.tag_span.is_artifact_syntax_range line start «end» ⦃ _ => True ⦄ := by
+private theorem is_artifact_syntax_range_spec (line : Slice Std.U8) (start «end» : Std.Usize) :
+    req_trace.tag_span.is_artifact_syntax_range line start «end» ⦃ ok =>
+      ok = true → start.val < «end».val ∧ «end».val ≤ line.length ⦄ := by
   unfold req_trace.tag_span.is_artifact_syntax_range
   step*
 
-attribute [step] is_artifact_syntax_range_no_panic
+attribute [step] is_artifact_syntax_range_spec
 
-/-- `TagSpan::parse` はどのバイト列と位置でも panic しない。 -/
+/-- `TagSpan::parse` はどのバイト列と位置でも panic せず、成功時は `artifact` と `name` の
+各オフセットが非空・順序整合・入力境界内であることを保証する。 -/
 @[step]
-theorem tag_span_parse_no_panic (line : Slice Std.U8) (marker : Std.Usize) :
-    TagSpan.parse line marker ⦃ _ => True ⦄ := by
+theorem tag_span_parse_spec (line : Slice Std.U8) (marker : Std.Usize) :
+    TagSpan.parse line marker ⦃ r =>
+      ∀ span, r = some span →
+        span.artifact_start.val < span.artifact_end.val ∧
+        span.artifact_end.val + 2 ≤ span.name_start.val ∧
+        span.name_start.val < span.name_end.val ∧
+        span.name_end.val < line.length ⦄ := by
   unfold TagSpan.parse
   step*
 
