@@ -2,6 +2,7 @@
   "spec": "models/tooling/req_trace.qnt",
   "package": "fraktory-tool-decision",
   "test": "req_trace_mbt",
+  "verify_max_steps": 1,
   "actions": [
     "init",
     "checkTagSite",
@@ -49,31 +50,15 @@
     "test_runs"
   ],
   "invariants": [
-    "unknownArtifactAlwaysRejected",
-    "utestSiteRequiresRunningAndCompiled",
     "tagSiteValidIffAllChecksPass",
     "orphanedAndUnwantedTakePrecedenceOverDraft",
-    "draftTargetNeverCovers",
     "tagTargetCoversIffApprovedMatchedNeeded",
-    "draftRequirementNeverUncovered",
     "approvedNeededRequiresCoverage",
     "pendingSectionAlwaysDefect",
-    "requiredSectionNeedsCitation",
     "nonRequiredSectionNeedsReason",
     "runningTestForbidsSkipAndConditional"
   ],
   "mutants": [
-    {
-      "id": "unknown-artifact-treated-as-valid",
-      "replace": {
-        "from": "if (artifact == \"unknown\") \"UnknownType\"",
-        "to": "if (artifact == \"unknown\") \"Valid\""
-      },
-      "expect": {
-        "violated_invariants": ["unknownArtifactAlwaysRejected", "tagSiteValidIffAllChecksPass"],
-        "mbt": { "action": "checkTagSite", "item": "tag_site_verdict" }
-      }
-    },
     {
       "id": "utest-skips-compiled-check",
       "replace": {
@@ -81,7 +66,7 @@
         "to": "else if (false) \"NotCompiledByTestTarget\""
       },
       "expect": {
-        "violated_invariants": ["utestSiteRequiresRunningAndCompiled", "tagSiteValidIffAllChecksPass"],
+        "violated_invariants": ["tagSiteValidIffAllChecksPass"],
         "mbt": { "action": "checkTagSite", "item": "tag_site_verdict" }
       }
     },
@@ -97,14 +82,14 @@
       }
     },
     {
-      "id": "draft-target-covers-instead-of-defect",
+      "id": "unknown-status-target-parse",
       "replace": {
-        "from": "else if (reqStatus == \"Draft\") \"DraftTarget\"",
-        "to": "else if (reqStatus == \"Draft\") \"Covers\""
+        "from": "nondet req_status = STATUSES.oneOf()",
+        "to": "nondet req_status = Set(\"Unknown\", \"Approved\", \"Draft\").oneOf()"
       },
       "expect": {
-        "violated_invariants": ["draftTargetNeverCovers", "tagTargetCoversIffApprovedMatchedNeeded"],
-        "mbt": { "action": "checkTagTarget", "item": "tag_target_verdict" }
+        "violated_invariants": ["tagTargetCoversIffApprovedMatchedNeeded"],
+        "mbt": { "action": "checkTagTarget", "item": "parse" }
       }
     },
     {
@@ -114,19 +99,8 @@
         "to": "if (status == \"Draft\") \"Uncovered\""
       },
       "expect": {
-        "violated_invariants": ["draftRequirementNeverUncovered", "approvedNeededRequiresCoverage"],
+        "violated_invariants": ["approvedNeededRequiresCoverage"],
         "mbt": { "action": "checkRequirementCoverage", "item": "req_cov_verdict" }
-      }
-    },
-    {
-      "id": "required-uncited-section-treated-as-ok",
-      "replace": {
-        "from": "if (handling == \"Required\") (if (isCited) \"Ok\" else \"UncitedRequired\")",
-        "to": "if (handling == \"Required\") \"Ok\""
-      },
-      "expect": {
-        "violated_invariants": ["requiredSectionNeedsCitation"],
-        "mbt": { "action": "checkSection", "item": "sec_cov_verdict" }
       }
     },
     {

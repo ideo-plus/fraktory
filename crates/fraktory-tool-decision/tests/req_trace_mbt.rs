@@ -91,20 +91,20 @@ const fn sec_cov_verdict_name(verdict: SectionCoverageVerdict) -> &'static str {
   }
 }
 
-fn status_of(name: &str) -> Result<RequirementStatus> {
+fn status_of(action: &str, name: &str) -> Result<RequirementStatus> {
   Ok(match name {
     | "Approved" => RequirementStatus::Approved,
     | "Draft" => RequirementStatus::Draft,
-    | other => return Err(anyhow::anyhow!("unknown requirement status {other:?}")),
+    | other => return Err(anyhow::anyhow!("driver parse failed: action={action} status={other:?}")),
   })
 }
 
-fn handling_of(name: &str) -> Result<SectionHandling> {
+fn handling_of(action: &str, name: &str) -> Result<SectionHandling> {
   Ok(match name {
     | "Required" => SectionHandling::Required,
     | "Excluded" => SectionHandling::Excluded,
     | "Pending" => SectionHandling::Pending,
-    | other => return Err(anyhow::anyhow!("unknown section handling {other:?}")),
+    | other => return Err(anyhow::anyhow!("driver parse failed: action={action} handling={other:?}")),
   })
 }
 
@@ -141,21 +141,23 @@ impl Driver for ReqTraceDriver {
         req_needs: bool,
         req_status: String,
       ) => {
-        let req_rev_u32 = u32::try_from(req_rev).map_err(|_| anyhow::anyhow!("invalid req_rev {req_rev}"))?;
-        let tag_rev_u32 = u32::try_from(tag_rev).map_err(|_| anyhow::anyhow!("invalid tag_rev {tag_rev}"))?;
-        let status = status_of(&req_status)?;
+        let req_rev_u32 = u32::try_from(req_rev)
+          .map_err(|_| anyhow::anyhow!("driver parse failed: action=checkTagTarget req_rev={req_rev}"))?;
+        let tag_rev_u32 = u32::try_from(tag_rev)
+          .map_err(|_| anyhow::anyhow!("driver parse failed: action=checkTagTarget tag_rev={tag_rev}"))?;
+        let status = status_of("checkTagTarget", &req_status)?;
         let verdict = decide_tag_target(TagTargetInput::new(req_found, req_rev_u32, tag_rev_u32, req_needs, status));
         self.tag_target_verdict = tag_target_verdict_name(verdict).to_owned();
         self.tag_target_covers = verdict.covers();
       },
       checkRequirementCoverage(status: String, needed: bool, covered: bool) => {
-        let status = status_of(&status)?;
+        let status = status_of("checkRequirementCoverage", &status)?;
         let verdict = decide_requirement_coverage(status, needed, covered);
         self.req_cov_verdict = req_cov_verdict_name(verdict).to_owned();
         self.req_cov_is_defect = verdict.is_defect();
       },
       checkSection(handling: String, is_cited: bool, reason_empty: bool) => {
-        let handling = handling_of(&handling)?;
+        let handling = handling_of("checkSection", &handling)?;
         let verdict = decide_section_coverage(handling, is_cited);
         self.sec_cov_verdict = sec_cov_verdict_name(verdict).to_owned();
         self.sec_cov_is_defect = verdict.is_defect();
