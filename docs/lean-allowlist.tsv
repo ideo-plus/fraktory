@@ -1,5 +1,4 @@
 path	issue	alt_verification	reason
 crates/fraktory-domain/src/attractor/timeout.rs	#112	crates/fraktory-domain/tests/timeout.rs	NonZeroU64 is not supported by Aeneas (TimeUnit::millis and millis_of are proved in Timeout.lean)
 crates/quint-lean/src/	#112	crates/quint-lean/tests/translate.rs	String/Vec/BTreeMap IR translator verified via ITF replay, controls, and quint-lean-mutants
-crates/fraktory-domain/src/attractor/decimal.rs	#112	crates/fraktory-domain/tests/value_rules_mbt.rs	Decimal helper verified via PBT and value_rules MBT
 tools/req-trace/src/	#112	scripts/test-trace-requirements.sh	EARS/section trace CLI verified via negative control suite
