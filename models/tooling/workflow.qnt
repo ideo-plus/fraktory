@@ -1467,6 +1467,39 @@ module workflow {
   val timeMarginExceedsOnlyAboveEightyPercent =
     ci_timeout_mins > 0 implies (ci_exceeds_margin iff (ci_elapsed * 5 > ci_timeout_mins * 60 * 4))
 
+  // should_run_ci_job: lean_only = true のとき Lean 以外のジョブは必ずスキップされる。
+  val ciJobLeanOnlySkipsNonLean =
+    (ci_job != "" and ci_lean_only and ci_job != "Lean") implies not(ci_job_runs)
+
+  // should_run_ci_job: merge_group イベントでは QntMutants ジョブは必ずスキップされる。
+  val ciJobMergeGroupSkipsQntMutants =
+    (ci_job == "QntMutants" and ci_event == "merge_group") implies not(ci_job_runs)
+
+  // should_run_ci_job: 他ワークフロー（workflow_call、workflow_is_ci = false）からは dispatch_filter に影響されず、
+  // lean_only = false かつ QntMutants 以外なら常に実行される。
+  val ciJobWorkflowCallUnaffectedByDispatchFilter =
+    (ci_job != "" and not(ci_workflow_is_ci) and not(ci_lean_only) and ci_job != "QntMutants") implies ci_job_runs
+
+  // decide_syn_check_base: pull_request では base が有効なら ComparePullRequest、欠落時は Fail Closed で MissingBase。
+  val synCheckBasePullRequestRequiresCommit =
+    (ci_syn_base_plan != "" and ci_event == "pull_request") implies
+      (if (ci_syn_base_named) ci_syn_base_plan == "ComparePullRequest" else ci_syn_base_plan == "MissingBase")
+
+  // decide_syn_check_base: merge_group では base が有効なら CompareMergeGroup、欠落時は Fail Closed で MissingBase。
+  val synCheckBaseMergeGroupRequiresCommit =
+    (ci_syn_base_plan != "" and ci_event == "merge_group") implies
+      (if (ci_syn_base_named) ci_syn_base_plan == "CompareMergeGroup" else ci_syn_base_plan == "MissingBase")
+
+  // decide_syn_check_base: push では before が有効なら ComparePushBefore、空または全ゼロなら SkipBaseDiff。
+  val synCheckBasePushSkipsOnZeroBefore =
+    (ci_syn_base_plan != "" and ci_event == "push") implies
+      (if (ci_syn_base_named) ci_syn_base_plan == "ComparePushBefore" else ci_syn_base_plan == "SkipBaseDiff")
+
+  // decide_syn_check_base: workflow_dispatch では dispatch_base が有効なら CompareDispatchBase、空または全ゼロなら SkipBaseDiff。
+  val synCheckBaseDispatchSkipsOnEmpty =
+    (ci_syn_base_plan != "" and ci_event == "workflow_dispatch") implies
+      (if (ci_syn_base_named) ci_syn_base_plan == "CompareDispatchBase" else ci_syn_base_plan == "SkipBaseDiff")
+
   val workflowInvariant = and {
     unsubscribedNeverRuns,
     subscribedNeedsFilters,
@@ -1514,5 +1547,12 @@ module workflow {
     synCheckSuppressionAlwaysFails,
     synCheckPrAndMergeGroupRequireBase,
     timeMarginExceedsOnlyAboveEightyPercent,
+    ciJobLeanOnlySkipsNonLean,
+    ciJobMergeGroupSkipsQntMutants,
+    ciJobWorkflowCallUnaffectedByDispatchFilter,
+    synCheckBasePullRequestRequiresCommit,
+    synCheckBaseMergeGroupRequiresCommit,
+    synCheckBasePushSkipsOnZeroBefore,
+    synCheckBaseDispatchSkipsOnEmpty,
   }
 }

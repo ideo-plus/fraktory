@@ -1679,7 +1679,9 @@ def PushEvent (event : Slice Std.U8) : Prop := event.val = PushBytes
 /-- `workflow_dispatch` の 17 バイト（ASCII）。 -/
 def WorkflowDispatchEvent (event : Slice Std.U8) : Prop := event.val = WorkflowDispatchBytes
 
-/-- `should_run_ci_job`: `lean_only = true` のとき `Lean` 以外のジョブは必ずスキップされる。 -/
+/-- `should_run_ci_job`: `lean_only = true` のとき `Lean` 以外のジョブは必ずスキップされる。
+
+Quint: `models/tooling/workflow.qnt` の `ciJobLeanOnlySkipsNonLean` -/
 theorem ciJobLeanOnlySkipsNonLean
     (job : workflow.ci_check.ci_job.CiJob) (workflow_is_ci : Bool) (event : Slice Std.U8)
     (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
@@ -1692,7 +1694,9 @@ theorem ciJobLeanOnlySkipsNonLean
   · exact absurd rfl hne
   · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
 
-/-- `should_run_ci_job`: `merge_group` イベントでは `QntMutants` ジョブは必ずスキップされる。 -/
+/-- `should_run_ci_job`: `merge_group` イベントでは `QntMutants` ジョブは必ずスキップされる。
+
+Quint: `models/tooling/workflow.qnt` の `ciJobMergeGroupSkipsQntMutants` -/
 theorem ciJobMergeGroupSkipsQntMutants
     (workflow_is_ci : Bool) (event : Slice Std.U8) (lean_only : Bool)
     (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
@@ -1709,7 +1713,9 @@ theorem ciJobMergeGroupSkipsQntMutants
     simp only [↓reduceIte, WP.spec_ok]
   · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
 
-/-- `should_run_ci_job`: 他ワークフロー（`workflow_call`、`workflow_is_ci = false`）からは `dispatch_filter` に影響されず、`lean_only = false` かつ `QntMutants` 以外なら常に実行される。 -/
+/-- `should_run_ci_job`: 他ワークフロー（`workflow_call`、`workflow_is_ci = false`）からは `dispatch_filter` に影響されず、`lean_only = false` かつ `QntMutants` 以外なら常に実行される。
+
+Quint: `models/tooling/workflow.qnt` の `ciJobWorkflowCallUnaffectedByDispatchFilter` -/
 theorem ciJobWorkflowCallUnaffectedByDispatchFilter
     (job : workflow.ci_check.ci_job.CiJob) (event : Slice Std.U8)
     (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
@@ -1722,7 +1728,9 @@ theorem ciJobWorkflowCallUnaffectedByDispatchFilter
   · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
   · exact absurd rfl hne
 
-/-- `decide_syn_check_base`: `pull_request` では `pr_base` が有効なコミット名なら `ComparePullRequest`、空または全ゼロなら Fail Closed で `MissingBase` を返す。 -/
+/-- `decide_syn_check_base`: `pull_request` では `pr_base` が有効なコミット名なら `ComparePullRequest`、空または全ゼロなら Fail Closed で `MissingBase` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `synCheckBasePullRequestRequiresCommit` -/
 theorem synCheckBasePullRequestRequiresCommit
     (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
     (hpr : PullRequestEvent event) :
@@ -1744,7 +1752,9 @@ theorem synCheckBasePullRequestRequiresCommit
   · simp only [↓reduceIte, WP.spec_ok]
     exact ⟨fun _ => trivial, fun hz => absurd (hb1.mpr hz) (by rw [hb1v]; decide)⟩
 
-/-- `decide_syn_check_base`: `merge_group` では `merge_group_base` が有効なコミット名なら `CompareMergeGroup`、空または全ゼロなら Fail Closed で `MissingBase` を返す。 -/
+/-- `decide_syn_check_base`: `merge_group` では `merge_group_base` が有効なコミット名なら `CompareMergeGroup`、空または全ゼロなら Fail Closed で `MissingBase` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `synCheckBaseMergeGroupRequiresCommit` -/
 theorem synCheckBaseMergeGroupRequiresCommit
     (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
     (hmg : MergeGroup event) :
@@ -1778,7 +1788,9 @@ theorem synCheckBaseMergeGroupRequiresCommit
   · simp only [↓reduceIte, WP.spec_ok]
     exact ⟨fun _ => trivial, fun hz => absurd (hb2.mpr hz) (by rw [hb2v]; decide)⟩
 
-/-- `decide_syn_check_base`: `push` では `push_before` が空または全ゼロなら正当なスキップ境界 `SkipBaseDiff`、有効なコミット名なら `ComparePushBefore` を返す。 -/
+/-- `decide_syn_check_base`: `push` では `push_before` が空または全ゼロなら正当なスキップ境界 `SkipBaseDiff`、有効なコミット名なら `ComparePushBefore` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `synCheckBasePushSkipsOnZeroBefore` -/
 theorem synCheckBasePushSkipsOnZeroBefore
     (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
     (hpush : PushEvent event) :
@@ -1824,7 +1836,9 @@ theorem synCheckBasePushSkipsOnZeroBefore
   · simp only [↓reduceIte, WP.spec_ok]
     exact ⟨fun _ => trivial, fun hz => absurd (hb3.mpr hz) (by rw [hb3v]; decide)⟩
 
-/-- `decide_syn_check_base`: `workflow_dispatch` では `dispatch_base` が空または全ゼロなら `SkipBaseDiff`、有効なコミット名なら `CompareDispatchBase` を返す。 -/
+/-- `decide_syn_check_base`: `workflow_dispatch` では `dispatch_base` が空または全ゼロなら `SkipBaseDiff`、有効なコミット名なら `CompareDispatchBase` を返す。
+
+Quint: `models/tooling/workflow.qnt` の `synCheckBaseDispatchSkipsOnEmpty` -/
 theorem synCheckBaseDispatchSkipsOnEmpty
     (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
     (hdisp : WorkflowDispatchEvent event) :
