@@ -1,0 +1,77 @@
+{
+  "spec": "models/tooling/workflow_gate_veil.qnt",
+  "package": "fraktory-tool-decision",
+  "test": "workflow_gate_veil_mbt",
+  "verify_max_steps": 1,
+  "actions": ["init", "decideVeil", "decideGate", "decideCiJob"],
+  "state_fields": [
+    "veil_source",
+    "veil_relevant",
+    "veil_run",
+    "veil_reason",
+    "gate_passes",
+    "ci_job_runs"
+  ],
+  "invariants": [
+    "gatePassesOnlyWhenAllSucceed",
+    "veilNoBaseRuns",
+    "veilSkipNeedsNoRelevantChange"
+  ],
+  "mutants": [
+    {
+      "id": "gate-ignores-veil-failure",
+      "replace": {
+        "from": "pure def gatePasses(event: str, results: List[str]): bool =\n    results.length() == 7 and results.indices().forall(i =>\n      if (i == 6 and event == \"merge_group\") results[i] == \"success\" or results[i] == \"\"\n      else results[i] == \"success\"\n    )",
+        "to": "pure def gatePasses(event: str, results: List[str]): bool =\n    results.length() == 7 and results.indices().forall(i =>\n      if (i == 3) true\n      else if (i == 6 and event == \"merge_group\") results[i] == \"success\" or results[i] == \"\"\n      else results[i] == \"success\"\n    )"
+      },
+      "expect": {
+        "violated_invariants": ["gatePassesOnlyWhenAllSucceed"],
+        "mbt": { "action": "decideGate", "item": "gate_passes" }
+      }
+    },
+    {
+      "id": "gate-ignores-quint-failure",
+      "replace": {
+        "from": "if (i == 6 and event == \"merge_group\") results[i] == \"success\" or results[i] == \"\"",
+        "to": "if (i == 2) true\n      else if (i == 6 and event == \"merge_group\") results[i] == \"success\" or results[i] == \"\""
+      },
+      "expect": {
+        "violated_invariants": ["gatePassesOnlyWhenAllSucceed"],
+        "mbt": { "action": "decideGate", "item": "gate_passes" }
+      }
+    },
+    {
+      "id": "veil-skips-when-base-missing",
+      "replace": {
+        "from": "if (not(BASES.get(base)) or not(baseIsCommit)) (true, \"NoBase\")",
+        "to": "if (not(BASES.get(base)) or not(baseIsCommit)) (false, \"NoBase\")"
+      },
+      "expect": {
+        "violated_invariants": ["veilNoBaseRuns", "veilSkipNeedsNoRelevantChange"],
+        "mbt": { "action": "decideVeil", "item": "veil_run" }
+      }
+    },
+    {
+      "id": "veil-skips-when-relevant-changed",
+      "replace": {
+        "from": "else if (changed.exists(path => veilRelevant(path))) (true, \"Changed\")",
+        "to": "else if (changed.exists(path => veilRelevant(path))) (false, \"Changed\")"
+      },
+      "expect": {
+        "violated_invariants": ["veilSkipNeedsNoRelevantChange"],
+        "mbt": { "action": "decideVeil", "item": "veil_run" }
+      }
+    },
+    {
+      "id": "ci-job-unknown-name-parse",
+      "replace": {
+        "from": "pure val CI_CHECK_JOBS: Set[str] = Set(\"Check\", \"Quint\", \"Veil\", \"Aislop\", \"Lean\", \"QntMutants\")",
+        "to": "pure val CI_CHECK_JOBS: Set[str] = Set(\"Check\", \"Quint\", \"Veil\", \"UnknownJob\", \"Lean\", \"QntMutants\")"
+      },
+      "expect": {
+        "violated_invariants": [],
+        "mbt": { "action": "decideCiJob", "item": "parse" }
+      }
+    }
+  ]
+}

@@ -69,6 +69,7 @@ run = [
   "cargo test -p fraktory-tool-decision --test mutate_model_mbt --locked -- --nocapture",
   "cargo test -p fraktory-tool-decision --test merge_pr_mbt --locked -- --nocapture",
   "cargo test -p fraktory-tool-decision --test workflow_mbt --locked -- --nocapture",
+  "cargo test -p fraktory-tool-decision --test workflow_gate_veil_mbt --locked -- --nocapture",
   "cargo test -p fraktory-tool-decision --test security_weekly_mbt --locked -- --nocapture",
   "cargo test -p fraktory-tool-decision --test local_gate_mbt --locked -- --nocapture",
   "cargo test -p fraktory-tool-decision --test bug_pr_mbt_mbt --locked -- --nocapture",
@@ -86,6 +87,7 @@ run = [
   "cargo test -p fraktory-tool-decision --test mutate_model_mbt --locked -- --ignored --nocapture",
   "cargo test -p fraktory-tool-decision --test merge_pr_mbt --locked -- --ignored --nocapture",
   "cargo test -p fraktory-tool-decision --test workflow_mbt --locked -- --ignored --nocapture",
+  "cargo test -p fraktory-tool-decision --test workflow_gate_veil_mbt --locked -- --ignored --nocapture",
   "cargo test -p fraktory-tool-decision --test security_weekly_mbt --locked -- --ignored --nocapture",
   "cargo test -p fraktory-tool-decision --test local_gate_mbt --locked -- --ignored --nocapture",
   "cargo test -p fraktory-tool-decision --test bug_pr_mbt_mbt --locked -- --ignored --nocapture",
@@ -103,6 +105,7 @@ run = [
   "quint typecheck models/tooling/mutate_model.qnt",
   "quint typecheck models/tooling/merge_pr.qnt",
   "quint typecheck models/tooling/workflow.qnt",
+  "quint typecheck models/tooling/workflow_gate_veil.qnt",
   "quint typecheck models/tooling/security_weekly.qnt",
   "quint typecheck models/tooling/local_gate.qnt",
   "quint typecheck models/tooling/bug_pr_mbt.qnt",
@@ -119,7 +122,7 @@ run = "cargo xtask verify-model"
 [tasks.mutate-model]
 description = ".qnt の変異を、モデル検査と MBT の再生で、宣言した不変条件と最初に食い違った action・項目で拒否できるかを確かめる。判断は crates/fraktory-tool-decision の mutate_model にある"
 depends = ["check-model"]
-run = "cargo xtask mutate-model models/attractor/value_rules.mutants.json models/tooling/gate.mutants.json models/tooling/local_gate.mutants.json models/tooling/mutate_model.mutants.json models/tooling/bug_pr_mbt.mutants.json models/tooling/thread_fix_commits.mutants.json models/tooling/req_trace.mutants.json models/tooling/quint_lean.mutants.json"
+run = "cargo xtask mutate-model models/attractor/value_rules.mutants.json models/tooling/gate.mutants.json models/tooling/local_gate.mutants.json models/tooling/mutate_model.mutants.json models/tooling/workflow.mutants.json models/tooling/bug_pr_mbt.mutants.json models/tooling/thread_fix_commits.mutants.json models/tooling/req_trace.mutants.json models/tooling/quint_lean.mutants.json"
 
 [tasks.check-mutant-definitions]
 description = "models/ 配下の全 *.mutants.json を自動検出し、構文・対象一致・変異適用後の quint typecheck を Apalache なしで軽量検証する"

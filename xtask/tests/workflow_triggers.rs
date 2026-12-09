@@ -804,22 +804,43 @@ fn check_ci_yml_guardrails(yaml: &str) -> Result<(), String> {
   ) {
     return Err("ci.yml cancel-in-progress must require github.workflow == 'CI' && pull_request synchronize".to_owned());
   }
-  if !yaml.contains("timeout-minutes: 25") || !yaml.contains("CHECK_TIMEOUT_MINUTES: 25") {
-    return Err("ci.yml check job must set timeout-minutes: 25 and CHECK_TIMEOUT_MINUTES: 25".to_owned());
+  if !yaml.contains("timeout-minutes: 18") || !yaml.contains("CHECK_TIMEOUT_MINUTES: 18") {
+    return Err("ci.yml check job must set timeout-minutes: 18 and CHECK_TIMEOUT_MINUTES: 18".to_owned());
+  }
+  if !yaml.contains("timeout-minutes: 15") || !yaml.contains("QUINT_TIMEOUT_MINUTES: 15") {
+    return Err("ci.yml quint job must set timeout-minutes: 15 and QUINT_TIMEOUT_MINUTES: 15".to_owned());
+  }
+  if !yaml.contains("timeout-minutes: 35") || !yaml.contains("VEIL_TIMEOUT_MINUTES: 35") {
+    return Err("ci.yml veil job must set timeout-minutes: 35 and VEIL_TIMEOUT_MINUTES: 35".to_owned());
   }
   for required in [
     "workflow_dispatch:",
     "thumbv7em-none-eabi",
     "cargo xtask syn-check-guard",
-    "cargo xtask ci-time-margin",
+    "cargo xtask ci-time-margin check",
+    "cargo xtask ci-time-margin quint",
+    "cargo xtask ci-time-margin veil",
+    "cargo xtask ci-time-margin qnt-mutants",
+    "cargo xtask ci-time-margin aislop",
+    "cargo xtask ci-time-margin lean",
+    "cargo xtask veil-changes",
+    "cargo xtask veil-check",
+    "prefix-key: \"v1-check\"",
+    "prefix-key: \"v1-quint\"",
+    "prefix-key: \"v1-veil\"",
+    "prefix-key: \"v1-qnt-mutants\"",
+    "path: ${{ runner.temp }}/lean-diagnostics/*.log",
+    "retention-days: 7",
     "steps.checkout.outcome == 'success'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check'",
+    "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint'",
+    "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'veil'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'aislop'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'lean'",
     "github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'qnt-mutants'",
   ] {
     if !yaml.contains(required) {
-      return Err(format!("ci.yml is missing required Wave 6 guardrail: {required}"));
+      return Err(format!("ci.yml is missing required Wave 7 guardrail: {required}"));
     }
   }
   Ok(())
@@ -848,9 +869,12 @@ fn wave6_ci_and_main_pr_ci_guardrails_hold_and_negative_controls_fail() {
     ci_yml.replace("github.workflow == 'CI' && github.event_name == 'push'", "github.event_name == 'push'");
   assert!(check_ci_yml_guardrails(&bad_ci_workflow_guard).is_err(), "dropping workflow == 'CI' guard must fail");
 
-  let bad_ci_timeout = ci_yml.replace("timeout-minutes: 25", "timeout-minutes: 18");
+  let bad_ci_timeout = ci_yml.replace("timeout-minutes: 18", "timeout-minutes: 25");
   assert!(check_ci_yml_guardrails(&bad_ci_timeout).is_err(), "changing check timeout-minutes must fail");
 
-  let bad_ci_dispatch = ci_yml.replace("inputs.jobs == 'lean'", "inputs.jobs == 'other'");
+  let bad_ci_dispatch = ci_yml.replace("inputs.jobs == 'veil'", "inputs.jobs == 'other'");
   assert!(check_ci_yml_guardrails(&bad_ci_dispatch).is_err(), "breaking inputs.jobs dispatch filter must fail");
+
+  let bad_ci_cache = ci_yml.replace("prefix-key: \"v1-quint\"", "prefix-key: \"v1-check\"");
+  assert!(check_ci_yml_guardrails(&bad_ci_cache).is_err(), "colliding rust-cache prefix-key must fail");
 }

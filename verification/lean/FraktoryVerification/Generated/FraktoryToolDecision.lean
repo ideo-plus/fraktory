@@ -14243,11 +14243,13 @@ def workflow.checkout.merge_group_first_parent
     else ok false
 
 /-- [fraktory_tool_decision::workflow::ci_check::ci_job::CiJob]
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/ci_job.rs', lines 5:0-14:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/ci_job.rs', lines 5:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive workflow.ci_check.ci_job.CiJob where
 | Check : workflow.ci_check.ci_job.CiJob
+| Quint : workflow.ci_check.ci_job.CiJob
+| Veil : workflow.ci_check.ci_job.CiJob
 | Aislop : workflow.ci_check.ci_job.CiJob
 | Lean : workflow.ci_check.ci_job.CiJob
 | QntMutants : workflow.ci_check.ci_job.CiJob
@@ -14488,19 +14490,21 @@ def workflow.ci_check.decide.finish_push_main
     none state.replaced_count
 
 /-- [fraktory_tool_decision::workflow::ci_check::dispatch_job_filter::DispatchJobFilter]
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/dispatch_job_filter.rs', lines 7:0-20:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/dispatch_job_filter.rs', lines 7:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive workflow.ci_check.dispatch_job_filter.DispatchJobFilter where
 | All : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
 | Check : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+| Quint : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
+| Veil : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
 | Aislop : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
 | Lean : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
 | QntMutants : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
 | Invalid : workflow.ci_check.dispatch_job_filter.DispatchJobFilter
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::should_run_ci_job]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 98:0-122:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 99:0-125:1
     Visibility: public -/
 def workflow.ci_check.decide.should_run_ci_job
   (job : workflow.ci_check.ci_job.CiJob) (workflow_is_ci : Bool)
@@ -14513,6 +14517,8 @@ def workflow.ci_check.decide.should_run_ci_job
     let b ←
       match job with
       | workflow.ci_check.ci_job.CiJob.Check => ok false
+      | workflow.ci_check.ci_job.CiJob.Quint => ok false
+      | workflow.ci_check.ci_job.CiJob.Veil => ok false
       | workflow.ci_check.ci_job.CiJob.Aislop => ok false
       | workflow.ci_check.ci_job.CiJob.Lean => ok true
       | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
@@ -14521,6 +14527,8 @@ def workflow.ci_check.decide.should_run_ci_job
       let b1 ←
         match job with
         | workflow.ci_check.ci_job.CiJob.Check => ok false
+        | workflow.ci_check.ci_job.CiJob.Quint => ok false
+        | workflow.ci_check.ci_job.CiJob.Veil => ok false
         | workflow.ci_check.ci_job.CiJob.Aislop => ok false
         | workflow.ci_check.ci_job.CiJob.Lean => ok false
         | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
@@ -14555,6 +14563,25 @@ def workflow.ci_check.decide.should_run_ci_job
                 =>
                 match job with
                 | workflow.ci_check.ci_job.CiJob.Check => ok true
+                | workflow.ci_check.ci_job.CiJob.Quint => ok false
+                | workflow.ci_check.ci_job.CiJob.Veil => ok false
+                | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+                | workflow.ci_check.ci_job.CiJob.Lean => ok false
+                | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+              | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Quint
+                =>
+                match job with
+                | workflow.ci_check.ci_job.CiJob.Check => ok false
+                | workflow.ci_check.ci_job.CiJob.Quint => ok true
+                | workflow.ci_check.ci_job.CiJob.Veil => ok false
+                | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+                | workflow.ci_check.ci_job.CiJob.Lean => ok false
+                | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+              | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Veil =>
+                match job with
+                | workflow.ci_check.ci_job.CiJob.Check => ok false
+                | workflow.ci_check.ci_job.CiJob.Quint => ok false
+                | workflow.ci_check.ci_job.CiJob.Veil => ok true
                 | workflow.ci_check.ci_job.CiJob.Aislop => ok false
                 | workflow.ci_check.ci_job.CiJob.Lean => ok false
                 | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
@@ -14562,12 +14589,16 @@ def workflow.ci_check.decide.should_run_ci_job
                 =>
                 match job with
                 | workflow.ci_check.ci_job.CiJob.Check => ok false
+                | workflow.ci_check.ci_job.CiJob.Quint => ok false
+                | workflow.ci_check.ci_job.CiJob.Veil => ok false
                 | workflow.ci_check.ci_job.CiJob.Aislop => ok true
                 | workflow.ci_check.ci_job.CiJob.Lean => ok false
                 | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
               | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean =>
                 match job with
                 | workflow.ci_check.ci_job.CiJob.Check => ok false
+                | workflow.ci_check.ci_job.CiJob.Quint => ok false
+                | workflow.ci_check.ci_job.CiJob.Veil => ok false
                 | workflow.ci_check.ci_job.CiJob.Aislop => ok false
                 | workflow.ci_check.ci_job.CiJob.Lean => ok true
                 | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
@@ -14576,6 +14607,8 @@ def workflow.ci_check.decide.should_run_ci_job
                 =>
                 match job with
                 | workflow.ci_check.ci_job.CiJob.Check => ok false
+                | workflow.ci_check.ci_job.CiJob.Quint => ok false
+                | workflow.ci_check.ci_job.CiJob.Veil => ok false
                 | workflow.ci_check.ci_job.CiJob.Aislop => ok false
                 | workflow.ci_check.ci_job.CiJob.Lean => ok false
                 | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
@@ -14603,18 +14636,40 @@ def workflow.ci_check.decide.should_run_ci_job
             | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Check =>
               match job with
               | workflow.ci_check.ci_job.CiJob.Check => ok true
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Quint =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok true
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Veil =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok true
               | workflow.ci_check.ci_job.CiJob.Aislop => ok false
               | workflow.ci_check.ci_job.CiJob.Lean => ok false
               | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
             | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop =>
               match job with
               | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
               | workflow.ci_check.ci_job.CiJob.Aislop => ok true
               | workflow.ci_check.ci_job.CiJob.Lean => ok false
               | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
             | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean =>
               match job with
               | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
               | workflow.ci_check.ci_job.CiJob.Aislop => ok false
               | workflow.ci_check.ci_job.CiJob.Lean => ok true
               | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
@@ -14623,6 +14678,8 @@ def workflow.ci_check.decide.should_run_ci_job
               =>
               match job with
               | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
               | workflow.ci_check.ci_job.CiJob.Aislop => ok false
               | workflow.ci_check.ci_job.CiJob.Lean => ok false
               | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
@@ -14636,6 +14693,8 @@ def workflow.ci_check.decide.should_run_ci_job
     let b ←
       match job with
       | workflow.ci_check.ci_job.CiJob.Check => ok false
+      | workflow.ci_check.ci_job.CiJob.Quint => ok false
+      | workflow.ci_check.ci_job.CiJob.Veil => ok false
       | workflow.ci_check.ci_job.CiJob.Aislop => ok false
       | workflow.ci_check.ci_job.CiJob.Lean => ok false
       | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
@@ -14669,18 +14728,40 @@ def workflow.ci_check.decide.should_run_ci_job
             | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Check =>
               match job with
               | workflow.ci_check.ci_job.CiJob.Check => ok true
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Quint =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok true
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
+              | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+              | workflow.ci_check.ci_job.CiJob.Lean => ok false
+              | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+            | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Veil =>
+              match job with
+              | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok true
               | workflow.ci_check.ci_job.CiJob.Aislop => ok false
               | workflow.ci_check.ci_job.CiJob.Lean => ok false
               | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
             | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop =>
               match job with
               | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
               | workflow.ci_check.ci_job.CiJob.Aislop => ok true
               | workflow.ci_check.ci_job.CiJob.Lean => ok false
               | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
             | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean =>
               match job with
               | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
               | workflow.ci_check.ci_job.CiJob.Aislop => ok false
               | workflow.ci_check.ci_job.CiJob.Lean => ok true
               | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
@@ -14689,6 +14770,8 @@ def workflow.ci_check.decide.should_run_ci_job
               =>
               match job with
               | workflow.ci_check.ci_job.CiJob.Check => ok false
+              | workflow.ci_check.ci_job.CiJob.Quint => ok false
+              | workflow.ci_check.ci_job.CiJob.Veil => ok false
               | workflow.ci_check.ci_job.CiJob.Aislop => ok false
               | workflow.ci_check.ci_job.CiJob.Lean => ok false
               | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
@@ -14716,18 +14799,40 @@ def workflow.ci_check.decide.should_run_ci_job
           | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Check =>
             match job with
             | workflow.ci_check.ci_job.CiJob.Check => ok true
+            | workflow.ci_check.ci_job.CiJob.Quint => ok false
+            | workflow.ci_check.ci_job.CiJob.Veil => ok false
+            | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+            | workflow.ci_check.ci_job.CiJob.Lean => ok false
+            | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+          | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Quint =>
+            match job with
+            | workflow.ci_check.ci_job.CiJob.Check => ok false
+            | workflow.ci_check.ci_job.CiJob.Quint => ok true
+            | workflow.ci_check.ci_job.CiJob.Veil => ok false
+            | workflow.ci_check.ci_job.CiJob.Aislop => ok false
+            | workflow.ci_check.ci_job.CiJob.Lean => ok false
+            | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
+          | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Veil =>
+            match job with
+            | workflow.ci_check.ci_job.CiJob.Check => ok false
+            | workflow.ci_check.ci_job.CiJob.Quint => ok false
+            | workflow.ci_check.ci_job.CiJob.Veil => ok true
             | workflow.ci_check.ci_job.CiJob.Aislop => ok false
             | workflow.ci_check.ci_job.CiJob.Lean => ok false
             | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
           | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop =>
             match job with
             | workflow.ci_check.ci_job.CiJob.Check => ok false
+            | workflow.ci_check.ci_job.CiJob.Quint => ok false
+            | workflow.ci_check.ci_job.CiJob.Veil => ok false
             | workflow.ci_check.ci_job.CiJob.Aislop => ok true
             | workflow.ci_check.ci_job.CiJob.Lean => ok false
             | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
           | workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean =>
             match job with
             | workflow.ci_check.ci_job.CiJob.Check => ok false
+            | workflow.ci_check.ci_job.CiJob.Quint => ok false
+            | workflow.ci_check.ci_job.CiJob.Veil => ok false
             | workflow.ci_check.ci_job.CiJob.Aislop => ok false
             | workflow.ci_check.ci_job.CiJob.Lean => ok true
             | workflow.ci_check.ci_job.CiJob.QntMutants => ok false
@@ -14735,6 +14840,8 @@ def workflow.ci_check.decide.should_run_ci_job
             =>
             match job with
             | workflow.ci_check.ci_job.CiJob.Check => ok false
+            | workflow.ci_check.ci_job.CiJob.Quint => ok false
+            | workflow.ci_check.ci_job.CiJob.Veil => ok false
             | workflow.ci_check.ci_job.CiJob.Aislop => ok false
             | workflow.ci_check.ci_job.CiJob.Lean => ok false
             | workflow.ci_check.ci_job.CiJob.QntMutants => ok true
@@ -14756,7 +14863,7 @@ inductive workflow.ci_check.syn_check_base_plan.SynCheckBasePlan where
 | MissingBase : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::decide_syn_check_base]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 130:0-164:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 133:0-167:1
     Visibility: public -/
 def workflow.ci_check.decide.decide_syn_check_base
   (event : Slice Std.U8) (pr_base : Slice Std.U8)
@@ -14855,7 +14962,7 @@ inductive workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict where
   workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::decide_syn_check_guard]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 168:0-200:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 171:0-203:1
     Visibility: public -/
 def workflow.ci_check.decide.decide_syn_check_guard
   (has_suppression : Bool)
@@ -14963,7 +15070,7 @@ def workflow.ci_check.decide.decide_syn_check_guard
           workflow.ci_check.syn_check_guard_verdict.SynCheckGuardVerdict.MissingBase
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::next_string_state]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 306:0-322:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 309:0-325:1 -/
 def workflow.ci_check.decide.next_string_state
   (state : Std.U8) (byte : Std.U8) : Result Std.U8 := do
   if state = 2#u8
@@ -14981,7 +15088,7 @@ def workflow.ci_check.decide.next_string_state
          else ok 0#u8
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_comment_prefix]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 295:2-304:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 298:2-307:1 -/
 @[rust_loop_body]
 def workflow.ci_check.decide.skip_comment_prefix_loop.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (is_line : Bool) (i : Std.Usize)
@@ -15031,7 +15138,7 @@ def workflow.ci_check.decide.skip_comment_prefix_loop.body
   else ok (done i)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_comment_prefix]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 295:2-304:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 298:2-307:1 -/
 @[rust_loop]
 def workflow.ci_check.decide.skip_comment_prefix_loop
   (bytes : Slice Std.U8) («end» : Std.Usize) (is_line : Bool) (i : Std.Usize)
@@ -15044,7 +15151,7 @@ def workflow.ci_check.decide.skip_comment_prefix_loop
     i
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_comment_prefix]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 293:0-304:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 296:0-307:1 -/
 @[reducible]
 def workflow.ci_check.decide.skip_comment_prefix
   (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
@@ -15054,7 +15161,7 @@ def workflow.ci_check.decide.skip_comment_prefix
   workflow.ci_check.decide.skip_comment_prefix_loop bytes «end» is_line start
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_stars]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 287:2-289:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 290:2-292:3 -/
 @[rust_loop_body]
 def workflow.ci_check.decide.skip_stars_loop.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
@@ -15074,7 +15181,7 @@ def workflow.ci_check.decide.skip_stars_loop.body
   else ok (done i)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_stars]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 287:2-289:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 290:2-292:3 -/
 @[rust_loop]
 def workflow.ci_check.decide.skip_stars_loop
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
@@ -15085,7 +15192,7 @@ def workflow.ci_check.decide.skip_stars_loop
     i
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_stars]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 285:0-291:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 288:0-294:1 -/
 @[reducible]
 def workflow.ci_check.decide.skip_stars
   (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -15094,7 +15201,7 @@ def workflow.ci_check.decide.skip_stars
   workflow.ci_check.decide.skip_stars_loop bytes «end» start
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::ascii_lower]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 255:0-261:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 258:0-264:1 -/
 def workflow.ci_check.decide.ascii_lower (byte : Std.U8) : Result Std.U8 := do
   if byte >= 65#u8
   then if byte <= 90#u8
@@ -15103,7 +15210,7 @@ def workflow.ci_check.decide.ascii_lower (byte : Std.U8) : Result Std.U8 := do
   else ok byte
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::starts_with_marker_ci]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 276:2-283:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 279:2-286:1 -/
 @[rust_loop_body]
 def workflow.ci_check.decide.starts_with_marker_ci_loop.body
   (bytes : Slice Std.U8) (start : Std.Usize) (marker : Slice Std.U8)
@@ -15124,7 +15231,7 @@ def workflow.ci_check.decide.starts_with_marker_ci_loop.body
   else ok (done true)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::starts_with_marker_ci]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 276:2-283:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 279:2-286:1 -/
 @[rust_loop]
 def workflow.ci_check.decide.starts_with_marker_ci_loop
   (bytes : Slice Std.U8) (start : Std.Usize) (marker : Slice Std.U8)
@@ -15137,7 +15244,7 @@ def workflow.ci_check.decide.starts_with_marker_ci_loop
     i
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::starts_with_marker_ci]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 271:0-283:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 274:0-286:1 -/
 def workflow.ci_check.decide.starts_with_marker_ci
   (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (marker : Slice Std.U8) :
@@ -15159,7 +15266,7 @@ def workflow.ci_check.decide.starts_with_marker_ci
           0#usize
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::is_space_or_tab]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 251:0-253:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 254:0-256:1 -/
 def workflow.ci_check.decide.is_space_or_tab
   (byte : Std.U8) : Result Bool := do
   if byte = 32#u8
@@ -15167,7 +15274,7 @@ def workflow.ci_check.decide.is_space_or_tab
   else ok (byte = 9#u8)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_spaces]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 265:2-267:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 268:2-270:3 -/
 @[rust_loop_body]
 def workflow.ci_check.decide.skip_spaces_loop.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
@@ -15188,7 +15295,7 @@ def workflow.ci_check.decide.skip_spaces_loop.body
   else ok (done i)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_spaces]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 265:2-267:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 268:2-270:3 -/
 @[rust_loop]
 def workflow.ci_check.decide.skip_spaces_loop
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
@@ -15199,7 +15306,7 @@ def workflow.ci_check.decide.skip_spaces_loop
     i
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::skip_spaces]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 263:0-269:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 266:0-272:1 -/
 @[reducible]
 def workflow.ci_check.decide.skip_spaces
   (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -15208,7 +15315,7 @@ def workflow.ci_check.decide.skip_spaces
   workflow.ci_check.decide.skip_spaces_loop bytes «end» start
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 335:2-357:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 338:2-360:1 -/
 @[rust_loop_body]
 def workflow.ci_check.decide.line_has_suppression_loop.body
   (bytes : Slice Std.U8) («end» : Std.Usize) (marker : Slice Std.U8)
@@ -15302,7 +15409,7 @@ def workflow.ci_check.decide.line_has_suppression_loop.body
   else ok (done false)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 335:2-357:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 338:2-360:1 -/
 @[rust_loop]
 def workflow.ci_check.decide.line_has_suppression_loop
   (bytes : Slice Std.U8) («end» : Std.Usize) (marker : Slice Std.U8)
@@ -15316,7 +15423,7 @@ def workflow.ci_check.decide.line_has_suppression_loop
     (i, str_state)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::line_has_suppression]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 324:0-357:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 327:0-360:1 -/
 def workflow.ci_check.decide.line_has_suppression
   (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (marker : Slice Std.U8) :
@@ -15338,7 +15445,7 @@ def workflow.ci_check.decide.line_has_suppression
       start 0#u8
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::has_suppression_with_marker]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 216:2-227:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 219:2-230:1 -/
 @[rust_loop_body]
 def workflow.ci_check.decide.has_suppression_with_marker_loop.body
   (content : Slice Std.U8) (marker : Slice Std.U8) (start : Std.Usize) :
@@ -15362,7 +15469,7 @@ def workflow.ci_check.decide.has_suppression_with_marker_loop.body
   else ok (done false)
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::has_suppression_with_marker]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 216:2-227:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 219:2-230:1 -/
 @[rust_loop]
 def workflow.ci_check.decide.has_suppression_with_marker_loop
   (content : Slice Std.U8) (marker : Slice Std.U8) (start : Std.Usize) :
@@ -15375,7 +15482,7 @@ def workflow.ci_check.decide.has_suppression_with_marker_loop
     start
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::has_suppression_with_marker]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 214:0-227:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 217:0-230:1 -/
 @[reducible]
 def workflow.ci_check.decide.has_suppression_with_marker
   (content : Slice Std.U8) (marker : Slice Std.U8) : Result Bool := do
@@ -15383,7 +15490,7 @@ def workflow.ci_check.decide.has_suppression_with_marker
     0#usize
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::has_syn_check_suppression]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 210:0-212:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 213:0-215:1
     Visibility: public -/
 def workflow.ci_check.decide.has_syn_check_suppression
   (content : Slice Std.U8) : Result Bool := do
@@ -15391,7 +15498,7 @@ def workflow.ci_check.decide.has_syn_check_suppression
     workflow.ci_check.decide.SUPPRESSION_MARKER
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::elapsed_seconds]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 232:0-238:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 235:0-241:1
     Visibility: public -/
 def workflow.ci_check.decide.elapsed_seconds
   (started_at : Std.U64) (finished_at : Std.U64) : Result Std.U64 := do
@@ -15400,7 +15507,7 @@ def workflow.ci_check.decide.elapsed_seconds
   else ok 0#u64
 
 /-- [fraktory_tool_decision::workflow::ci_check::decide::exceeds_time_margin]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 244:0-249:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/decide.rs', lines 247:0-252:1
     Visibility: public -/
 def workflow.ci_check.decide.exceeds_time_margin
   (elapsed_secs : Std.U64) (timeout_minutes : Std.U64) : Result Bool := do
@@ -15414,7 +15521,7 @@ def workflow.ci_check.decide.exceeds_time_margin
          ok (elapsed_secs > i1)
 
 /-- [fraktory_tool_decision::workflow::ci_check::dispatch_job_filter::{fraktory_tool_decision::workflow::ci_check::dispatch_job_filter::DispatchJobFilter}::parse]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/dispatch_job_filter.rs', lines 25:2-39:3
+    Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/dispatch_job_filter.rs', lines 29:2-47:3
     Visibility: public -/
 def workflow.ci_check.dispatch_job_filter.DispatchJobFilter.parse
   (raw : Slice Std.U8) :
@@ -15435,33 +15542,50 @@ def workflow.ci_check.dispatch_job_filter.DispatchJobFilter.parse
     else
       let s2 ←
         lift (Array.to_slice
-          (Array.make 6#usize [
-            97#u8, 105#u8, 115#u8, 108#u8, 111#u8, 112#u8
-            ]))
+          (Array.make 5#usize [ 113#u8, 117#u8, 105#u8, 110#u8, 116#u8 ]))
       let b2 ← workflow.bytes.equal raw s2
       if b2
-      then ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop
+      then ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Quint
       else
         let s3 ←
           lift (Array.to_slice
-            (Array.make 4#usize [ 108#u8, 101#u8, 97#u8, 110#u8 ]))
+            (Array.make 4#usize [ 118#u8, 101#u8, 105#u8, 108#u8 ]))
         let b3 ← workflow.bytes.equal raw s3
         if b3
-        then ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean
+        then ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Veil
         else
           let s4 ←
             lift (Array.to_slice
-              (Array.make 11#usize [
-                113#u8, 110#u8, 116#u8, 45#u8, 109#u8, 117#u8, 116#u8, 97#u8,
-                110#u8, 116#u8, 115#u8
+              (Array.make 6#usize [
+                97#u8, 105#u8, 115#u8, 108#u8, 111#u8, 112#u8
                 ]))
           let b4 ← workflow.bytes.equal raw s4
           if b4
           then
-            ok
-              workflow.ci_check.dispatch_job_filter.DispatchJobFilter.QntMutants
+            ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Aislop
           else
-            ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Invalid
+            let s5 ←
+              lift (Array.to_slice
+                (Array.make 4#usize [ 108#u8, 101#u8, 97#u8, 110#u8 ]))
+            let b5 ← workflow.bytes.equal raw s5
+            if b5
+            then
+              ok workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Lean
+            else
+              let s6 ←
+                lift (Array.to_slice
+                  (Array.make 11#usize [
+                    113#u8, 110#u8, 116#u8, 45#u8, 109#u8, 117#u8, 116#u8,
+                    97#u8, 110#u8, 116#u8, 115#u8
+                    ]))
+              let b6 ← workflow.bytes.equal raw s6
+              if b6
+              then
+                ok
+                  workflow.ci_check.dispatch_job_filter.DispatchJobFilter.QntMutants
+              else
+                ok
+                  workflow.ci_check.dispatch_job_filter.DispatchJobFilter.Invalid
 
 /-- [fraktory_tool_decision::workflow::ci_check::syn_check_base_plan::{fraktory_tool_decision::workflow::ci_check::syn_check_base_plan::SynCheckBasePlan}::requires_base_comparison]:
     Source: 'crates/fraktory-tool-decision/src/workflow/ci_check/syn_check_base_plan.rs', lines 23:2-28:3
@@ -16430,11 +16554,12 @@ def workflow.required.is_merge_group (event : Slice Std.U8) : Result Bool := do
   workflow.bytes.equal event workflow.required.MERGE_GROUP
 
 /-- [fraktory_tool_decision::workflow::required::all_succeeded]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 24:0-39:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/required.rs', lines 26:0-44:1
     Visibility: public -/
 def workflow.required.all_succeeded
   (event : Slice Std.U8) (ci : Slice Std.U8) (check : Slice Std.U8)
-  (aislop : Slice Std.U8) (lean : Slice Std.U8) (qnt_mutants : Slice Std.U8) :
+  (quint : Slice Std.U8) (veil : Slice Std.U8) (aislop : Slice Std.U8)
+  (lean : Slice Std.U8) (qnt_mutants : Slice Std.U8) :
   Result Bool
   := do
   let b ← workflow.required.succeeded ci
@@ -16443,20 +16568,28 @@ def workflow.required.all_succeeded
     let b1 ← workflow.required.succeeded check
     if b1
     then
-      let b2 ← workflow.required.succeeded aislop
+      let b2 ← workflow.required.succeeded quint
       if b2
       then
-        let b3 ← workflow.required.succeeded lean
+        let b3 ← workflow.required.succeeded veil
         if b3
         then
-          let b4 ← workflow.required.succeeded qnt_mutants
+          let b4 ← workflow.required.succeeded aislop
           if b4
-          then ok true
-          else
-            let b5 ← workflow.required.is_merge_group event
+          then
+            let b5 ← workflow.required.succeeded lean
             if b5
-            then core.slice.Slice.is_empty qnt_mutants
+            then
+              let b6 ← workflow.required.succeeded qnt_mutants
+              if b6
+              then ok true
+              else
+                let b7 ← workflow.required.is_merge_group event
+                if b7
+                then core.slice.Slice.is_empty qnt_mutants
+                else ok false
             else ok false
+          else ok false
         else ok false
       else ok false
     else ok false
@@ -17944,6 +18077,274 @@ def workflow.trivy.verdict.Verdict.passes
   | workflow.trivy.verdict.Verdict.MissingReport => ok false
   | workflow.trivy.verdict.Verdict.Clean => ok true
   | workflow.trivy.verdict.Verdict.Found => ok false
+
+/-- [fraktory_tool_decision::workflow::veil_changes::base_source::VeilBaseSource]
+    Source: 'crates/fraktory-tool-decision/src/workflow/veil_changes/base_source.rs', lines 10:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive workflow.veil_changes.base_source.VeilBaseSource where
+| PullRequest : workflow.veil_changes.base_source.VeilBaseSource
+| MergeGroup : workflow.veil_changes.base_source.VeilBaseSource
+| None : workflow.veil_changes.base_source.VeilBaseSource
+
+/-- [fraktory_tool_decision::workflow::veil_changes::base_source::{fraktory_tool_decision::workflow::veil_changes::base_source::VeilBaseSource}::of]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/veil_changes/base_source.rs', lines 22:2-30:3
+    Visibility: public -/
+def workflow.veil_changes.base_source.VeilBaseSource.of
+  (event : Slice Std.U8) :
+  Result workflow.veil_changes.base_source.VeilBaseSource
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 12#usize [
+        112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8, 117#u8,
+        101#u8, 115#u8, 116#u8
+        ]))
+  let b ← workflow.bytes.equal event s
+  if b
+  then ok workflow.veil_changes.base_source.VeilBaseSource.PullRequest
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 11#usize [
+          109#u8, 101#u8, 114#u8, 103#u8, 101#u8, 95#u8, 103#u8, 114#u8,
+          111#u8, 117#u8, 112#u8
+          ]))
+    let b1 ← workflow.bytes.equal event s1
+    if b1
+    then ok workflow.veil_changes.base_source.VeilBaseSource.MergeGroup
+    else ok workflow.veil_changes.base_source.VeilBaseSource.None
+
+/-- [fraktory_tool_decision::workflow::veil_changes::decide::decide]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/veil_changes/decide.rs', lines 14:0-28:1
+    Visibility: public -/
+def workflow.veil_changes.decide.decide
+  (base : Slice Std.U8)
+  (observations : workflow.lean_changes.observations.Observations) :
+  Result workflow.lean_changes.step.Step
+  := do
+  let b ← mutate_model.changes.decide.names_commit base
+  if b
+  then
+    match observations.base_is_commit with
+    | none =>
+      ok (workflow.lean_changes.step.Step.Observe
+        workflow.lean_changes.need.Need.BaseIsCommit)
+    | some b1 =>
+      if b1
+      then
+        match observations.relevant_change with
+        | none =>
+          ok (workflow.lean_changes.step.Step.Observe
+            workflow.lean_changes.need.Need.RelevantChange)
+        | some b2 =>
+          if b2
+          then
+            ok (workflow.lean_changes.step.Step.Finish
+              workflow.lean_changes.reason.Reason.Changed)
+          else
+            ok (workflow.lean_changes.step.Step.Finish
+              workflow.lean_changes.reason.Reason.Unchanged)
+      else
+        ok (workflow.lean_changes.step.Step.Finish
+          workflow.lean_changes.reason.Reason.NoBase)
+  else
+    ok (workflow.lean_changes.step.Step.Finish
+      workflow.lean_changes.reason.Reason.NoBase)
+
+/-- [fraktory_tool_decision::workflow::veil_changes::relevant::relevant]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/veil_changes/relevant.rs', lines 9:0-25:1
+    Visibility: public -/
+def workflow.veil_changes.relevant.relevant
+  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start > «end»
+  then ok false
+  else
+    let i := Slice.len path
+    if «end» > i
+    then ok false
+    else
+      let s ←
+        lift (Array.to_slice
+          (Array.make 32#usize [
+            109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8, 47#u8, 97#u8,
+            116#u8, 116#u8, 114#u8, 97#u8, 99#u8, 116#u8, 111#u8, 114#u8,
+            47#u8, 118#u8, 97#u8, 108#u8, 117#u8, 101#u8, 95#u8, 114#u8,
+            117#u8, 108#u8, 101#u8, 115#u8, 46#u8, 113#u8, 110#u8, 116#u8
+            ]))
+      let b ← mutate_model.changes.relevant.under path start «end» s
+      if b
+      then ok true
+      else
+        let s1 ←
+          lift (Array.to_slice
+            (Array.make 26#usize [
+              109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8, 47#u8, 97#u8,
+              116#u8, 116#u8, 114#u8, 97#u8, 99#u8, 116#u8, 111#u8, 114#u8,
+              47#u8, 116#u8, 121#u8, 112#u8, 101#u8, 115#u8, 46#u8, 113#u8,
+              110#u8, 116#u8
+              ]))
+        let b1 ← mutate_model.changes.relevant.under path start «end» s1
+        if b1
+        then ok true
+        else
+          let s2 ←
+            lift (Array.to_slice
+              (Array.make 9#usize [
+                109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8, 111#u8, 109#u8,
+                108#u8
+                ]))
+          let b2 ← mutate_model.changes.relevant.under path start «end» s2
+          if b2
+          then ok true
+          else
+            let s3 ←
+              lift (Array.to_slice
+                (Array.make 10#usize [
+                  67#u8, 97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8,
+                  109#u8, 108#u8
+                  ]))
+            let b3 ←
+              mutate_model.changes.relevant.under path start «end» s3
+            if b3
+            then ok true
+            else
+              let s4 ←
+                lift (Array.to_slice
+                  (Array.make 10#usize [
+                    67#u8, 97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 108#u8,
+                    111#u8, 99#u8, 107#u8
+                    ]))
+              let b4 ←
+                mutate_model.changes.relevant.under path start «end» s4
+              if b4
+              then ok true
+              else
+                let s5 ←
+                  lift (Array.to_slice
+                    (Array.make 19#usize [
+                      114#u8, 117#u8, 115#u8, 116#u8, 45#u8, 116#u8, 111#u8,
+                      111#u8, 108#u8, 99#u8, 104#u8, 97#u8, 105#u8, 110#u8,
+                      46#u8, 116#u8, 111#u8, 109#u8, 108#u8
+                      ]))
+                let b5 ←
+                  mutate_model.changes.relevant.under path start «end» s5
+                if b5
+                then ok true
+                else
+                  let s6 ←
+                    lift (Array.to_slice
+                      (Array.make 5#usize [
+                        120#u8, 116#u8, 97#u8, 115#u8, 107#u8
+                        ]))
+                  let b6 ←
+                    mutate_model.changes.relevant.under path start «end» s6
+                  if b6
+                  then ok true
+                  else
+                    let s7 ←
+                      lift (Array.to_slice
+                        (Array.make 42#usize [
+                          99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8,
+                          102#u8, 114#u8, 97#u8, 107#u8, 116#u8, 111#u8,
+                          114#u8, 121#u8, 45#u8, 116#u8, 111#u8, 111#u8,
+                          108#u8, 45#u8, 100#u8, 101#u8, 99#u8, 105#u8, 115#u8,
+                          105#u8, 111#u8, 110#u8, 47#u8, 115#u8, 114#u8, 99#u8,
+                          47#u8, 119#u8, 111#u8, 114#u8, 107#u8, 102#u8,
+                          108#u8, 111#u8, 119#u8
+                          ]))
+                    let b7 ←
+                      mutate_model.changes.relevant.under path start «end» s7
+                    if b7
+                    then ok true
+                    else
+                      let s8 ←
+                        lift (Array.to_slice
+                          (Array.make 40#usize [
+                            99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8,
+                            47#u8, 102#u8, 114#u8, 97#u8, 107#u8, 116#u8,
+                            111#u8, 114#u8, 121#u8, 45#u8, 116#u8, 111#u8,
+                            111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
+                            105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8,
+                            67#u8, 97#u8, 114#u8, 103#u8, 111#u8, 46#u8,
+                            116#u8, 111#u8, 109#u8, 108#u8
+                            ]))
+                      let b8 ←
+                        mutate_model.changes.relevant.under path start «end»
+                          s8
+                      if b8
+                      then ok true
+                      else
+                        let s9 ←
+                          lift (Array.to_slice
+                            (Array.make 24#usize [
+                              46#u8, 103#u8, 105#u8, 116#u8, 104#u8, 117#u8,
+                              98#u8, 47#u8, 119#u8, 111#u8, 114#u8, 107#u8,
+                              102#u8, 108#u8, 111#u8, 119#u8, 115#u8, 47#u8,
+                              99#u8, 105#u8, 46#u8, 121#u8, 109#u8, 108#u8
+                              ]))
+                        let b9 ←
+                          mutate_model.changes.relevant.under path start
+                            «end» s9
+                        if b9
+                        then ok true
+                        else
+                          let s10 ←
+                            lift (Array.to_slice
+                              (Array.make 32#usize [
+                                46#u8, 103#u8, 105#u8, 116#u8, 104#u8, 117#u8,
+                                98#u8, 47#u8, 119#u8, 111#u8, 114#u8, 107#u8,
+                                102#u8, 108#u8, 111#u8, 119#u8, 115#u8, 47#u8,
+                                109#u8, 97#u8, 105#u8, 110#u8, 45#u8, 112#u8,
+                                114#u8, 45#u8, 99#u8, 105#u8, 46#u8, 121#u8,
+                                109#u8, 108#u8
+                                ]))
+                          mutate_model.changes.relevant.under path start
+                            «end» s10
+
+/-- [fraktory_tool_decision::workflow::veil_changes::relevant::any_relevant]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/veil_changes/relevant.rs', lines 32:2-43:1
+    Visibility: public -/
+@[rust_loop_body]
+def workflow.veil_changes.relevant.any_relevant_loop.body
+  (changed : Slice Std.U8) (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len changed
+  if start < i
+  then
+    let «end» ← mutate_model.changes.relevant.path_end changed start
+    let b ← workflow.veil_changes.relevant.relevant changed start «end»
+    if b
+    then ok (done true)
+    else
+      let i1 := Slice.len changed
+      if «end» >= i1
+      then ok (done false)
+      else let start1 ← «end» + 1#usize
+           ok (cont start1)
+  else ok (done false)
+
+/-- [fraktory_tool_decision::workflow::veil_changes::relevant::any_relevant]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/veil_changes/relevant.rs', lines 32:2-43:1
+    Visibility: public -/
+@[rust_loop]
+def workflow.veil_changes.relevant.any_relevant_loop
+  (changed : Slice Std.U8) (start : Std.Usize) : Result Bool := do
+  loop
+    (fun start1 => workflow.veil_changes.relevant.any_relevant_loop.body
+      changed start1)
+    start
+
+/-- [fraktory_tool_decision::workflow::veil_changes::relevant::any_relevant]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/veil_changes/relevant.rs', lines 30:0-43:1
+    Visibility: public -/
+@[reducible]
+def workflow.veil_changes.relevant.any_relevant
+  (changed : Slice Std.U8) : Result Bool := do
+  workflow.veil_changes.relevant.any_relevant_loop changed 0#usize
 
 /-- [fraktory_tool_decision::workflow::weekly::decide::SCHEDULE]
     Source: 'crates/fraktory-tool-decision/src/workflow/weekly/decide.rs', lines 6:0-6:36 -/

@@ -7,7 +7,11 @@
 //!   the commit that the event names (`ci.yml`, job `Rust and Quint`).
 //! - `lean-changes <event> <PR base> <merge group base> <commit before the push>`: whether the job `Lean proofs`
 //!   runs the Lean checks; writes `changed=true` or `changed=false` (`ci.yml`).
-//! - `ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants>`: whether `Fraktory CI Gate` passes (`main-pr-ci.yml`).
+//! - `veil-changes <event> <PR base> <merge group base> <commit before the push>`: whether the job
+//!   `Veil full-state check` runs the Veil full-state check (within sample constants and reachable states); writes
+//!   `changed=true` or `changed=false` (`ci.yml`).
+//! - `ci-gate <event> <workflow> <tests> <quint> <veil> <aislop> <lean> <qnt-mutants>`: whether `Fraktory CI Gate`
+//!   passes (`main-pr-ci.yml`).
 //! - `merge-group-pr <head ref>`: the pull request of a merge group; writes `number=<n>`
 //!   (`review-thread-resolution.yml`).
 //! - `merge-group-status <pr result> <review result> <fix-commits result> <PR number> <head SHA> <run URL>`:
@@ -33,6 +37,7 @@ use fraktory_tool_decision::workflow::{
   lean_changes::{any_relevant, decide, relevant, BaseSource, Need, Observations, Reason, Step},
   merge_group_first_parent, merge_group_head, queue_pr_number, test_merge,
   thread_fix_commits::{decide_merge_group_status, MergeGroupStatusVerdict},
+  veil_changes::{any_relevant as veil_any_relevant, decide as veil_decide, relevant as veil_relevant, VeilBaseSource},
 };
 
 use crate::command;
@@ -40,7 +45,10 @@ use crate::command;
 const CHECKOUT_USAGE: &str = "使い方: cargo xtask ci-checkout <pull-request|merge-group> <base> <head>";
 const LEAN_USAGE: &str =
   "使い方: cargo xtask lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット>";
-const GATE_USAGE: &str = "使い方: cargo xtask ci-gate <event> <workflow> <tests> <aislop> <lean> <qnt-mutants>";
+const VEIL_CHANGES_USAGE: &str =
+  "使い方: cargo xtask veil-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット>";
+const GATE_USAGE: &str =
+  "使い方: cargo xtask ci-gate <event> <workflow> <tests> <quint> <veil> <aislop> <lean> <qnt-mutants>";
 const QUEUE_USAGE: &str = "使い方: cargo xtask merge-group-pr <head ref>";
 const STATUS_USAGE: &str =
   "使い方: cargo xtask merge-group-status <PR 解決の結果> <再評価の結果> <fix-commits の結果> <PR 番号> <head の SHA> <run の URL>";
@@ -232,9 +240,57 @@ fn changed_paths(base: &str) -> Result<Vec<u8>, String> {
   }
 }
 
+/// `veil-changes`.
+pub(crate) fn run_veil_changes(args: &[String]) -> ExitCode {
+  let [event, pr_base, merge_group_base, _push_before] = args else {
+    eprintln!("{VEIL_CHANGES_USAGE}");
+    return ExitCode::from(2);
+  };
+  let base = match VeilBaseSource::of(event.as_bytes()) {
+    | VeilBaseSource::PullRequest => pr_base.as_str(),
+    | VeilBaseSource::MergeGroup => merge_group_base.as_str(),
+    | VeilBaseSource::None => "",
+  };
+  exit(veil_changes_run(event, base))
+}
+
+fn veil_changes_run(event: &str, base: &str) -> Result<bool, String> {
+  let mut observations = Observations::NONE;
+  let mut changed = Vec::new();
+  let reason = loop {
+    match veil_decide(base.as_bytes(), &observations) {
+      | Step::Finish(reason) => break reason,
+      | Step::Observe(Need::BaseIsCommit) => observations.base_is_commit = Some(is_commit(base)),
+      | Step::Observe(Need::RelevantChange) => {
+        let listing = changed_paths(base)?;
+        observations.relevant_change = Some(veil_any_relevant(&listing));
+        changed = listing;
+      },
+    }
+  };
+  match reason {
+    | Reason::NoBase => {
+      println!(
+        "No comparable base for {event}; running the Veil full-state check (within sample constants and reachable states)."
+      );
+    },
+    | Reason::Changed | Reason::Unchanged => {
+      let files: Vec<String> = changed
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty() && veil_relevant(path, 0, path.len()))
+        .map(|path| String::from_utf8_lossy(path).into_owned())
+        .collect();
+      let files = if files.is_empty() { "<none>".to_owned() } else { files.join("\n") };
+      println!("Veil-relevant changed files since {base}:\n{files}");
+    },
+  }
+  output("changed", if reason.runs() { "true" } else { "false" })?;
+  Ok(true)
+}
+
 /// `ci-gate`.
 pub(crate) fn run_gate(args: &[String]) -> ExitCode {
-  let [event, ci, check, aislop, lean, qnt_mutants] = args else {
+  let [event, ci, check, quint, veil, aislop, lean, qnt_mutants] = args else {
     eprintln!("{GATE_USAGE}");
     return ExitCode::from(2);
   };
@@ -242,6 +298,8 @@ pub(crate) fn run_gate(args: &[String]) -> ExitCode {
     event.as_bytes(),
     ci.as_bytes(),
     check.as_bytes(),
+    quint.as_bytes(),
+    veil.as_bytes(),
     aislop.as_bytes(),
     lean.as_bytes(),
     qnt_mutants.as_bytes(),
@@ -249,10 +307,12 @@ pub(crate) fn run_gate(args: &[String]) -> ExitCode {
     return ExitCode::SUCCESS;
   }
   eprintln!(
-    "Required CI returned event={}, workflow={}, tests={}, aislop={}, lean={}, qnt-mutants={}",
+    "Required CI returned event={}, workflow={}, tests={}, quint={}, veil={}, aislop={}, lean={}, qnt-mutants={}",
     or_missing(event),
     or_missing(ci),
     or_missing(check),
+    or_missing(quint),
+    or_missing(veil),
     or_missing(aislop),
     or_missing(lean),
     or_missing(qnt_mutants)

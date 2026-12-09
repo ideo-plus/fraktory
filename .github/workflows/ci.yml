@@ -14,8 +14,14 @@ on:
         type: boolean
     outputs:
       check-result:
-        description: Outcome of the workspace tests
+        description: Outcome of the Rust checks and workspace tests
         value: ${{ jobs.check.outputs.test-result }}
+      quint-result:
+        description: Outcome of the Quint model checks
+        value: ${{ jobs.quint.outputs.check-result }}
+      veil-result:
+        description: Outcome of the Veil full-state check (within sample constants and reachable states)
+        value: ${{ jobs.veil.outputs.check-result }}
       aislop-result:
         description: Outcome of the Aislop check
         value: ${{ jobs.aislop.outputs.check-result }}
@@ -28,13 +34,15 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: 実行するジョブ（all, check, aislop, lean, qnt-mutants）
+        description: 実行するジョブ（all, check, quint, veil, aislop, lean, qnt-mutants）
         required: false
         default: all
         type: choice
         options:
           - all
           - check
+          - quint
+          - veil
           - aislop
           - lean
           - qnt-mutants
@@ -68,12 +76,12 @@ permissions:
 
 jobs:
   check:
-    name: Rust and Quint
+    name: Rust checks
     if: ${{ !inputs.lean-only && (github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 18
     env:
-      CHECK_TIMEOUT_MINUTES: 25
+      CHECK_TIMEOUT_MINUTES: 18
     outputs:
       test-result: ${{ steps.workspace_tests.outcome }}
     steps:
@@ -90,6 +98,8 @@ jobs:
       - name: Install Rust checks
         run: rustup component add rustfmt clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "v1-check"
       # 判断は cargo xtask ci-checkout にある（docs/tooling.md の「移行の記録（workflow）」）。
       - name: Verify pull request test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
@@ -148,16 +158,6 @@ jobs:
         run: mise run trace-requirements
       - name: Attractor spec sections
         run: mise run check-attractor-spec-sections
-      - uses: actions/cache@v5
-        with:
-          path: ~/.quint/apalache-dist-*
-          key: apalache-${{ runner.os }}-${{ hashFiles('mise.toml') }}
-      - name: Show the Java runtime for Apalache
-        run: java -version
-      - name: Quint model type check and invariants
-        run: mise run verify-model
-      - name: Check Quint reserved keywords
-        run: cargo xtask check-qnt-reserved
       - name: Check formal verification evidence (pull_request)
         if: ${{ github.event_name == 'pull_request' }}
         shell: bash
@@ -176,8 +176,6 @@ jobs:
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
         run: cargo xtask formal-evidence --merge-group-base "$MERGE_GROUP_BASE"
-      - name: Check Quint mutant definitions
-        run: mise run check-mutant-definitions
       - name: Workspace tests
         id: workspace_tests
         run: mise exec -- cargo test --workspace --locked
@@ -189,6 +187,167 @@ jobs:
             cargo xtask ci-time-margin check "$CHECK_STARTED_AT" "$CHECK_TIMEOUT_MINUTES"
           fi
 
+  quint:
+    name: Quint models
+    if: ${{ !inputs.lean-only && (github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      QUINT_TIMEOUT_MINUTES: 15
+    outputs:
+      check-result: ${{ steps.quint_gate.outcome }}
+    steps:
+      - name: Record job start time
+        shell: bash
+        run: echo "QUINT_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+        id: checkout
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "v1-quint"
+      - uses: jdx/mise-action@v5
+        with:
+          version: "2026.10.17"
+      - uses: ./.github/actions/quint-evaluator
+      - uses: actions/cache@v5
+        with:
+          path: ~/.quint/apalache-dist-*
+          key: apalache-${{ runner.os }}-${{ hashFiles('mise.toml') }}
+      - name: Show the Java runtime for Apalache
+        run: java -version
+      - name: Quint model type check and invariants
+        id: verify_model
+        run: mise run verify-model
+      - name: Check Quint reserved keywords
+        id: check_reserved
+        run: cargo xtask check-qnt-reserved
+      - name: Check Quint mutant definitions
+        id: check_mutants
+        run: mise run check-mutant-definitions
+      - name: Verify Quint gate steps
+        id: quint_gate
+        if: ${{ always() && !cancelled() }}
+        env:
+          VERIFY_OUTCOME: ${{ steps.verify_model.outcome }}
+          RESERVED_OUTCOME: ${{ steps.check_reserved.outcome }}
+          MUTANTS_OUTCOME: ${{ steps.check_mutants.outcome }}
+        run: |
+          if [[ "$VERIFY_OUTCOME" == success && "$RESERVED_OUTCOME" == success && "$MUTANTS_OUTCOME" == success ]]; then
+            exit 0
+          fi
+          echo "::error::Quint gate failed: verify_model=$VERIFY_OUTCOME, check_reserved=$RESERVED_OUTCOME, check_mutants=$MUTANTS_OUTCOME"
+          exit 1
+      - name: Check job time margin (80% budget)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          if [[ -n "${QUINT_STARTED_AT:-}" ]]; then
+            cargo xtask ci-time-margin quint "$QUINT_STARTED_AT" "$QUINT_TIMEOUT_MINUTES"
+          fi
+
+  # 標本の定数と到達状態の範囲の全状態検査（Veil）。Lean カーネル証明とは厳格に区別する。
+  # トリガーの paths で絞ると、スキップされたジョブが必須の検査を満たしてしまうため、ジョブ内で cargo xtask veil-changes により判定する。
+  veil:
+    name: Veil full-state check
+    if: ${{ !inputs.lean-only && (github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'veil') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      VEIL_TIMEOUT_MINUTES: 35
+    outputs:
+      check-result: ${{ steps.veil_check.outcome }}
+    steps:
+      - name: Record job start time
+        shell: bash
+        run: echo "VEIL_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+        id: checkout
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: "v1-veil"
+      - name: Detect changes to Veil full-state check targets
+        id: changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: cargo xtask veil-changes "$EVENT_NAME" "$PR_BASE" "$MERGE_GROUP_BASE" "$PUSH_BEFORE"
+      - uses: jdx/mise-action@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          version: "2026.10.17"
+      - name: Resolve Quint version
+        id: quint
+        if: steps.changes.outputs.changed == 'true'
+        shell: bash
+        run: |
+          version=$(mise exec -- quint --version | tr -d '\r\n')
+          printf 'Quint version: %s\n' "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        id: veil_cache
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          path: |
+            ~/.elan
+            ~/.quint/veil
+          key: veil-${{ runner.os }}-${{ runner.arch }}-${{ steps.quint.outputs.version }}
+      - name: Install elan and Lean v4.35.0 for Veil
+        if: steps.changes.outputs.changed == 'true'
+        shell: bash
+        run: |
+          # Veil は Lean v4.35.0（mathlib なし）を使う。Aeneas 用の mise 管理 Lean v4.36.0 とは別ジョブにし、
+          # elan の bin を PATH の先頭に置いて v4.35.0 の lake が選ばれるようにする。
+          if [[ ! -x "$HOME/.elan/bin/elan" ]]; then
+            if [[ "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
+              echo "::error::The pinned elan archive is for Linux X64, not $RUNNER_OS $RUNNER_ARCH."
+              exit 1
+            fi
+            elan_archive="$RUNNER_TEMP/elan.tar.gz"
+            curl --fail --silent --show-error --location --retry 3 --output "$elan_archive" \
+              "https://github.com/leanprover/elan/releases/download/v4.2.4/elan-x86_64-unknown-linux-gnu.tar.gz"
+            printf '%s  %s\n' "42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63" "$elan_archive" | sha256sum --check
+            tar -xzf "$elan_archive" -C "$RUNNER_TEMP"
+            "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain leanprover/lean4:v4.35.0
+          fi
+          "$HOME/.elan/bin/elan" toolchain install leanprover/lean4:v4.35.0
+          printf '%s/.elan/bin\n' "$HOME" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          which lake
+          elan --version
+          lake --version
+      # 標本の定数と到達状態の範囲の全状態検査（Veil）。対象外変更時も exit 0 で完了し outputs.check-result=success を保つ。
+      - name: Run Veil full-state check (sample constants and reachable states)
+        id: veil_check
+        shell: bash
+        env:
+          CHANGED: ${{ steps.changes.outputs.changed }}
+          CACHE_HIT: ${{ steps.veil_cache.outputs.cache-hit }}
+          SPEC_PATH: models/attractor/value_rules.qnt
+          INVARIANT: valueRulesInvariant
+          QUINT_VERSION: ${{ steps.quint.outputs.version }}
+        run: |
+          if [[ "$CHANGED" != true ]]; then
+            echo 'Veil-relevant files are unchanged; skipping the Veil full-state check (within sample constants and reachable states, distinct from Lean kernel proofs).'
+            exit 0
+          fi
+          cargo xtask veil-check "$SPEC_PATH" "$INVARIANT"
+      - name: Check job time margin (80% budget)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          if [[ -n "${VEIL_STARTED_AT:-}" ]]; then
+            cargo xtask ci-time-margin veil "$VEIL_STARTED_AT" "$VEIL_TIMEOUT_MINUTES"
+          fi
+
   # .qnt の変異検査は CI で約25分（Attractor の値の規則）と、手元で約4分（検査ゲートの判断）かかるので、check と並べて
   # 別のジョブで動かし、関係するファイルが変わったときだけ走らせる。トリガーの paths で絞ると、スキップされたジョブが
   # 必須の検査を満たしてしまう。ジョブの中で判定する（scripts/mutate-model-changes.sh）。
@@ -198,10 +357,16 @@ jobs:
     if: ${{ !inputs.lean-only && github.event_name != 'merge_group' && (github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'qnt-mutants') }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    env:
+      QNT_MUTANTS_TIMEOUT_MINUTES: 55
     outputs:
       check-result: ${{ steps.mutate.outcome }}
     steps:
+      - name: Record job start time
+        shell: bash
+        run: echo "QNT_MUTANTS_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
+        id: checkout
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -216,6 +381,8 @@ jobs:
           printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@v2
         if: steps.changes.outputs.changed == 'true'
+        with:
+          prefix-key: "v1-qnt-mutants"
       - uses: jdx/mise-action@v5
         if: steps.changes.outputs.changed == 'true'
         with:
@@ -237,16 +404,29 @@ jobs:
             exit 0
           fi
           mise run mutate-model
+      - name: Check job time margin (80% budget)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          if [[ -n "${QNT_MUTANTS_STARTED_AT:-}" ]]; then
+            cargo xtask ci-time-margin qnt-mutants "$QNT_MUTANTS_STARTED_AT" "$QNT_MUTANTS_TIMEOUT_MINUTES"
+          fi
 
   aislop:
     name: Aislop
     if: ${{ !inputs.lean-only && (github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'aislop') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      AISLOP_TIMEOUT_MINUTES: 15
     outputs:
       check-result: ${{ steps.aislop_check.outcome }}
     steps:
+      - name: Record job start time
+        shell: bash
+        run: echo "AISLOP_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
+        id: checkout
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -261,16 +441,29 @@ jobs:
       - name: Aislop check
         id: aislop_check
         run: npm run check:aislop
+      - name: Check job time margin (80% budget)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          if [[ -n "${AISLOP_STARTED_AT:-}" ]]; then
+            cargo xtask ci-time-margin aislop "$AISLOP_STARTED_AT" "$AISLOP_TIMEOUT_MINUTES"
+          fi
 
   lean:
     name: Lean proofs
     if: ${{ github.workflow != 'CI' || github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'lean' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      LEAN_TIMEOUT_MINUTES: 30
     outputs:
       check-result: ${{ steps.lean_gate.outcome }}
     steps:
+      - name: Record job start time
+        shell: bash
+        run: echo "LEAN_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
+        id: checkout
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -313,10 +506,18 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
       - name: Check the Lean files generated from Quint
         if: steps.changes.outputs.changed == 'true'
-        run: mise run quint-lean check
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/lean-diagnostics"
+          mise run quint-lean check 2>&1 | tee "$RUNNER_TEMP/lean-diagnostics/quint-lean-check.log"
       - name: Check the generated Lean files
         if: steps.changes.outputs.changed == 'true'
-        run: mise run verify-lean check-generated
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/lean-diagnostics"
+          mise run verify-lean check-generated 2>&1 | tee "$RUNNER_TEMP/lean-diagnostics/check-generated.log"
       - name: Wait for the free disk space
         if: steps.changes.outputs.changed == 'true'
         timeout-minutes: 5
@@ -346,24 +547,35 @@ jobs:
             lean-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean/lake-manifest.json') }}-
       - name: Check the proofs
         id: lean
+        shell: bash
         env:
           CHANGED: ${{ steps.changes.outputs.changed }}
         run: |
+          set -o pipefail
           if [[ "$CHANGED" != true ]]; then
             echo 'The verified code and the tools are unchanged; skipping the Lean checks.'
             exit 0
           fi
-          mise run lean-build
+          mkdir -p "$RUNNER_TEMP/lean-diagnostics"
+          mise run lean-build 2>&1 | tee "$RUNNER_TEMP/lean-diagnostics/lean-build.log"
           df -h /
       - name: Audit Lean axioms
         id: lean_audit
         if: steps.changes.outputs.changed == 'true'
-        run: mise run lean-audit
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/lean-diagnostics"
+          mise run lean-audit 2>&1 | tee "$RUNNER_TEMP/lean-diagnostics/lean-audit.log"
       # 実行記録の照合（訳の正しさの検査）。lean-build がビルドした生成物の定義を使う。
       - name: Check the translation against Quint traces
         id: quint_itf
         if: steps.changes.outputs.changed == 'true'
-        run: mise run quint-lean itf
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/lean-diagnostics"
+          mise run quint-lean itf 2>&1 | tee "$RUNNER_TEMP/lean-diagnostics/quint-lean-itf.log"
       - name: Verify Lean gate steps
         id: lean_gate
         if: ${{ always() && !cancelled() }}
@@ -385,6 +597,15 @@ jobs:
           fi
           echo "::error::Lean gate failed: lean=$LEAN_OUTCOME, lean_audit=$AUDIT_OUTCOME, quint_itf=$ITF_OUTCOME"
           exit 1
+      # 失敗時は明示的に書き出した診断ログ（$RUNNER_TEMP/lean-diagnostics/*.log）のみを 7 日保持で保存する（機密・環境変数は含めない）。
+      - name: Upload Lean diagnostic logs on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lean-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lean-diagnostics/*.log
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Drop the expanded mathlib files from the dependency cache
         if: steps.changes.outputs.changed == 'true' && steps.deps_cache.outputs.cache-hit != 'true'
         run: |
@@ -396,3 +617,10 @@ jobs:
         with:
           path: verification/lean/.lake/packages
           key: ${{ steps.deps_cache.outputs.cache-primary-key }}
+      - name: Check job time margin (80% budget)
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: |
+          if [[ -n "${LEAN_STARTED_AT:-}" ]]; then
+            cargo xtask ci-time-margin lean "$LEAN_STARTED_AT" "$LEAN_TIMEOUT_MINUTES"
+          fi

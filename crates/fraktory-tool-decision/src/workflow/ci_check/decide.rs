@@ -88,7 +88,8 @@ pub const fn finish_push_main(state: PushMainQueueState) -> PushMainQueueState {
 
 /// Decides whether `job` in `.github/workflows/ci.yml` runs for the given workflow/event/input combination.
 ///
-/// Matches the `if:` conditions on `check`, `aislop`, `lean`, and `qnt-mutants` in `.github/workflows/ci.yml`:
+/// Matches the `if:` conditions on `check`, `quint`, `veil`, `aislop`, `lean`, and `qnt-mutants` in
+/// `.github/workflows/ci.yml`:
 /// - `inputs.lean-only` skips every job except `Lean`.
 /// - `merge_group` skips `QntMutants`.
 /// - Direct `workflow_dispatch` on `CI` (`workflow_is_ci && event == "workflow_dispatch"`) filters by `dispatch_filter`.
@@ -112,6 +113,8 @@ pub const fn should_run_ci_job(
     return match (dispatch_filter, job) {
       | (DispatchJobFilter::All, _)
       | (DispatchJobFilter::Check, CiJob::Check)
+      | (DispatchJobFilter::Quint, CiJob::Quint)
+      | (DispatchJobFilter::Veil, CiJob::Veil)
       | (DispatchJobFilter::Aislop, CiJob::Aislop)
       | (DispatchJobFilter::Lean, CiJob::Lean)
       | (DispatchJobFilter::QntMutants, CiJob::QntMutants) => true,

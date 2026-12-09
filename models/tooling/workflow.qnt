@@ -382,17 +382,78 @@ module workflow {
   var lean_run: bool
   var lean_reason: str
 
+  // ---------- CI で Veil 全状態検査（標本の定数と到達状態の範囲）を走らせるか ----------
+
+  pure def veilBaseSource(event: str): str =
+    if (event == "pull_request") "PullRequest"
+    else if (event == "merge_group") "MergeGroup"
+    else "None"
+
+  pure val VEIL_PATH_RELEVANT: str -> bool = Map(
+    "models/attractor/value_rules.qnt" -> true,
+    "models/attractor/types.qnt" -> true,
+    "models/attractor/value_rules.mutants.json" -> false,
+    "models/tooling/gate.qnt" -> false,
+    "mise.toml" -> true,
+    "mise.toml.bak" -> false,
+    "Cargo.toml" -> true,
+    "Cargo.lock" -> true,
+    "rust-toolchain.toml" -> true,
+    "xtask/src/weekly.rs" -> true,
+    "crates/fraktory-tool-decision/src/workflow/veil_changes.rs" -> true,
+    "crates/fraktory-tool-decision/Cargo.toml" -> true,
+    "crates/fraktory-domain/src/attractor/timeout.rs" -> false,
+    ".github/workflows/ci.yml" -> true,
+    ".github/workflows/main-pr-ci.yml" -> true,
+    ".github/workflows/security.yml" -> false,
+    "docs/tooling.md" -> false,
+  )
+
+  pure val VEIL_CHANGE_SETS: Set[Set[str]] = Set(
+    Set(),
+    Set("docs/tooling.md"),
+    Set("models/tooling/gate.qnt", "models/attractor/value_rules.mutants.json",
+      "crates/fraktory-domain/src/attractor/timeout.rs", "mise.toml.bak", ".github/workflows/security.yml"),
+    Set("models/attractor/value_rules.qnt"),
+    Set("models/attractor/types.qnt"),
+    Set("mise.toml"),
+    Set("Cargo.toml"),
+    Set("Cargo.lock"),
+    Set("rust-toolchain.toml"),
+    Set("xtask/src/weekly.rs"),
+    Set("crates/fraktory-tool-decision/src/workflow/veil_changes.rs"),
+    Set("crates/fraktory-tool-decision/Cargo.toml"),
+    Set(".github/workflows/ci.yml"),
+    Set(".github/workflows/main-pr-ci.yml"),
+  )
+
+  pure def veilRelevant(path: str): bool = VEIL_PATH_RELEVANT.get(path)
+
+  pure def veilDecision(base: str, baseIsCommit: bool, changed: Set[str]): (bool, str) =
+    if (not(BASES.get(base)) or not(baseIsCommit)) (true, "NoBase")
+    else if (changed.exists(path => veilRelevant(path))) (true, "Changed")
+    else (false, "Unchanged")
+
+  var veil_event: str
+  var veil_source: str
+  var veil_base_named: bool
+  var veil_base_is_commit: bool
+  var veil_relevant: bool
+  var veil_run: bool
+  var veil_reason: str
+
   // ---------- Fraktory CI Gate ----------
 
   pure val RESULTS: Set[str] = Set("success", "failure", "cancelled", "skipped", "")
   pure val GATE_EVENTS: Set[str] = Set("pull_request", "merge_group")
 
   // main-pr-ci.yml の Require CI success。
-  // pull_request では 5 件すべて success が必須。merge_group では qnt-mutants ジョブを起動しないため、
-  // 5 番目（qnt_mutants）に限り success または空文字を許容し、skipped・failure・cancelled は両イベントで拒否する。
+  // pull_request では 7 件（workflow, check, quint, veil, aislop, lean, qnt-mutants）すべて success が必須。
+  // merge_group では qnt-mutants ジョブを起動しないため、7 番目（添字 6）に限り success または空文字を許容し、
+  // skipped・failure・cancelled は両イベントで拒否する。
   pure def gatePasses(event: str, results: List[str]): bool =
-    results.length() == 5 and results.indices().forall(i =>
-      if (i == 4 and event == "merge_group") results[i] == "success" or results[i] == ""
+    results.length() == 7 and results.indices().forall(i =>
+      if (i == 6 and event == "merge_group") results[i] == "success" or results[i] == ""
       else results[i] == "success"
     )
 
@@ -568,8 +629,8 @@ module workflow {
   pure val CI_CHECK_EVENTS: Set[str] = Set("pull_request", "merge_group", "push", "workflow_dispatch")
   pure val CI_CHECK_ACTIONS: Set[str] = Set("", "opened", "synchronize", "reopened", "checks_requested")
   pure val CI_CHECK_ATTEMPTS: Set[int] = Set(1, 2)
-  pure val CI_CHECK_JOBS: Set[str] = Set("Check", "Aislop", "Lean", "QntMutants")
-  pure val CI_CHECK_DISPATCH_FILTERS: Set[str] = Set("all", "check", "aislop", "lean", "qnt-mutants", "unknown")
+  pure val CI_CHECK_JOBS: Set[str] = Set("Check", "Quint", "Veil", "Aislop", "Lean", "QntMutants")
+  pure val CI_CHECK_DISPATCH_FILTERS: Set[str] = Set("all", "check", "quint", "veil", "aislop", "lean", "qnt-mutants", "unknown")
   pure val CI_CHECK_ELAPSED: Set[int] = Set(0, 1200, 1201, 1500)
   pure val CI_CHECK_TIMEOUTS: Set[int] = Set(0, 25)
   pure val CI_CHECK_QUEUE_RUNS: Set[int] = Set(0, 1, 2)
@@ -610,6 +671,8 @@ module workflow {
     else if (workflowIsCi and event == "workflow_dispatch") (
       dispatchFilter == "all" or
         (dispatchFilter == "check" and job == "Check") or
+        (dispatchFilter == "quint" and job == "Quint") or
+        (dispatchFilter == "veil" and job == "Veil") or
         (dispatchFilter == "aislop" and job == "Aislop") or
         (dispatchFilter == "lean" and job == "Lean") or
         (dispatchFilter == "qnt-mutants" and job == "QntMutants")
@@ -707,6 +770,13 @@ module workflow {
     lean_relevant' = false,
     lean_run' = true,
     lean_reason' = "",
+    veil_event' = "",
+    veil_source' = "None",
+    veil_base_named' = false,
+    veil_base_is_commit' = false,
+    veil_relevant' = false,
+    veil_run' = true,
+    veil_reason' = "",
     gate_event' = "",
     gate_results' = [],
     gate_passes' = false,
@@ -810,6 +880,15 @@ module workflow {
     lean_run' = lean_run,
     lean_reason' = lean_reason,
   }
+  action keepVeil = all {
+    veil_event' = veil_event,
+    veil_source' = veil_source,
+    veil_base_named' = veil_base_named,
+    veil_base_is_commit' = veil_base_is_commit,
+    veil_relevant' = veil_relevant,
+    veil_run' = veil_run,
+    veil_reason' = veil_reason,
+  }
   action keepGate = all { gate_event' = gate_event, gate_results' = gate_results, gate_passes' = gate_passes }
   action keepQueue = all {
     queue_ref' = queue_ref,
@@ -911,6 +990,7 @@ module workflow {
       keepRtr,
       keepCheckout,
       keepLean,
+      keepVeil,
       keepGate,
       keepQueue,
       keepSweep,
@@ -935,6 +1015,7 @@ module workflow {
       keepTrigger,
       keepCheckout,
       keepLean,
+      keepVeil,
       keepGate,
       keepQueue,
       keepSweep,
@@ -962,6 +1043,7 @@ module workflow {
       keepTrigger,
       keepRtr,
       keepLean,
+      keepVeil,
       keepGate,
       keepQueue,
       keepSweep,
@@ -990,6 +1072,7 @@ module workflow {
       keepTrigger,
       keepRtr,
       keepCheckout,
+      keepVeil,
       keepGate,
       keepQueue,
       keepSweep,
@@ -999,27 +1082,57 @@ module workflow {
     }
   }
 
-  // 5つの結果を選ぶ。全部が success の組、1つだけが success でない組、どれも自由な組を、同じくらい選ぶ。
+  action decideVeil = {
+    nondet event = CI_EVENTS.oneOf()
+    nondet base = BASES.keys().oneOf()
+    nondet base_is_commit = Set(true, false).oneOf()
+    nondet changed = VEIL_CHANGE_SETS.oneOf()
+    val chosen = if (veilBaseSource(event) == "None") "" else base
+    val result = veilDecision(chosen, base_is_commit, changed)
+    all {
+      veil_event' = event,
+      veil_source' = veilBaseSource(event),
+      veil_base_named' = BASES.get(chosen),
+      veil_base_is_commit' = base_is_commit,
+      veil_relevant' = changed.exists(path => veilRelevant(path)),
+      veil_run' = result._1,
+      veil_reason' = result._2,
+      keepTrigger,
+      keepRtr,
+      keepCheckout,
+      keepLean,
+      keepGate,
+      keepQueue,
+      keepSweep,
+      keepIgnoredTests,
+      keepRequirementsTraceDaily,
+      keepCiCheck,
+    }
+  }
+
+  // 7つの結果を選ぶ。全部が success の組、1つだけが success でない組、どれも自由な組を、同じくらい選ぶ。
   // 結果を独立に選ぶと、1つだけが success でない組（ゲートが1つを見落とす誤りを捕まえる組）はほとんど選ばれない。
   pure val GATE_SHAPES: Set[str] = Set("all", "one", "any")
   pure val NOT_SUCCESS: Set[str] = Set("failure", "cancelled", "skipped", "")
 
   pure def gateResults(shape: str, at: int, bad: str, picks: List[str]): List[str] =
-    if (shape == "all") ["success", "success", "success", "success", "success"]
-    else if (shape == "one") [0, 1, 2, 3, 4].foldl([], (rs, i) => rs.append(if (i == at) bad else "success"))
+    if (shape == "all") ["success", "success", "success", "success", "success", "success", "success"]
+    else if (shape == "one") [0, 1, 2, 3, 4, 5, 6].foldl([], (rs, i) => rs.append(if (i == at) bad else "success"))
     else picks
 
   action decideGate = {
     nondet event = GATE_EVENTS.oneOf()
     nondet gate_shape = GATE_SHAPES.oneOf()
-    nondet gate_at = 0.to(4).oneOf()
+    nondet gate_at = 0.to(6).oneOf()
     nondet gate_bad = NOT_SUCCESS.oneOf()
     nondet ci = RESULTS.oneOf()
     nondet check = RESULTS.oneOf()
+    nondet quint = RESULTS.oneOf()
+    nondet veil = RESULTS.oneOf()
     nondet aislop = RESULTS.oneOf()
     nondet lean = RESULTS.oneOf()
     nondet qnt_mutants = RESULTS.oneOf()
-    val results = gateResults(gate_shape, gate_at, gate_bad, [ci, check, aislop, lean, qnt_mutants])
+    val results = gateResults(gate_shape, gate_at, gate_bad, [ci, check, quint, veil, aislop, lean, qnt_mutants])
     all {
       gate_event' = event,
       gate_results' = results,
@@ -1028,6 +1141,7 @@ module workflow {
       keepRtr,
       keepCheckout,
       keepLean,
+      keepVeil,
       keepQueue,
       keepSweep,
       keepIgnoredTests,
@@ -1048,6 +1162,7 @@ module workflow {
       keepRtr,
       keepCheckout,
       keepLean,
+      keepVeil,
       keepGate,
       keepSweep,
       keepIgnoredTests,
@@ -1086,6 +1201,7 @@ module workflow {
       keepRtr,
       keepCheckout,
       keepLean,
+      keepVeil,
       keepGate,
       keepQueue,
       keepIgnoredTests,
@@ -1116,6 +1232,7 @@ module workflow {
       keepRtr,
       keepCheckout,
       keepLean,
+      keepVeil,
       keepGate,
       keepQueue,
       keepSweep,
@@ -1145,6 +1262,7 @@ module workflow {
       keepRtr,
       keepCheckout,
       keepLean,
+      keepVeil,
       keepGate,
       keepQueue,
       keepSweep,
@@ -1209,6 +1327,7 @@ module workflow {
       keepRtr,
       keepCheckout,
       keepLean,
+      keepVeil,
       keepGate,
       keepQueue,
       keepSweep,
@@ -1218,7 +1337,7 @@ module workflow {
   }
 
   action step = any {
-    fireTrigger, fireReviewThreadResolution, checkCheckout, decideLean, decideGate, readQueue, decideSweep,
+    fireTrigger, fireReviewThreadResolution, checkCheckout, decideLean, decideVeil, decideGate, readQueue, decideSweep,
     decideIgnoredTests, decideRequirementsTraceDaily, decideCiCheck,
   }
 
@@ -1341,12 +1460,26 @@ module workflow {
   val leanUnchangedSkips =
     (lean_reason != "" and lean_base_named and lean_base_is_commit and not(lean_relevant)) implies not(lean_run)
 
-  // Fraktory CI Gate を通すのは、先頭 4 件がすべて success で、かつ qnt_mutants が success か
-  // （merge_group に限り）空文字のときだけ。pull_request での空文字と、両イベントでの skipped・failure・cancelled は通さない。
+  // 比べられる base が無ければ Veil 全状態検査（標本の定数と到達状態の範囲）を走らせる。
+  val veilNoBaseRuns = (veil_reason != "" and not(veil_base_named and veil_base_is_commit)) implies veil_run
+
+  // pull_request と merge_group 以外（push・workflow_dispatch・schedule 等）は base が無いので Fail Closed で走らせる。
+  val veilOtherEventsRun = (veil_reason != "" and veil_source == "None") implies veil_run
+
+  // Veil を飛ばすのは、関係するファイルが1つも変わっていないときだけ。
+  val veilSkipNeedsNoRelevantChange = not(veil_run) implies not(veil_relevant)
+
+  // 比べられる base があり、関係するファイルが変わっていなければ飛ばす。判定が「いつも走らせる」に退化していない。
+  val veilUnchangedSkips =
+    (veil_reason != "" and veil_base_named and veil_base_is_commit and not(veil_relevant)) implies not(veil_run)
+
+  // Fraktory CI Gate を通すのは、先頭 6 件（workflow, check, quint, veil, aislop, lean）がすべて success で、
+  // かつ qnt_mutants が success か（merge_group に限り）空文字のときだけ。
+  // pull_request での空文字と、両イベントでの skipped・failure・cancelled は通さない。
   val gatePassesOnlyWhenAllSucceed =
     gate_passes iff (
-      gate_results.length() == 5 and gate_results.indices().forall(i =>
-        if (i == 4 and gate_event == "merge_group") gate_results[i] == "success" or gate_results[i] == ""
+      gate_results.length() == 7 and gate_results.indices().forall(i =>
+        if (i == 6 and gate_event == "merge_group") gate_results[i] == "success" or gate_results[i] == ""
         else gate_results[i] == "success"
       )
     )
@@ -1523,6 +1656,10 @@ module workflow {
     leanOtherEventsRun,
     leanSkipNeedsNoRelevantChange,
     leanUnchangedSkips,
+    veilNoBaseRuns,
+    veilOtherEventsRun,
+    veilSkipNeedsNoRelevantChange,
+    veilUnchangedSkips,
     gatePassesOnlyWhenAllSucceed,
     queueNumberNeedsQueueRef,
     statusSuccessOnlyOnSuccess,

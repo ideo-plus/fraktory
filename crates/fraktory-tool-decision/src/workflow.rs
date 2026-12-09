@@ -6,6 +6,8 @@
 //! - [`ci_check`]: CI concurrency policy, `workflow_dispatch` job selection, `syn-check` suppression/base guard, and
 //!   80% time-margin warning (`cargo xtask syn-check-guard` and `cargo xtask ci-time-margin`).
 //! - [`lean_changes`]: whether CI runs the Lean checks (`cargo xtask lean-changes`).
+//! - [`veil_changes`]: whether CI runs the Veil full-state check within sample constants and reachable states
+//!   (`cargo xtask veil-changes`).
 //! - [`all_succeeded`]: whether the required check `Fraktory CI Gate` passes (`cargo xtask ci-gate`).
 //! - [`queue_pr_number`] and [`succeeded`]: the pull request of a merge group, and the state of `Check unresolved
 //!   comments` on it (`cargo xtask merge-group-pr` and `cargo xtask merge-group-status`).
@@ -36,6 +38,7 @@ pub mod sweep;
 pub mod thread_fix_commits;
 pub mod trigger;
 pub mod trivy;
+pub mod veil_changes;
 pub mod weekly;
 
 mod bytes;

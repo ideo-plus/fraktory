@@ -21,6 +21,10 @@ GitHub Actions の workflow の判断（`fraktory_tool_decision::workflow`）の
 | `leanNoBaseRuns`、`leanOtherEventsRun` | `leanNoBaseRuns` |
 | `leanSkipNeedsNoRelevantChange` | `leanSkipNeedsNoRelevantChange` |
 | `leanUnchangedSkips` | `leanUnchangedSkips` |
+| `veilNoBaseRuns` | `veilNoBaseRuns` |
+| `veilOtherEventsRun` | `veilOtherEventsRun` |
+| `veilSkipNeedsNoRelevantChange` | `veilSkipNeedsNoRelevantChange` |
+| `veilUnchangedSkips` | `veilUnchangedSkips` |
 | `gatePassesOnlyWhenAllSucceed` | `gatePassesOnlyWhenAllSucceed` |
 | `queueNumberNeedsQueueRef` | `queueNumberNeedsQueueRef`（番号が空でなく、ref の中にあることまで。形は証明しない） |
 | `statusSuccessOnlyOnSuccess` | `statusSuccessOnlyOnSuccess` |
@@ -140,18 +144,82 @@ theorem is_merge_group_spec (event : Slice Std.U8) :
   rw [← merge_group_bytes]
   exact equal_spec event MERGE_GROUP
 
-/-- Fraktory CI Gate を通すのは、先頭 4 件がどれもちょうど `success` で、かつ `qnt_mutants` がちょうど `success` か
+/-- Fraktory CI Gate を通すのは、先頭 6 件（`ci`・`check`・`quint`・`veil`・`aislop`・`lean`）がどれもちょうど `success` で、かつ `qnt_mutants` がちょうど `success` か
 （`merge_group` に限り）空文字のときだけ。`pull_request` での空文字と、両イベントでの `skipped`・`failure`・`cancelled` は通さない。
 
 Quint: `models/tooling/workflow.qnt` の `gatePassesOnlyWhenAllSucceed` -/
-theorem gatePassesOnlyWhenAllSucceed (event ci check aislop lean qnt_mutants : Slice Std.U8) :
-    all_succeeded event ci check aislop lean qnt_mutants ⦃ b => b = true ↔
-      Success ci ∧ Success check ∧ Success aislop ∧ Success lean ∧
+theorem gatePassesOnlyWhenAllSucceed (event ci check quint veil aislop lean qnt_mutants : Slice Std.U8) :
+    all_succeeded event ci check quint veil aislop lean qnt_mutants ⦃ b => b = true ↔
+      Success ci ∧ Success check ∧ Success quint ∧ Success veil ∧ Success aislop ∧ Success lean ∧
         (Success qnt_mutants ∨ (MergeGroup event ∧ qnt_mutants.val = [])) ⦄ := by
   unfold all_succeeded
-  step*
-  simp only [Slice.length, List.length_eq_zero_iff, b_post]
-  tauto
+  step as ⟨ b_ci, hb_ci ⟩
+  cases b_ci
+  · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, not_and]
+    intro hci
+    exact Bool.noConfusion (hb_ci.mpr hci)
+  · simp only [↓reduceIte]
+    step as ⟨ b_check, hb_check ⟩
+    cases b_check
+    · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, not_and]
+      intro _ hcheck
+      exact Bool.noConfusion (hb_check.mpr hcheck)
+    · simp only [↓reduceIte]
+      step as ⟨ b_quint, hb_quint ⟩
+      cases b_quint
+      · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, not_and]
+        intro _ _ hquint
+        exact Bool.noConfusion (hb_quint.mpr hquint)
+      · simp only [↓reduceIte]
+        step as ⟨ b_veil, hb_veil ⟩
+        cases b_veil
+        · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, not_and]
+          intro _ _ _ hveil
+          exact Bool.noConfusion (hb_veil.mpr hveil)
+        · simp only [↓reduceIte]
+          step as ⟨ b_aislop, hb_aislop ⟩
+          cases b_aislop
+          · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, not_and]
+            intro _ _ _ _ haislop
+            exact Bool.noConfusion (hb_aislop.mpr haislop)
+          · simp only [↓reduceIte]
+            step as ⟨ b_lean, hb_lean ⟩
+            cases b_lean
+            · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, not_and]
+              intro _ _ _ _ _ hlean
+              exact Bool.noConfusion (hb_lean.mpr hlean)
+            · simp only [↓reduceIte]
+              step as ⟨ b_qnt, hb_qnt ⟩
+              cases b_qnt
+              · simp only [Bool.false_eq_true, ↓reduceIte]
+                step as ⟨ b_mg, hb_mg ⟩
+                cases b_mg
+                · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, not_and]
+                  intro _ _ _ _ _ _ hq
+                  rcases hq with hqs | ⟨hmg, _⟩
+                  · exact Bool.noConfusion (hb_qnt.mpr hqs)
+                  · exact Bool.noConfusion (hb_mg.mpr hmg)
+                · simp only [↓reduceIte]
+                  step as ⟨ b_empty, hb_empty ⟩
+                  simp only [Slice.length, List.length_eq_zero_iff] at hb_empty
+                  have hci := hb_ci.mp rfl
+                  have hcheck := hb_check.mp rfl
+                  have hquint := hb_quint.mp rfl
+                  have hveil := hb_veil.mp rfl
+                  have haislop := hb_aislop.mp rfl
+                  have hlean := hb_lean.mp rfl
+                  have hmg := hb_mg.mp rfl
+                  have hnot_qnt : ¬ Success qnt_mutants := fun h => Bool.noConfusion (hb_qnt.mpr h)
+                  constructor
+                  · intro he
+                    exact ⟨hci, hcheck, hquint, hveil, haislop, hlean, Or.inr ⟨hmg, hb_empty.mp he⟩⟩
+                  · intro h
+                    rcases h.2.2.2.2.2.2 with hqs | ⟨_, hempty⟩
+                    · exact absurd hqs hnot_qnt
+                    · exact hb_empty.mpr hempty
+              · simp only [↓reduceIte, WP.spec_ok, true_iff]
+                exact ⟨hb_ci.mp rfl, hb_check.mp rfl, hb_quint.mp rfl, hb_veil.mp rfl, hb_aislop.mp rfl,
+                  hb_lean.mp rfl, Or.inl (hb_qnt.mp rfl)⟩
 
 /-! ### CI の checkout
 
@@ -1786,6 +1854,8 @@ theorem ciJobLeanOnlySkipsNonLean
   cases job
   · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
   · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
+  · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
+  · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
   · exact absurd rfl hne
   · simp only [↓reduceIte, bind_ok, Bool.false_eq_true, WP.spec_ok]
 
@@ -1818,6 +1888,8 @@ theorem ciJobWorkflowCallUnaffectedByDispatchFilter
     workflow.ci_check.decide.should_run_ci_job job false event false dispatch_filter ⦃ b => b = true ⦄ := by
   unfold workflow.ci_check.decide.should_run_ci_job
   cases job
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
+  · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
   · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
   · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
   · simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, WP.spec_ok]
@@ -1990,5 +2062,106 @@ theorem synCheckBaseDispatchSkipsOnEmpty
     exact ⟨fun hne => absurd (hb4.mp hb4v) hne, fun _ => trivial⟩
   · simp only [↓reduceIte, WP.spec_ok]
     exact ⟨fun _ => trivial, fun hz => absurd (hb4.mpr hz) (by rw [hb4v]; decide)⟩
+
+/-! ### CI で Veil 全状態検査（標本の定数と到達状態の範囲）を走らせるか -/
+
+/-- `veil_changes::decide` はどの入力でも panic せず、求めるのはまだ観測していないものだけ。 -/
+private theorem veil_decide_observe_spec (base : Slice Std.U8) (o : Observations) :
+    workflow.veil_changes.decide.decide base o ⦃ s => ∀ n, s = .Observe n → NotObserved o n ⦄ := by
+  unfold workflow.veil_changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  step*
+  all_goals (cases c <;> cases r <;> simp [NotObserved, *])
+
+/-- 比べられる base が無い（空か `0` だけ、またはコミットでない）なら、追加の観測を求めずに終了し、Veil 全状態検査を走らせる。
+
+Quint: `models/tooling/workflow.qnt` の `veilNoBaseRuns` -/
+theorem veilNoBaseRuns (base : Slice Std.U8) (o : Observations)
+    (h : MutateModel.EmptyOrZeros base ∨ o.base_is_commit = some false) :
+    workflow.veil_changes.decide.decide base o ⦃ s => ∃ r, s = .Finish r ∧ Reason.runs r = ok true ⦄ := by
+  unfold workflow.veil_changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  step*
+  all_goals (
+    rcases h with hzero | hnot
+    · simp [Reason.runs, *]
+    · cases c <;> simp [Reason.runs, *]
+  )
+
+/-- `pull_request` と `merge_group` 以外（`push`・`workflow_dispatch` 等）は `VeilBaseSource.None` を返し、base が空となるため Fail Closed で Veil 全状態検査を走らせる。
+
+Quint: `models/tooling/workflow.qnt` の `veilOtherEventsRun` -/
+theorem veilOtherEventsRun (event : Slice Std.U8)
+    (hpr : ¬ PullRequestEvent event) (hmg : ¬ MergeGroup event) :
+    workflow.veil_changes.base_source.VeilBaseSource.of event ⦃ src =>
+      src = workflow.veil_changes.base_source.VeilBaseSource.None ⦄ := by
+  unfold workflow.veil_changes.base_source.VeilBaseSource.of
+  step as ⟨ s0, hs0 ⟩
+  step as ⟨ b0, hb0 ⟩
+  have hb0f : b0 = false := by
+    cases h : b0
+    · rfl
+    · exfalso
+      apply hpr
+      unfold PullRequestEvent
+      have h1 : event.val = s0.val := hb0.mp h
+      rw [h1, hs0]
+      rfl
+  rw [hb0f]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  step as ⟨ s1, hs1 ⟩
+  step as ⟨ b1, hb1 ⟩
+  have hb1f : b1 = false := by
+    cases h : b1
+    · rfl
+    · exfalso
+      apply hmg
+      unfold MergeGroup
+      have h1 : event.val = s1.val := hb1.mp h
+      rw [h1, hs1]
+      rfl
+  rw [hb1f]
+  simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+
+/-- Veil 全状態検査を飛ばすのは、base が空でも `0` だけでもなく、コミットであることを観測し、関係するファイルが変わっていないことを観測したときだけ。
+
+Quint: `models/tooling/workflow.qnt` の `veilSkipNeedsNoRelevantChange` -/
+theorem veilSkipNeedsNoRelevantChange (base : Slice Std.U8) (o : Observations) :
+    workflow.veil_changes.decide.decide base o ⦃ s => ∀ r, s = .Finish r → Reason.runs r = ok false →
+      ¬ MutateModel.EmptyOrZeros base ∧ o.base_is_commit = some true ∧ o.relevant_change = some false ⦄ := by
+  unfold workflow.veil_changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  step*
+  all_goals (cases c <;> cases r <;> simp [Reason.runs, *])
+
+/-- 比べられる base があり、Veil に関係するファイルが変わっていないと観測したら、飛ばす。判定が「いつも走らせる」に退化していない。
+
+Quint: `models/tooling/workflow.qnt` の `veilUnchangedSkips` -/
+theorem veilUnchangedSkips (base : Slice Std.U8) (o : Observations) (h : ¬ MutateModel.EmptyOrZeros base)
+    (hc : o.base_is_commit = some true) (hr : o.relevant_change = some false) :
+    workflow.veil_changes.decide.decide base o ⦃ s => s = .Finish .Unchanged ∧ Reason.runs .Unchanged = ok false ⦄ := by
+  unfold workflow.veil_changes.decide.decide
+  obtain ⟨c, r⟩ := o
+  simp only at hc hr
+  subst hc hr
+  step as ⟨ b, hb ⟩
+  cases b
+  · exact absurd (hb.mp rfl) h
+  · simp [Reason.runs]
+
+@[step]
+private theorem veil_relevant_spec (path : Slice Std.U8) (start «end» : Std.Usize) :
+    workflow.veil_changes.relevant.relevant path start «end» ⦃ _ => True ⦄ := by
+  unfold workflow.veil_changes.relevant.relevant
+  step*
+
+private theorem veil_any_relevant_no_panic (changed : Slice Std.U8) :
+    workflow.veil_changes.relevant.any_relevant changed ⦃ _ => True ⦄ := by
+  unfold workflow.veil_changes.relevant.any_relevant workflow.veil_changes.relevant.any_relevant_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => changed.length - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold workflow.veil_changes.relevant.any_relevant_loop.body
+    step*
+  · trivial
 
 end fraktory_tool_decision.Workflow
