@@ -172,7 +172,7 @@ fn timeout_exit_code_124_prints_reason_to_stderr() {
 }
 
 #[test]
-fn verify_model_acquires_a_single_apalache_ticket_for_all_eight_checks() {
+fn verify_model_acquires_a_single_apalache_ticket_for_all_checks() {
   let box_ = Sandbox::new("verify-model");
   let mut cmd = box_.cmd(&["verify-model"]);
   cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue()).env("FRAKTORY_QUINT_VERIFY_REMOTE", "");

@@ -258,7 +258,7 @@ workflow の起動条件の判断（旧 `scripts/test-workflow-triggers.mjs`）�
 
 `if:` の式の字句と構文を xtask に置き、判断のライブラリには、葉に値を入れた節の並び（`trigger::Node`）を渡します。構文の読み取りは再帰下降で書くのが自然で、Aeneas で変換しにくいためです。節の並びは、子が前の節を指すので、1つの `while` で評価でき、証明もループ1つで済みます。式の読み方が前の mjs と同じことは、`xtask/tests/workflow_triggers.rs` が mjs の関数を node で動かして確かめます（[testing.md](testing.md)）。
 
-参照モデルの仕様は `models/tooling/workflow.qnt`（blob SHA `24bbdafd66506d7291fcad5702dca90f0abdf635`）で、24の不変条件の論理積 `workflowInvariant` を `quint verify --max-steps 1` で検査します（`cargo xtask verify-model`）。MBT の driver は `crates/fraktory-tool-decision/tests/workflow_mbt.rs`、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/Workflow.lean` にあります。不変条件と定理の対応は [testing.md](testing.md) と [lean-verification.md](lean-verification.md) にあります。
+参照モデルの仕様は Apalache の SMT 負荷を削減するために独立サブシステム単位の 4 モデル（計 57 不変条件、`models/tooling/workflow.qnt`・`workflow_ops.qnt`・`workflow_ci.qnt`・`workflow_gate_veil.qnt`）へ単一正本で分割し、各モデルの不変条件を `quint verify --max-steps 1` で検査します（`cargo xtask verify-model`、#162）。たとえば `Fraktory CI Gate`・標本の定数と到達状態の範囲の全状態検査である Veil の変更判定・CI ジョブ選択の不変条件は `models/tooling/workflow_gate_veil.qnt` にあります。MBT の driver は `crates/fraktory-tool-decision/tests/` の 4 スイート（`workflow_mbt.rs`・`workflow_ops_mbt.rs`・`workflow_ci_mbt.rs`・`workflow_gate_veil_mbt.rs`）、Lean のカーネルが確かめた証明は `verification/lean/FraktoryVerification/Tooling/Workflow.lean` にあります。4 モデル構成表と不変条件・定理の対応は [testing.md（スイート一覧）](testing.md#quint-モデルmbt変異検査スイート一覧)・[testing.md（workflow の判断）](testing.md#workflow-の判断) と [lean-verification.md](lean-verification.md) にあります。
 
 ### 移した run: と、移さなかった run:
 

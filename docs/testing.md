@@ -225,7 +225,7 @@ workflow 系の全 57 不変条件は、Apalache の SMT 負荷を削減する�
 - 比べられる base が無ければ Lean の検査を走らせ（`leanNoBaseRuns`）、pull_request、merge_group、push のほかのイベントでも走らせる（`leanOtherEventsRun`）。飛ばすのは、関係するファイルが1つも変わっていないときだけで（`leanSkipNeedsNoRelevantChange`）、比べられる base があり関係するファイルが変わっていなければ飛ばす（`leanUnchangedSkips`）
 - `Fraktory CI Gate` を通すのは、`ci`・`check`・`quint`・`veil`・`aislop`・`lean` の 6 つがどれも `success` で、かつ `qnt_mutants` が `success` か（`merge_group` に限り）空文字のときだけ（`gatePassesOnlyWhenAllSucceed`）。マージキューの ref から番号を読めるのは決まった形の ref だけで（`queueNumberNeedsQueueRef`）、`Check unresolved comments` に success を載せるのは再評価が success のときだけ（`statusSuccessOnlyOnSuccess`）
 
-どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、1手で到達できる状態を全部確かめれば、到達できるすべての状態を確かめたことになります。必須の CI（`mise run verify-model` が呼ぶ `cargo xtask verify-model`）では 4 モデルそれぞれを `quint verify --max-steps 1` で検査します（手元で 4 モデル合計約 44 秒: `workflow.qnt` 約 30 秒、`workflow_ci.qnt` 約 6 秒、`workflow_ops.qnt` 約 4 秒、`workflow_gate_veil.qnt` 約 4 秒）。
+どの手も直前の状態を見ずに結果を決め、手ごとに別の変数を書くので、1手で到達できる状態を全部確かめれば、到達できるすべての状態を確かめたことになります。必須の CI（`mise run verify-model` が呼ぶ `cargo xtask verify-model`）では 4 モデルそれぞれを `quint verify --max-steps 1` で検査します（手元で 4 モデル合計約 52 秒: `workflow.qnt` 約 36.7 秒、`workflow_ci.qnt` 約 6.2 秒、`workflow_ops.qnt` 約 4.7 秒、`workflow_gate_veil.qnt` 約 4.1 秒）。
 
 `gate.qnt` や `mutate_model.qnt` のような帰納的な不変条件（`--inductive-invariant`）は、必須の検査に置いていません。帰納的な検査は、どの変数にも取りうる値の有限の集合を書く必要があります。このモデルは `if:` の式を節の並び（`List[Node]`）で状態に持つので、並びの集合（式の形 11 通り × 葉の値 11 通りの3乗）を書くことになります。状態に並びの代わりに選び（式の形と葉の値）を持たせ、並びを不変条件の中で求める形に書き直して試したところ、`--inductive-invariant` は手元で21分を超えても終わらず、`--max-steps 1` も11分を超えました（並びを不変条件のたびに求め直すため）。帰納的な検査に替えると必須の検査がかえって長くなるので、今の形と `--max-steps 1` を残しました。
 

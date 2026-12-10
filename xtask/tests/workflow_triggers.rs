@@ -899,7 +899,67 @@ fn collect_qnt_invariants(src: &str, root_invariant: &str) -> Result<Vec<String>
   Err(format!("unterminated root invariant `{header}`"))
 }
 
-fn check_workflow_split_partition(models: &[(&str, &str, &str)]) -> Result<usize, String> {
+const EXPECTED_WORKFLOW_INVARIANTS: [&str; 57] = [
+  "unsubscribedNeverRuns",
+  "subscribedNeedsFilters",
+  "listedWithoutFiltersSubscribes",
+  "evaluatedNeedsTruthyEntry",
+  "skippedNeedsNoTruthyEntry",
+  "subscribedValidRuns",
+  "operatorsKeepTheirMeaning",
+  "undefinedIsNotNull",
+  "commentsNeverRun",
+  "readyForReviewAndOtherBasesNeverRun",
+  "editedEvaluatedOnlyOnBaseChange",
+  "pullRequestUpdatesEvaluated",
+  "reviewsEvaluated",
+  "mergeGroupScheduleAndDispatchEvaluated",
+  "queueNumberNeedsQueueRef",
+  "statusSuccessOnlyOnSuccess",
+  "sweepNeverCancelsLiveOrUnknownBranch",
+  "sweepNeverCancelsOwnRunOrBranch",
+  "sweepCancelsOnlyStaleMergeGroup",
+  "sweepStaleMergeGroupCancels",
+  "ignoredMissingReasonAlwaysRejected",
+  "ignoredIssueRefRequiresOpen",
+  "ignoredFreeFormRequiresAllowlist",
+  "ignoredAuditPassesOnlyWhenClean",
+  "dailyApiErrorFailsClosed",
+  "dailyHealthyWithoutIssueIsNoOp",
+  "dailyFailureAvoidsDuplicateIssue",
+  "dailyRecoveryClosesExisting",
+  "dailyUnrelatedIssueNeverManaged",
+  "testMergeNeedsBaseThenHead",
+  "matchingTestMergePasses",
+  "groupHeadNeedsSameCommit",
+  "groupFirstParentNeedsBaseInChain",
+  "leanNoBaseRuns",
+  "leanOtherEventsRun",
+  "leanSkipNeedsNoRelevantChange",
+  "leanUnchangedSkips",
+  "mainPrCiMergeGroupNeverCancels",
+  "mainPrCiCancelOnlyOnPrSynchronize",
+  "ciWorkflowCallNeverInterferes",
+  "ciPushMainNeverCancelsRunning",
+  "ciPushMainReplacesPendingOnThirdPush",
+  "synCheckSuppressionAlwaysFails",
+  "synCheckPrAndMergeGroupRequireBase",
+  "timeMarginExceedsOnlyAboveEightyPercent",
+  "synCheckBasePullRequestRequiresCommit",
+  "synCheckBaseMergeGroupRequiresCommit",
+  "synCheckBasePushSkipsOnZeroBefore",
+  "synCheckBaseDispatchSkipsOnEmpty",
+  "veilNoBaseRuns",
+  "veilOtherEventsRun",
+  "veilSkipNeedsNoRelevantChange",
+  "veilUnchangedSkips",
+  "gatePassesOnlyWhenAllSucceed",
+  "ciJobLeanOnlySkipsNonLean",
+  "ciJobMergeGroupSkipsQntMutants",
+  "ciJobWorkflowCallUnaffectedByDispatchFilter",
+];
+
+fn check_workflow_split_partition(models: &[(&str, &str, &str)], expected: &[&str]) -> Result<(), String> {
   let mut seen = std::collections::BTreeMap::<String, &str>::new();
   for &(file, root_invariant, src) in models {
     let invariants = collect_qnt_invariants(src, root_invariant)?;
@@ -916,7 +976,14 @@ fn check_workflow_split_partition(models: &[(&str, &str, &str)]) -> Result<usize
       }
     }
   }
-  Ok(seen.len())
+  let actual: std::collections::BTreeSet<&str> = seen.keys().map(String::as_str).collect();
+  let expected_set: std::collections::BTreeSet<&str> = expected.iter().copied().collect();
+  if actual != expected_set {
+    let missing: Vec<&str> = expected_set.difference(&actual).copied().collect();
+    let unexpected: Vec<&str> = actual.difference(&expected_set).copied().collect();
+    return Err(format!("invariant set mismatch: missing={missing:?}, unexpected={unexpected:?}"));
+  }
+  Ok(())
 }
 
 #[test]
@@ -929,28 +996,53 @@ fn workflow_split_models_partition_invariants_without_duplication() {
   let gate_veil_qnt =
     fs::read_to_string(root.join("models/tooling/workflow_gate_veil.qnt")).expect("read workflow_gate_veil.qnt");
 
-  let total = check_workflow_split_partition(&[
-    ("models/tooling/workflow.qnt", "workflowInvariant", &workflow_qnt),
-    ("models/tooling/workflow_ops.qnt", "workflowOpsInvariant", &workflow_ops_qnt),
-    ("models/tooling/workflow_ci.qnt", "workflowCiInvariant", &workflow_ci_qnt),
-    ("models/tooling/workflow_gate_veil.qnt", "workflowGateVeilInvariant", &gate_veil_qnt),
-  ])
-  .expect("split workflow models must partition all invariants cleanly");
-  assert_eq!(total, 57, "all 57 workflow invariants must be preserved across the 4 models");
+  check_workflow_split_partition(
+    &[
+      ("models/tooling/workflow.qnt", "workflowInvariant", &workflow_qnt),
+      ("models/tooling/workflow_ops.qnt", "workflowOpsInvariant", &workflow_ops_qnt),
+      ("models/tooling/workflow_ci.qnt", "workflowCiInvariant", &workflow_ci_qnt),
+      ("models/tooling/workflow_gate_veil.qnt", "workflowGateVeilInvariant", &gate_veil_qnt),
+    ],
+    &EXPECTED_WORKFLOW_INVARIANTS,
+  )
+  .expect("split workflow models must partition all 57 expected invariants cleanly");
 
-  // Negative control: duplicating an invariant across two split models must fail.
+  // Negative control 1: duplicating an invariant across two split models must fail.
   let duplicated = format!("{workflow_qnt}\n// duplicate test\n").replace(
     "    mergeGroupScheduleAndDispatchEvaluated,\n  }",
     "    mergeGroupScheduleAndDispatchEvaluated,\n    gatePassesOnlyWhenAllSucceed,\n  }\n  val gatePassesOnlyWhenAllSucceed = true",
   );
   assert!(
-    check_workflow_split_partition(&[
-      ("models/tooling/workflow.qnt", "workflowInvariant", &duplicated),
+    check_workflow_split_partition(
+      &[
+        ("models/tooling/workflow.qnt", "workflowInvariant", &duplicated),
+        ("models/tooling/workflow_ops.qnt", "workflowOpsInvariant", &workflow_ops_qnt),
+        ("models/tooling/workflow_ci.qnt", "workflowCiInvariant", &workflow_ci_qnt),
+        ("models/tooling/workflow_gate_veil.qnt", "workflowGateVeilInvariant", &gate_veil_qnt),
+      ],
+      &EXPECTED_WORKFLOW_INVARIANTS,
+    )
+    .is_err(),
+    "duplicate invariant across split models must fail partition check"
+  );
+
+  // Negative control 2: swapping one expected invariant for another declared predicate (keeping count at 57) must fail.
+  let swapped = workflow_qnt.replace(
+    "    mergeGroupScheduleAndDispatchEvaluated,\n  }",
+    "    swappedPlaceholderInvariant,\n  }\n  val swappedPlaceholderInvariant = true",
+  );
+  let swap_err = check_workflow_split_partition(
+    &[
+      ("models/tooling/workflow.qnt", "workflowInvariant", &swapped),
       ("models/tooling/workflow_ops.qnt", "workflowOpsInvariant", &workflow_ops_qnt),
       ("models/tooling/workflow_ci.qnt", "workflowCiInvariant", &workflow_ci_qnt),
       ("models/tooling/workflow_gate_veil.qnt", "workflowGateVeilInvariant", &gate_veil_qnt),
-    ])
-    .is_err(),
-    "duplicate invariant across split models must fail partition check"
+    ],
+    &EXPECTED_WORKFLOW_INVARIANTS,
+  )
+  .expect_err("swapping an invariant while preserving count 57 must fail exact set check");
+  assert!(
+    swap_err.contains("mergeGroupScheduleAndDispatchEvaluated") && swap_err.contains("swappedPlaceholderInvariant"),
+    "expected missing and unexpected invariant names in error, got: {swap_err}"
   );
 }
