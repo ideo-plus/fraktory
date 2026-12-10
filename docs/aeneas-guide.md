@@ -94,6 +94,45 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 - 殻（`xtask` など）は判定の関数を呼ぶだけにし、判定を迂回して同じ規則を書き直しません（[tooling.md](tooling.md)）。
 - 呼び出しの入口は値オブジェクトを引数に取らないと呼べない形にし、判定を通らずに済む経路を作りません。
 
+## 実践パターン（Issue #112・Wave 6/7）
+
+Issue #112 で [lean-allowlist.tsv](lean-allowlist.tsv) のデータ行を 0 件へ解消した際、および Wave 6/7 で CI・変異検査を整備した際に確立した 4 つのパターンです。新しく Aeneas 適合の判定や証明を足すときは、次の形に揃えます。
+
+### 1. バイト列スライス解析パターン（`parse_bytes` / `as_bytes` / `as_str`）
+
+`str::as_bytes`、`String` の `From<&str>`、`NonZeroU64::new`/`get`、`Iterator::find`、`Vec`/`BTreeMap` の標準ライブラリ実装をそのまま Aeneas へ渡すと、Lean 側で axiom になるか変換が止まります（[lean-verification.md](lean-verification.md) の「適用範囲の制約」）。文字列やコレクションの入口は外側に残し、中核の解析・正規化・判定は `&[u8]` ベースの `#![no_std]` 純粋関数へ分離します。
+
+- **境界の切り方**: 外側の `parse(&str)` や `Display` は `text.as_bytes()` と `as_str()` を経由して中核の `parse_bytes(&[u8])` や `as_bytes(self) -> &'static [u8]` へ委譲するだけにします。バイト列の比較は添字の `while` ループ（`attractor::bytes::equal`、`req_trace::bytes::equal`、`quint_lean::bytes::equal`）で書きます。
+- **公理の検査**: Charon の `--start-from` に `&[u8]` 純粋関数を登録し、Lean 4 の標準 3 公理（`propext`、`Classical.choice`、`Quot.sound`）のみで証明します。`cargo xtask lean-audit`（`mise run lean-audit`）で `sorryAx`、コンパイラ信頼公理、未登録公理が 0 件であることを検査します。
+- **`crates/fraktory-domain/src/attractor/` の実例**: `FidelityMode`（`fidelity_mode.rs`）、`ReasoningEffort`（`reasoning_effort.rs`）、`StageStatus`（`stage_status.rs`）、`BuiltInHandlerType`（`built_in_handler_type.rs`）は `parse_bytes` / `as_bytes` / `as_str` の組に揃え、`HandlerType::classify_bytes`（`handler_type.rs`）と `CustomHandlerType::check_bytes`（`custom_handler_type.rs`）で組み込み／独自ハンドラの判定を分離しています。`Timeout`（`timeout.rs`）は `NonZeroU64` を通らない `Timeout::parse_millis_bytes` と `TimeUnit::parse_bytes` / `millis` / `millis_of` / `largest_dividing` を切り出し、共有 10 進パーサ `attractor::decimal`（`decimal.rs`）の `is_ascii_digit` / `leading_digit_count` / `decimal_value` を使います。証明は `verification/lean/FraktoryVerification/Attractor/` 配下の各ファイル（`Bytes.lean`、`Decimal.lean`、`FidelityMode.lean`、`ReasoningEffort.lean`、`StageStatus.lean`、`HandlerType.lean`、`CustomHandlerType.lean`、`Timeout.lean`）で、`expectedBytes` などの仕様値を Lean 側に直接定義して標準 3 公理のみで示します。
+- **`crates/fraktory-tool-decision/src/` の実例**: `tools/req-trace` から切り出した `req_trace`（`RequirementIdSpan::parse`、`TagSpan::parse`、`ArtifactKind::parse_bytes`、`EarsType::parse_bytes`、`SectionHandling::parse_bytes`、`check_ears_statement` 等、証明は `Tooling/ReqTrace.lean`）と、`crates/quint-lean` から切り出した `quint_lean`（`decide::decide_definition_mode` 等の純粋判定と `QualifierKind::parse_bytes`、`OpcodeCategory::classify_bytes`、`is_plain_ascii_ident`、`is_lean_keyword`、`needs_lean_quoting` 等、証明は `Tooling/QuintLean.lean`）が同じ構成を採っています。
+
+### 2. `thin-delegation-only` 境界と `docs/lean-allowlist.tsv` 0 件維持
+
+Aeneas が扱いにくい処理と純粋判定の責務をファイル・crate 単位で分け、`cargo xtask formal-evidence` の検査に整合させます。
+
+- **薄い殻と中核純粋判定の境界**: CLI 引数処理、ファイル・git・`gh` の入出力、JSON や AST/IR の走査、利用者向けの文字列整形は薄い殻（`xtask/`、`tools/req-trace/`、`crates/quint-lean/` の走査・整形層、`crates/fraktory-domain` の `&str`/`Display` 入口）に置きます。条件分岐を含む中核の純粋判定は `crates/fraktory-domain` または `crates/fraktory-tool-decision` の `#![no_std]` 関数へ集め、殻からは判断を迂回せずに委譲します（[tooling.md](tooling.md)）。
+- **`formal-evidence` 検査と `Lean 対象外` の 4 分類**: `cargo xtask formal-evidence` は、変更された本番 Rust ファイルが「Lean 検証対象」「[lean-allowlist.tsv](lean-allowlist.tsv)」「有効な `Lean 対象外` 宣言」のいずれかに含まれるかを Fail Closed で検査します。PR 本文またはコミットで自己申告できる分類は `concurrency-async`、`ffi-unsafe-io`、`ci-docs-non-decider`、`thin-delegation-only` の 4 類に限ります（書式: `` Lean 対象外: <分類> | `<file:line>` | <理由> | 代替検証: `<パス>` ``）。ローカル実行では `PR_BODY_FILE` または `--pr-body-file <path>` で PR 本文を渡し、`merge_group` では `--merge-group-base <sha>` で対象 PR 本文を取得して検査します。
+- **`thin-delegation-only` の使い方と allowlist 0 件維持**: 純粋判定を検証済み関数へ移し、殻が委譲と入出力・整形だけになったファイルには `thin-delegation-only` を宣言し、統合テストや PBT・MBT などの代替検証パスを明記します。`aeneas-unsupported` の自己申告は拒否されます。Issue #112 の完了により [lean-allowlist.tsv](lean-allowlist.tsv) のデータ行は 0 件になっており、真のツールチェーン制約が出ない限り 0 件を維持します。
+
+### 3. Quint ↔ Lean 1:1 対応・双方向 `↔`・`Quint:` 参照・`private` 補助補題
+
+Quint のモデルで定めた不変条件を Lean 証明へ正確に写し、仕様と証明の乖離を防ぎます。
+
+- **1:1 対応と対応表**: `verification/lean/FraktoryVerification/Tooling/` の中核判定定理は、翻訳元 `.qnt`（`models/tooling/req_trace.qnt`、`models/tooling/quint_lean.qnt` 等）の不変条件と 1:1 に対応させ、定理名を不変条件名に揃えます。ファイル冒頭のコメントに翻訳元 `.qnt` のパスと不変条件・定理の対応表を置きます。
+- **双方向 `↔` の維持**: Quint 側の `iff` 不変条件を Lean 側で片方向 `→` や無 panic のみの `True` へ弱体化しません。たとえば `QuintLean.lean` の `singletonTupleUnsupported`（`r = true ↔ len ≠ 1#usize`）、`recordUniqueIffSingleMatch`（`r = true ↔ count = 1#usize`）、`itfMissingRecorderNeverEmits`、および `ReqTrace.lean` の `tagSiteValidIffAllChecksPass`、`tagTargetCoversIffApprovedMatchedNeeded` のように双方向 `↔` のまま証明します。
+- **公開定理への `Quint:` 参照行**: Quint 不変条件に対応する各公開定理の doc コメントには `Quint: <相対パス> :: <不変条件名>`（例: `Quint: models/tooling/quint_lean.qnt :: singletonTupleUnsupported`）を付け、仕様から証明への追跡経路を残します。
+- **補助補題の `private` 限定**: ループ不変条件の補助定理（`equal_loop_spec`、`take_succ_of_lt` など）や内部バイト判定の無 panic 補題（`@[local step] private theorem ...`）は `private` に限定し、公開定理を仕様対応の定理と明示的なヘルパ仕様だけに絞ります。
+- **`docs/lean-verification.md` との同期**: 検証対象の関数や公開定理を追加・変更したら、[lean-verification.md](lean-verification.md) の「検証対象」と「証明している性質」一覧表を同じ変更で更新します。
+
+### 4. 大規模 `.qnt` の変異検査分離パターン
+
+状態変数の多い総合モデルで Apalache の変異検査を直接回すと、1 回あたりの探索時間が膨らみます。対象決定ロジックだけを切り出した軽量モデルで変異検査を回し、同期テストで総合モデルとの一致を保ちます。
+
+- **軽量モデルへの分離**: 全 11 サブシステムを含む総合モデル `models/tooling/workflow.qnt` は Apalache 1 回あたり約 166 秒かかります。変異検査の対象とする 3 つの決定ロジック（`Fraktory CI Gate` の 6/5 ジョブ集約、標本の定数と到達状態の範囲の全状態検査である Veil の変更判定、CI ジョブ選択）だけを軽量モデル `models/tooling/workflow_gate_veil.qnt` へ切り出し、`models/tooling/workflow.mutants.json` の `"spec"` に `"models/tooling/workflow_gate_veil.qnt"`、`"test"` に `"workflow_gate_veil_mbt"`（専用 MBT ドライバ `crates/fraktory-tool-decision/tests/workflow_gate_veil_mbt.rs`）を指定しています。これにより 1 回あたり数秒で全変異を検証できます。ここで扱う Veil の変更判定は「標本の定数と到達状態の範囲の全状態検査（Veil）」を実行するかの判定であり、Lean 4 カーネルが検査する証明とは別系統として区別します。
+- **両モデル同期テスト**: 総合モデルと軽量モデルの乖離を抑えるため、`xtask/tests/workflow_triggers.rs` の `workflow_and_workflow_gate_veil_models_stay_in_sync`（`check_workflow_gate_veil_model_sync`）で、テスト内に列挙した定義・不変条件ブロックの一致を毎回検査します（定義を意図的に崩したときに落ちる負の対照も含めます）。検査は列挙した定義だけを比較し、`veilDecision` が呼ぶ `veilRelevant` などの補助関数は比較対象に含まれないため、すべての共有定義の一致を保証するものではありません。比較対象外の定義を変更した場合は、両モデルの一致を別途確認します。
+- **対照 1b（`parse` 変異）の確保**: `cargo xtask mutate-model` の自己検査では、宣言の `parse` を状態の項目へ置き換えて拒否されないことを確かめる対照 1b が走ります。分離先の変異定義にも `violated_invariants: []` かつ `mbt.item: "parse"` の変異（`models/tooling/workflow.mutants.json` の `ci-job-unknown-name-parse`）を 1 件以上含めます。
+
 ## 現行コードとの差分
 
 この決まりを入れた時点で、既存のコードと証明には次の差分が残っています。新しく書くコードや証明はこの文書の決まりに従い、既存の箇所は別途段階的にそろえます。
