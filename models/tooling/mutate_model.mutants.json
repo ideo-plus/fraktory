@@ -28,8 +28,8 @@
     {
       "id": "judge-always-rejects",
       "replace": {
-        "from": "invariantsMatch(declaredList, violatedSet) and\n      mbtVerdict(kind, observedAction, observedItem, expectAction, expectItem) == \"Matched\"",
-        "to": "true"
+        "from": "rejected' = judged,",
+        "to": "rejected' = true,"
       },
       "expect": {
         "violated_invariants": ["rejectedNeedsSameInvariants", "rejectedNeedsMbtMismatch"],
@@ -39,8 +39,8 @@
     {
       "id": "judge-ignores-invariants",
       "replace": {
-        "from": "setOf(INVARIANTS).forall(name => countIn(declaredList, name) == (if (violatedSet.contains(name)) 1 else 0))",
-        "to": "true"
+        "from": "invariants_match' = invariantsMatch(declared_list, violated_pick),\n      mbt_verdict' = mbtVerdict(kind, action_pick, item_pick, expect_action_pick, expect_item_pick),\n      rejected' = judged,",
+        "to": "invariants_match' = true,\n      mbt_verdict' = mbtVerdict(kind, action_pick, item_pick, expect_action_pick, expect_item_pick),\n      rejected' = (mbtVerdict(kind, action_pick, item_pick, expect_action_pick, expect_item_pick) == \"Matched\"),"
       },
       "expect": {
         "violated_invariants": ["rejectedNeedsSameInvariants"],
