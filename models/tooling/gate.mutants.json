@@ -29,7 +29,7 @@
     },
     {
       "id": "rust-ignores-clippy",
-      "replace": { "from": "else if (not(o.clippy)) (Fail, \"ClippyWarned\")", "to": "else if (false) (Fail, \"ClippyWarned\")" },
+      "replace": { "from": "else if (not(o.clippy)) (Fail, \"ClippyWarned\")", "to": "else if (not(o.clippy)) (Success, \"ClippyWarned\")" },
       "expect": {
         "violated_invariants": ["failedCheckNeverSucceeds", "successNeedsEveryCheck"],
         "mbt": { "action": "runGate", "item": "outcome" }
