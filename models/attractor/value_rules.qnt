@@ -1,5 +1,6 @@
 // 値オブジェクトの規則の参照モデル。
 // - Shape から組み込みの handler への対応（仕様 §2.8）
+// - type 属性による shape 由来 handler の上書き（仕様 §2.6、§2.8）
 // - MaxRetries から総実行回数
 // - Timeout の量×単位からミリ秒（u64 を超えれば Err）
 // - EdgeWeight の比較
@@ -51,6 +52,20 @@ module value_rules {
     | Parallelogram => Tool
     | House => StackManagerLoop
   }
+
+  // type 属性の標本。空文字（shape へフォールバック）、組み込み名、独自名、空白のみの独自名。
+  pure val NODE_TYPE_SAMPLES: Set[str] = Set("", "tool", "custom.handler", " ")
+
+  // resolveNodeHandler で組み合わせる代表 Shape の標本（既存変異の対象 Shape を避けつつ、全 9 種の網羅は不変条件 nodeTypeOverridesShape と PBT/Lean で保証する）。
+  pure val NODE_SHAPE_SAMPLES: str -> Shape = Map(
+    "box" -> Box,
+    "diamond" -> Diamond,
+    "hexagon" -> Hexagon,
+  )
+
+  // [qnt->req~attractor-dot-type-overrides-shape~1]
+  pure def resolveNodeHandlerName(nodeType: str, s: Shape): str =
+    if (nodeType != "") nodeType else builtInHandlerName(handlerTypeOfShape(s))
 
   // Quint の Rust の評価器（quint-connect が使う）は i64 の範囲の外の整数を扱えない（リテラルは QNT600、演算は QNT601）。
   // そのため u64 の量とミリ秒は、上位と下位の32ビットに分けて持ち、どの計算も i64 に収める。
@@ -147,6 +162,9 @@ module value_rules {
   var timeout_millis_high: int
   // 直前に比べた2つの EdgeWeight の順序の名前。未解決は ""。
   var edge_order: str
+  // 直前に解決した node の type 属性と、解決後の handler 名。未解決はともに ""。
+  var node_type_text: str
+  var resolved_node_handler: str
 
   action init = all {
     shape_text' = "",
@@ -155,6 +173,8 @@ module value_rules {
     timeout_millis_low' = 0,
     timeout_millis_high' = 0,
     edge_order' = "",
+    node_type_text' = "",
+    resolved_node_handler' = "",
   }
 
   action resolveShape = {
@@ -167,6 +187,8 @@ module value_rules {
       timeout_millis_low' = timeout_millis_low,
       timeout_millis_high' = timeout_millis_high,
       edge_order' = edge_order,
+      node_type_text' = node_type_text,
+      resolved_node_handler' = resolved_node_handler,
     }
   }
 
@@ -179,6 +201,8 @@ module value_rules {
       timeout_millis_low' = timeout_millis_low,
       timeout_millis_high' = timeout_millis_high,
       edge_order' = edge_order,
+      node_type_text' = node_type_text,
+      resolved_node_handler' = resolved_node_handler,
     }
   }
 
@@ -198,6 +222,8 @@ module value_rules {
       handler_text' = handler_text,
       total_attempts' = total_attempts,
       edge_order' = edge_order,
+      node_type_text' = node_type_text,
+      resolved_node_handler' = resolved_node_handler,
     }
   }
 
@@ -211,10 +237,27 @@ module value_rules {
       total_attempts' = total_attempts,
       timeout_millis_low' = timeout_millis_low,
       timeout_millis_high' = timeout_millis_high,
+      node_type_text' = node_type_text,
+      resolved_node_handler' = resolved_node_handler,
     }
   }
 
-  action step = any { resolveShape, resolveMaxRetries, resolveTimeout, compareEdgeWeights }
+  action resolveNodeHandler = {
+    nondet type_text = NODE_TYPE_SAMPLES.oneOf()
+    nondet shape_name = NODE_SHAPE_SAMPLES.keys().oneOf()
+    all {
+      node_type_text' = type_text,
+      resolved_node_handler' = resolveNodeHandlerName(type_text, NODE_SHAPE_SAMPLES.get(shape_name)),
+      shape_text' = shape_text,
+      handler_text' = handler_text,
+      total_attempts' = total_attempts,
+      timeout_millis_low' = timeout_millis_low,
+      timeout_millis_high' = timeout_millis_high,
+      edge_order' = edge_order,
+    }
+  }
+
+  action step = any { resolveShape, resolveMaxRetries, resolveTimeout, compareEdgeWeights, resolveNodeHandler }
 
   // [qnt->req~attractor-shape-handler-type~1]
   val shapeMappingIsBijective = SHAPES.map(handlerTypeOfShape).size() == SHAPES.size()
@@ -277,6 +320,19 @@ module value_rules {
     compareWeights(-1, 0) == Less,
   }
 
+  // [qnt->req~attractor-dot-type-overrides-shape~1]
+  val nodeTypeOverridesShape = and {
+    SHAPES.forall(s => NODE_TYPE_SAMPLES.forall(t =>
+      if (t != "")
+        resolveNodeHandlerName(t, s) == t
+      else
+        resolveNodeHandlerName(t, s) == builtInHandlerName(handlerTypeOfShape(s))
+    )),
+    node_type_text != "" implies resolved_node_handler == node_type_text,
+    (node_type_text == "" and resolved_node_handler != "") implies
+      BUILT_IN_HANDLER_TYPES.map(builtInHandlerName).contains(resolved_node_handler),
+  }
+
   val valueRulesInvariant = and {
     shapeMappingIsBijective,
     namesAreDistinct,
@@ -287,5 +343,6 @@ module value_rules {
     timeoutMillisFitInU64,
     edgeOrderIsTotal,
     edgeOrderIsAscending,
+    nodeTypeOverridesShape,
   }
 }

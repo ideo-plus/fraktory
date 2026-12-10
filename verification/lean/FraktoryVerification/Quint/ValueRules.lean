@@ -11,7 +11,7 @@ import FraktoryVerification.Quint.Generated.ValueRules
   `edgeOrderIsTotal`、`edgeOrderIsAscending`）: どの状態でも同じ値なので、定義を開き、有限の集合と表の計算を
   `decide` で確かめる。
 - 状態を読む不変条件（`terminalHandlersComeFromTerminalShapes`、`totalAttemptsIncludeFirstRun`、
-  `totalAttemptsAtMostTwoPow32`、`timeoutMillisFitInU64`）: `Reachable` についての帰納法で示す。初期状態では
+  `totalAttemptsAtMostTwoPow32`、`timeoutMillisFitInU64`、`nodeTypeOverridesShape`）: `Reachable` についての帰納法で示す。初期状態では
   `init` の代入から、各手では action ごとに、その action が書いた欄は代入した値から、書かない欄は帰納法の仮定から
   示す。書いた値は、nondet で選んだ表の鍵ごとに決まるので、鍵についての `∀ k ∈ 鍵の集合` に直して `decide` で
   確かめる。
@@ -32,7 +32,7 @@ theorem reachable_induction {P : State → Prop} (init : ∀ σ, Init σ → P �
   | step _ hn ih => exact step _ _ ih hn
 
 theorem init_exists : Gen.Init_exists_stmt :=
-  ⟨⟨"", "", -1, 0, 0, ""⟩, by decide⟩
+  ⟨⟨"", "", -1, 0, 0, "", "", ""⟩, by decide⟩
 
 /-! ### 状態を読まない不変条件 -/
 
@@ -78,9 +78,9 @@ theorem terminalHandlersComeFromTerminalShapes_holds : Gen.terminalHandlersComeF
     decide
   · intro σ σ' ih h
     unfold terminalHandlersComeFromTerminalShapes at ih ⊢
-    rcases h with h | h | h | h
+    rcases h with h | h | h | h | h
     · -- resolveShape: 綴りと handler を同じ Shape から書く。
-      obtain ⟨-, -, -, -, name, -, hshape, s, hs, hhandler⟩ := h
+      obtain ⟨-, -, -, -, -, -, name, -, hshape, s, hs, hhandler⟩ := h
       rw [Finset.mem_filter] at hs
       rw [hshape, hhandler, ← hs.2]
       cases s <;> decide
@@ -96,18 +96,25 @@ theorem terminalHandlersComeFromTerminalShapes_holds : Gen.terminalHandlersComeF
       obtain ⟨hshape, hhandler, -⟩ := h
       rw [hshape, hhandler]
       exact ih
+    · -- resolveNodeHandler は綴りと handler を書かない。
+      obtain ⟨hshape, hhandler, -⟩ := h
+      rw [hshape, hhandler]
+      exact ih
 
 -- 総実行回数を書くのは resolveMaxRetries だけで、書く値は表の値 + 1。
 theorem total_attempts_step {P : Int → Prop}
     (hsample : ∀ k ∈ QMap.keys MAX_RETRIES_SAMPLES, P (totalAttempts (QMap.get MAX_RETRIES_SAMPLES k)))
     (σ σ' : State) (ih : P σ.total_attempts) (h : Next σ σ') : P σ'.total_attempts := by
-  rcases h with h | h | h | h
+  rcases h with h | h | h | h | h
   · obtain ⟨htotal, -⟩ := h
     rw [htotal]
     exact ih
-  · obtain ⟨-, -, -, -, -, k, hk, -, htotal⟩ := h
+  · obtain ⟨-, -, -, -, -, -, -, k, hk, -, htotal⟩ := h
     rw [htotal]
     exact hsample k hk
+  · obtain ⟨-, -, htotal, -⟩ := h
+    rw [htotal]
+    exact ih
   · obtain ⟨-, -, htotal, -⟩ := h
     rw [htotal]
     exact ih
@@ -147,7 +154,7 @@ theorem timeoutMillisFitInU64_holds : Gen.timeoutMillisFitInU64_stmt := by
     decide
   · intro σ σ' ih h
     unfold timeoutMillisFitInU64 at ih ⊢
-    rcases h with h | h | h | h
+    rcases h with h | h | h | h | h
     · obtain ⟨-, hlow, hhigh, -⟩ := h
       rw [hlow, hhigh]
       exact ih
@@ -155,7 +162,7 @@ theorem timeoutMillisFitInU64_holds : Gen.timeoutMillisFitInU64_stmt := by
       rw [hlow, hhigh]
       exact ih
     · -- resolveTimeout: 選んだ鍵の量と単位から計算したミリ秒か、収まらなければ -1 と -1 を書く。
-      obtain ⟨-, -, -, -, k, hk, -, h⟩ := h
+      obtain ⟨-, -, -, -, -, -, k, hk, -, h⟩ := h
       dsimp only at h
       obtain ⟨-, h⟩ := h
       rcases h with ⟨hfits, hlow, hhigh⟩ | ⟨-, hlow, hhigh⟩
@@ -170,6 +177,45 @@ theorem timeoutMillisFitInU64_holds : Gen.timeoutMillisFitInU64_stmt := by
     · obtain ⟨-, -, -, hlow, hhigh, -⟩ := h
       rw [hlow, hhigh]
       exact ih
+    · obtain ⟨-, -, -, hlow, hhigh, -⟩ := h
+      rw [hlow, hhigh]
+      exact ih
+
+-- [lean->req~attractor-dot-type-overrides-shape~1]
+theorem nodeTypeOverridesShape_holds : Gen.nodeTypeOverridesShape_stmt := by
+  apply reachable_induction
+  · intro σ h
+    obtain ⟨-, -, -, -, -, -, htype, hresolved⟩ := h
+    unfold nodeTypeOverridesShape
+    rw [htype, hresolved]
+    decide
+  · intro σ σ' ih h
+    unfold nodeTypeOverridesShape at ih ⊢
+    refine ⟨ih.1, ?_⟩
+    rcases h with h | h | h | h | h
+    · obtain ⟨-, -, -, -, htype, hresolved, -⟩ := h
+      rw [htype, hresolved]
+      exact ih.2
+    · obtain ⟨-, -, -, -, -, htype, hresolved, -⟩ := h
+      rw [htype, hresolved]
+      exact ih.2
+    · obtain ⟨-, -, -, -, htype, hresolved, -⟩ := h
+      rw [htype, hresolved]
+      exact ih.2
+    · obtain ⟨-, -, -, -, -, htype, hresolved, -⟩ := h
+      rw [htype, hresolved]
+      exact ih.2
+    · -- resolveNodeHandler: type が非空なら type そのもの、空なら shape 由来組み込み handler を書く。
+      obtain ⟨-, -, -, -, -, -, type_text, -, htype, shape_name, -, -, hresolved⟩ := h
+      rw [htype, hresolved]
+      unfold resolveNodeHandlerName
+      by_cases hne : type_text ≠ ""
+      · simp [hne]
+      · have hempty : type_text = "" := Classical.not_not.mp hne
+        subst hempty
+        refine ⟨fun hcontra => False.elim (hcontra rfl), fun _ => ?_⟩
+        simp only [ne_eq, not_true_eq_false, ↓reduceIte]
+        cases QMap.get NODE_SHAPE_SAMPLES shape_name <;> decide
 
 /-! ### 全体 -/
 
@@ -180,6 +226,6 @@ theorem valueRulesInvariant_holds : Gen.valueRulesInvariant_stmt := by
   exact ⟨shapeMappingIsBijective_holds σ h, namesAreDistinct_holds σ h,
     terminalHandlersComeFromTerminalShapes_holds σ h, totalAttemptsIncludeFirstRun_holds σ h,
     totalAttemptsAtMostTwoPow32_holds σ h, timeUnitsAreConsistent_holds σ h, timeoutMillisFitInU64_holds σ h,
-    total.2, edgeOrderIsAscending_holds σ h⟩
+    total.2, edgeOrderIsAscending_holds σ h, nodeTypeOverridesShape_holds σ h⟩
 
 end Quint.ValueRules

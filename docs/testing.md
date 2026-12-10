@@ -79,6 +79,7 @@ Aislop が依存する `tar` は、既知の脆弱性を修正した版に固定
 - `models/attractor/types.qnt` は、値オブジェクトに対応する Quint の型です。`NodeId` は `str` の型だけを置き、規則はモデルに持ちません。Quint は文字列を等しいかしか比べられないためで、規則はプロパティベーステストと Lean の証明（[lean-verification.md](lean-verification.md)）で守ります。
 - `models/attractor/value_rules.qnt` は、次の規則の参照モデルです。`crates/fraktory-domain/tests/value_rules_mbt.rs` の `Driver` が、モデルの選んだ綴りを必ず本番の `parse` に通し、その結果をモデルの状態と照合します。
   - Shape から組み込みの handler への対応（仕様 §2.8）。`Shape::parse`、`Shape::handler_type`、`Display` と照合します。
+  - node の `type` 属性による `shape` 由来 handler の上書き（仕様 §2.6、§2.8）。`Shape::parse`、`HandlerType::resolve_str`、`Display` と照合します。
   - MaxRetries から総実行回数（試す回数 + 1）。`MaxRetries::parse` と `total_attempts` と照合します。
   - Timeout の量×単位からミリ秒（u64 を超えれば `Err(Overflow)`）。`Timeout::parse` と `millis` と照合します。各単位の上限ちょうどと上限 + 1 の綴りを含みます。
   - EdgeWeight の比較。`EdgeWeight::parse` と `Ord::cmp` と照合します。
@@ -149,7 +150,7 @@ GitHub Actions の workflow の判断は、`crates/fraktory-tool-decision` の `
 
 ### 値の規則
 
-参照モデルには次の9つの不変条件があり、`valueRulesInvariant` はその論理積です。
+参照モデルには次の10個の不変条件があり、`valueRulesInvariant` はその論理積です。
 
 - 対応が1対1であること（`shapeMappingIsBijective`）
 - 名前が互いに異なること（`namesAreDistinct`）
@@ -158,6 +159,7 @@ GitHub Actions の workflow の判断は、`crates/fraktory-tool-decision` の `
 - 単位の表が ms、s、m、h、d の関係に合うこと（`timeUnitsAreConsistent`）
 - 解決した Timeout のミリ秒が 1 以上 u64::MAX 以下であること（`timeoutMillisFitInU64`）
 - EdgeWeight の比較が全順序であること（`edgeOrderIsTotal`）と、大きいほど `Greater` になる向きであること（`edgeOrderIsAscending`）
+- `type` 属性が空でなければ `shape` より `type` の値が優先され、空なら `shape` 由来の組み込み handler にフォールバックし、状態上の解決結果もその規則に従うこと（`nodeTypeOverridesShape`）
 
 `quint verify` は Apalache を使って、指定した手数までのすべての実行でこの条件が成り立つことを確かめます。Apalache は初回に Quint が取得します。実行には Java が必要です。
 

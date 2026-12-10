@@ -188,6 +188,7 @@ mise run quint-lean itf        # 訳の正しさの検査（先に lean-build �
 | `totalAttemptsIncludeFirstRun_stmt` | `totalAttemptsIncludeFirstRun_holds` | 帰納法。`resolveMaxRetries` が書く値を、表の鍵についての `∀ k ∈ 鍵の集合` にして `decide` |
 | `totalAttemptsAtMostTwoPow32_stmt` | `totalAttemptsAtMostTwoPow32_holds` | 同上 |
 | `timeoutMillisFitInU64_stmt` | `timeoutMillisFitInU64_holds` | 帰納法。`resolveTimeout` が書く値を、表の鍵についての `∀ k ∈ 鍵の集合` にして `decide` |
+| `nodeTypeOverridesShape_stmt` | `nodeTypeOverridesShape_holds` | 純粋規則は全 9 種の `Shape` × 標本を `decide`、状態部は帰納法で `resolveNodeHandler` の `type_text` 非空／空を場合分け |
 | `valueRulesInvariant_stmt` | `valueRulesInvariant_holds` | 構成要素の証明をまとめる |
 
 ### 帰納的な強化

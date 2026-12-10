@@ -1,8 +1,9 @@
 {
   "spec": "models/attractor/value_rules.qnt",
   "test": "value_rules_mbt",
-  "actions": ["init", "resolveShape", "resolveMaxRetries", "resolveTimeout", "compareEdgeWeights"],
-  "state_fields": ["shape_text", "handler_text", "total_attempts", "timeout_millis_low", "timeout_millis_high", "edge_order"],
+  "verify_max_steps": 1,
+  "actions": ["init", "resolveShape", "resolveMaxRetries", "resolveTimeout", "compareEdgeWeights", "resolveNodeHandler"],
+  "state_fields": ["shape_text", "handler_text", "total_attempts", "timeout_millis_low", "timeout_millis_high", "edge_order", "node_type_text", "resolved_node_handler"],
   "invariants": [
     "shapeMappingIsBijective",
     "namesAreDistinct",
@@ -12,7 +13,8 @@
     "timeUnitsAreConsistent",
     "timeoutMillisFitInU64",
     "edgeOrderIsTotal",
-    "edgeOrderIsAscending"
+    "edgeOrderIsAscending",
+    "nodeTypeOverridesShape"
   ],
   "mutants": [
     {
@@ -101,6 +103,22 @@
       "expect": {
         "violated_invariants": ["edgeOrderIsAscending"],
         "mbt": { "action": "compareEdgeWeights", "item": "edge_order" }
+      }
+    },
+    {
+      "id": "node-type-ignored-always-shape",
+      "replace": { "from": "if (nodeType != \"\") nodeType else builtInHandlerName(handlerTypeOfShape(s))", "to": "builtInHandlerName(handlerTypeOfShape(s))" },
+      "expect": {
+        "violated_invariants": ["nodeTypeOverridesShape"],
+        "mbt": { "action": "resolveNodeHandler", "item": "resolved_node_handler" }
+      }
+    },
+    {
+      "id": "node-type-empty-returns-empty",
+      "replace": { "from": "if (nodeType != \"\") nodeType else builtInHandlerName(handlerTypeOfShape(s))", "to": "nodeType" },
+      "expect": {
+        "violated_invariants": ["nodeTypeOverridesShape"],
+        "mbt": { "action": "resolveNodeHandler", "item": "resolved_node_handler" }
       }
     }
   ]
