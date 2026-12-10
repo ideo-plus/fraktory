@@ -1,6 +1,6 @@
-// Wave 7（Issue #154）の Fraktory CI Gate（6/5 ジョブ集約）・Veil 変更判定・CI ジョブ選択の軽量モデル。
-// モノリシックな workflow.qnt は全 11 サブシステムを含むため Apalache 1 回あたり約 166 秒かかる。
-// 変異検査（models/tooling/workflow.mutants.json）は本モジュールを対象とし、1 回数秒で全変異を検証する。
+// Wave 7（Issue #154）の Fraktory CI Gate（6/5 ジョブ集約）・Veil 変更判定・CI ジョブ選択の単一正本モデル。
+// 変異検査（models/tooling/workflow.mutants.json）および verify-model・workflow_gate_veil_mbt の対象であり、
+// 1 回数秒で全変異と不変条件を検証する。
 // 対応する Rust 実装は crates/fraktory-tool-decision/src/workflow/{required,veil_changes,ci_check}、
 // Lean 4 証明は verification/lean/FraktoryVerification/Tooling/Workflow.lean にある。
 module workflow_gate_veil {
@@ -8,7 +8,9 @@ module workflow_gate_veil {
   pure val BASES: str -> bool = Map(
     "" -> false,
     "0000000000000000000000000000000000000000" -> false,
+    "0" -> false,
     "20ceb35c3a1f1b0e7bd0d3e8d1c5f9a7b6e4d2c1" -> true,
+    "0a" -> true,
   )
 
   pure def veilBaseSource(event: str): str =
@@ -47,17 +49,27 @@ module workflow_gate_veil {
   pure val VEIL_CHANGE_SETS: Set[Set[str]] = Set(
     Set(),
     Set("docs/tooling.md"),
-    Set("models/tooling/gate.qnt", "models/attractor/value_rules.mutants.json"),
+    Set("models/tooling/gate.qnt", "models/attractor/value_rules.mutants.json",
+      "crates/fraktory-domain/src/attractor/timeout.rs", "mise.toml.bak", ".github/workflows/security.yml"),
     Set("models/attractor/value_rules.qnt"),
     Set("models/attractor/types.qnt"),
     Set("mise.toml"),
+    Set("Cargo.toml"),
+    Set("Cargo.lock"),
     Set(".cargo/config.toml"),
+    Set("rust-toolchain.toml"),
     Set("xtask/src/weekly.rs"),
     Set("crates/fraktory-tool-decision/src/lib.rs"),
     Set("crates/fraktory-tool-decision/src/workflow.rs"),
+    Set("crates/fraktory-tool-decision/src/workflow/veil_changes.rs"),
+    Set("crates/fraktory-tool-decision/src/mutate_model.rs"),
+    Set("crates/fraktory-tool-decision/src/mutate_model/changes.rs"),
     Set("crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs"),
+    Set("crates/fraktory-tool-decision/src/gate.rs"),
     Set("crates/fraktory-tool-decision/src/gate/bytes.rs"),
+    Set("crates/fraktory-tool-decision/Cargo.toml"),
     Set(".github/workflows/ci.yml"),
+    Set(".github/workflows/main-pr-ci.yml"),
   )
 
   pure def veilRelevant(path: str): bool = VEIL_PATH_RELEVANT.get(path)

@@ -6,8 +6,8 @@ open Aeneas Aeneas.Std Result
 /-!
 GitHub Actions の workflow の判断（`fraktory_tool_decision::workflow`）の証明。
 
-翻訳元の Quint のモデルは `models/tooling/workflow.qnt` で、定理の名前はその不変条件の名前に合わせる。各定理の
-`Quint:` の行が、対応する不変条件を指す。
+翻訳元の Quint のモデルは `models/tooling/workflow.qnt`（トリガ・RTR）、`models/tooling/workflow_ops.qnt`（マージキュー・スイープ・ignored・日次）、`models/tooling/workflow_ci.qnt`（checkout・Lean 変更判定・Wave 6 CI 検査）、`models/tooling/workflow_gate_veil.qnt`（Gate・Veil 変更判定・CI ジョブ選択）の 4 分割モデルで、定理の名前はその不変条件の名前に合わせる。各定理の
+`Quint:` の行が、対応する `.qnt` ファイルと不変条件を指す。
 
 | Quint の不変条件 | 定理 |
 | --- | --- |
@@ -118,7 +118,7 @@ def Success (result : Slice Std.U8) : Prop := result.val = SuccessBytes
 /-- `succeeded` は panic せず、結果がちょうど `success` のときだけ `true` を返す。Check unresolved comments に success を
 載せるのは、再評価が success のときだけ。
 
-Quint: `models/tooling/workflow.qnt` の `statusSuccessOnlyOnSuccess` -/
+Quint: `models/tooling/workflow_ops.qnt` の `statusSuccessOnlyOnSuccess` -/
 @[step]
 theorem statusSuccessOnlyOnSuccess (result : Slice Std.U8) :
     succeeded result ⦃ b => b = true ↔ Success result ⦄ := by
@@ -147,7 +147,7 @@ theorem is_merge_group_spec (event : Slice Std.U8) :
 /-- Fraktory CI Gate を通すのは、先頭 6 件（`ci`・`check`・`quint`・`veil`・`aislop`・`lean`）がどれもちょうど `success` で、かつ `qnt_mutants` がちょうど `success` か
 （`merge_group` に限り）空文字のときだけ。`pull_request` での空文字と、両イベントでの `skipped`・`failure`・`cancelled` は通さない。
 
-Quint: `models/tooling/workflow.qnt` の `gatePassesOnlyWhenAllSucceed` -/
+Quint: `models/tooling/workflow_gate_veil.qnt` の `gatePassesOnlyWhenAllSucceed` -/
 theorem gatePassesOnlyWhenAllSucceed (event ci check quint veil aislop lean qnt_mutants : Slice Std.U8) :
     all_succeeded event ci check quint veil aislop lean qnt_mutants ⦃ b => b = true ↔
       Success ci ∧ Success check ∧ Success quint ∧ Success veil ∧ Success aislop ∧ Success lean ∧
@@ -312,7 +312,7 @@ theorem parent_count_spec (header base head : Slice Std.U8) :
 
 /-- `test_merge` は panic せず、テストマージと認めるのは base と head がどちらも空でないときだけ。
 
-Quint: `models/tooling/workflow.qnt` の `testMergeNeedsBaseThenHead`（base と head が空でないことの部分） -/
+Quint: `models/tooling/workflow_ci.qnt` の `testMergeNeedsBaseThenHead`（base と head が空でないことの部分） -/
 theorem testMergeNeedsBaseAndHead (header base head : Slice Std.U8) :
     test_merge header base head ⦃ b => b = true → base.length ≠ 0 ∧ head.length ≠ 0 ⦄ := by
   unfold test_merge
@@ -320,7 +320,7 @@ theorem testMergeNeedsBaseAndHead (header base head : Slice Std.U8) :
 
 /-- マージキューの checkout を認めるのは、head が空でなく、checkout が head と同じバイト列のときだけ。
 
-Quint: `models/tooling/workflow.qnt` の `groupHeadNeedsSameCommit` -/
+Quint: `models/tooling/workflow_ci.qnt` の `groupHeadNeedsSameCommit` -/
 theorem groupHeadNeedsSameCommit (checkout head : Slice Std.U8) :
     merge_group_head checkout head ⦃ b => b = true ↔ head.length ≠ 0 ∧ checkout.val = head.val ⦄ := by
   unfold merge_group_head
@@ -360,7 +360,7 @@ theorem lower_hex_from_spec (head_ref : Slice Std.U8) (start : Std.Usize) :
 
 /-- `queue_pr_number` は panic せず、番号を返すなら、番号は空でなく、ref の中にあり、後ろに `-` を読む場所がある。
 
-Quint: `models/tooling/workflow.qnt` の `queueNumberNeedsQueueRef`（番号の範囲の部分） -/
+Quint: `models/tooling/workflow_ops.qnt` の `queueNumberNeedsQueueRef`（番号の範囲の部分） -/
 theorem queueNumberNeedsQueueRef (head_ref : Slice Std.U8) :
     queue_pr_number head_ref ⦃ r => ∀ s e, r = some (s, e) → s.val < e.val ∧ e.val < head_ref.length ⦄ := by
   unfold queue_pr_number
@@ -388,7 +388,7 @@ theorem lean_decide_observe_spec (base : Slice Std.U8) (o : Observations) :
 /-- 比べられる base が無い（空か `0` だけ、またはコミットでない）なら、追加の観測を求めずに終了し、走らせる。
 pull_request、merge_group、push のほかのイベントでは、xtask は空の base を渡すので、ここに入る。
 
-Quint: `models/tooling/workflow.qnt` の `leanNoBaseRuns`、`leanOtherEventsRun` -/
+Quint: `models/tooling/workflow_ci.qnt` の `leanNoBaseRuns`、`leanOtherEventsRun` -/
 theorem leanNoBaseRuns (base : Slice Std.U8) (o : Observations)
     (h : MutateModel.EmptyOrZeros base ∨ o.base_is_commit = some false) :
     workflow.lean_changes.decide.decide base o ⦃ s => ∃ r, s = .Finish r ∧ Reason.runs r = ok true ⦄ := by
@@ -404,7 +404,7 @@ theorem leanNoBaseRuns (base : Slice Std.U8) (o : Observations)
 /-- 飛ばすのは、base が空でも `0` だけでもなく、コミットであることを観測し、関係するファイルが変わっていないことを
 観測したときだけ。
 
-Quint: `models/tooling/workflow.qnt` の `leanSkipNeedsNoRelevantChange` -/
+Quint: `models/tooling/workflow_ci.qnt` の `leanSkipNeedsNoRelevantChange` -/
 theorem leanSkipNeedsNoRelevantChange (base : Slice Std.U8) (o : Observations) :
     workflow.lean_changes.decide.decide base o ⦃ s => ∀ r, s = .Finish r → Reason.runs r = ok false →
       ¬ MutateModel.EmptyOrZeros base ∧ o.base_is_commit = some true ∧ o.relevant_change = some false ⦄ := by
@@ -416,7 +416,7 @@ theorem leanSkipNeedsNoRelevantChange (base : Slice Std.U8) (o : Observations) :
 /-- 比べられる base があり、関係するファイルが変わっていないと観測したら、飛ばす。判定が「いつも走らせる」に
 退化していない。
 
-Quint: `models/tooling/workflow.qnt` の `leanUnchangedSkips` -/
+Quint: `models/tooling/workflow_ci.qnt` の `leanUnchangedSkips` -/
 theorem leanUnchangedSkips (base : Slice Std.U8) (o : Observations) (h : ¬ MutateModel.EmptyOrZeros base)
     (hc : o.base_is_commit = some true) (hr : o.relevant_change = some false) :
     workflow.lean_changes.decide.decide base o ⦃ s => s = .Finish .Unchanged ∧ Reason.runs .Unchanged = ok false ⦄ := by
@@ -993,7 +993,7 @@ theorem sweep_cancels_spec (d : workflow.sweep.decision.Decision) :
 自身の run ID ではなく、自身より前に作成され、イベントが `merge_group`、状態が未完了、
 ブランチが `gh-readonly-queue/` 配下で、かつ自身のブランチと異なるときだけ `Cancel` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `sweepCancelsOnlyStaleMergeGroup`、`sweepStaleMergeGroupCancels` -/
+Quint: `models/tooling/workflow_ops.qnt` の `sweepCancelsOnlyStaleMergeGroup`、`sweepStaleMergeGroupCancels` -/
 @[step]
 theorem sweepCancelsOnlyStaleMergeGroup
     («meta» : workflow.sweep.run_meta.RunMeta)
@@ -1014,7 +1014,7 @@ theorem sweepCancelsOnlyStaleMergeGroup
 
 /-- 有効なブランチ・状態不明・自身のブランチが一覧に無いときは絶対にキャンセルしない。
 
-Quint: `models/tooling/workflow.qnt` の `sweepNeverCancelsLiveOrUnknownBranch` -/
+Quint: `models/tooling/workflow_ops.qnt` の `sweepNeverCancelsLiveOrUnknownBranch` -/
 theorem sweepNeverCancelsLiveOrUnknownBranch
     («meta» : workflow.sweep.run_meta.RunMeta)
     (event status head_branch own_head_branch : Slice Std.U8) :
@@ -1029,7 +1029,7 @@ theorem sweepNeverCancelsLiveOrUnknownBranch
 
 /-- 現在の run 自身・現在のブランチ・現在以降の実行は絶対にキャンセルしない。
 
-Quint: `models/tooling/workflow.qnt` の `sweepNeverCancelsOwnRunOrBranch` -/
+Quint: `models/tooling/workflow_ops.qnt` の `sweepNeverCancelsOwnRunOrBranch` -/
 theorem sweepNeverCancelsOwnRunOrBranch
     («meta» : workflow.sweep.run_meta.RunMeta)
     (event status head_branch own_head_branch : Slice Std.U8) :
@@ -1045,7 +1045,7 @@ theorem sweepNeverCancelsOwnRunOrBranch
 
 /-- 条件をすべて満たす消滅済み `merge_group` 実行は必ず `Cancel` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `sweepStaleMergeGroupCancels` -/
+Quint: `models/tooling/workflow_ops.qnt` の `sweepStaleMergeGroupCancels` -/
 theorem sweepStaleMergeGroupCancels
     («meta» : workflow.sweep.run_meta.RunMeta)
     (event status head_branch own_head_branch : Slice Std.U8)
@@ -1095,7 +1095,7 @@ theorem ignored_audit_verdict_passes_spec
 
 /-- 理由なし `#[ignore]` は他の条件にかかわらず無条件で `RejectMissingReason` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `ignoredMissingReasonAlwaysRejected` -/
+Quint: `models/tooling/workflow_ops.qnt` の `ignoredMissingReasonAlwaysRejected` -/
 @[step]
 theorem ignoredMissingReasonAlwaysRejected
     (input : workflow.ignored_tests.entry_input.EntryInput)
@@ -1108,7 +1108,7 @@ theorem ignoredMissingReasonAlwaysRejected
 
 /-- issue 番号付き `#[ignore]` は `Open` のときだけ許可され、`Closed` と `Unknown`（Fail Closed）は拒否される。
 
-Quint: `models/tooling/workflow.qnt` の `ignoredIssueRefRequiresOpen` -/
+Quint: `models/tooling/workflow_ops.qnt` の `ignoredIssueRefRequiresOpen` -/
 @[step]
 theorem ignoredIssueRefRequiresOpen
     (input : workflow.ignored_tests.entry_input.EntryInput)
@@ -1124,7 +1124,7 @@ theorem ignoredIssueRefRequiresOpen
 
 /-- issue 番号なしの自由記述 `#[ignore]` は allowlist 登録済みのときだけ許可され、未登録は拒否される。
 
-Quint: `models/tooling/workflow.qnt` の `ignoredFreeFormRequiresAllowlist` -/
+Quint: `models/tooling/workflow_ops.qnt` の `ignoredFreeFormRequiresAllowlist` -/
 @[step]
 theorem ignoredFreeFormRequiresAllowlist
     (input : workflow.ignored_tests.entry_input.EntryInput)
@@ -1140,7 +1140,7 @@ theorem ignoredFreeFormRequiresAllowlist
 
 /-- 監査全体は API 障害なし・拒否エントリ 0 件・陳腐化 allowlist 0 件のときだけ `Pass` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `ignoredAuditPassesOnlyWhenClean` -/
+Quint: `models/tooling/workflow_ops.qnt` の `ignoredAuditPassesOnlyWhenClean` -/
 @[step]
 theorem ignoredAuditPassesOnlyWhenClean
     (rejected_entries stale_allowlist : Std.U64)
@@ -1282,7 +1282,7 @@ theorem contains_bytes_spec (body pattern : Slice Std.U8) :
 /-- 固有識別マーカー `<!-- fraktory:requirements-trace-daily -->` を本文に含む issue だけを管理対象と判定する。
 無関係な issue（マーカーなし）は決して管理対象にならない。
 
-Quint: `models/tooling/workflow.qnt` の `dailyUnrelatedIssueNeverManaged` -/
+Quint: `models/tooling/workflow_ops.qnt` の `dailyUnrelatedIssueNeverManaged` -/
 @[step]
 theorem dailyUnrelatedIssueNeverManaged (body : Slice Std.U8) :
     workflow.requirements_trace_daily.decide.is_managed_issue body ⦃ b =>
@@ -1293,7 +1293,7 @@ theorem dailyUnrelatedIssueNeverManaged (body : Slice Std.U8) :
 
 /-- GitHub API 失敗時は Fail Closed で `FailApiError` を返し、issue を一切変更しない。
 
-Quint: `models/tooling/workflow.qnt` の `dailyApiErrorFailsClosed` -/
+Quint: `models/tooling/workflow_ops.qnt` の `dailyApiErrorFailsClosed` -/
 @[step]
 theorem dailyApiErrorFailsClosed
     (input : workflow.requirements_trace_daily.daily_input.DailyInput)
@@ -1306,7 +1306,7 @@ theorem dailyApiErrorFailsClosed
 
 /-- 両検査成功かつ管理対象 open issue なしの正常時は `NoOp` を返し、絶対に誤起票・更新・クローズしない。
 
-Quint: `models/tooling/workflow.qnt` の `dailyHealthyWithoutIssueIsNoOp` -/
+Quint: `models/tooling/workflow_ops.qnt` の `dailyHealthyWithoutIssueIsNoOp` -/
 @[step]
 theorem dailyHealthyWithoutIssueIsNoOp
     (input : workflow.requirements_trace_daily.daily_input.DailyInput)
@@ -1322,7 +1322,7 @@ theorem dailyHealthyWithoutIssueIsNoOp
 
 /-- 検査破綻時は既存の管理対象 open issue があれば `UpdateIssue`（重複起票禁止）、無ければ `OpenIssue` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `dailyFailureAvoidsDuplicateIssue` -/
+Quint: `models/tooling/workflow_ops.qnt` の `dailyFailureAvoidsDuplicateIssue` -/
 @[step]
 theorem dailyFailureAvoidsDuplicateIssue
     (input : workflow.requirements_trace_daily.daily_input.DailyInput)
@@ -1345,7 +1345,7 @@ theorem dailyFailureAvoidsDuplicateIssue
 
 /-- 両検査成功かつ管理対象 open issue ありの回復時は `CloseIssue` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `dailyRecoveryClosesExisting` -/
+Quint: `models/tooling/workflow_ops.qnt` の `dailyRecoveryClosesExisting` -/
 @[step]
 theorem dailyRecoveryClosesExisting
     (input : workflow.requirements_trace_daily.daily_input.DailyInput)
@@ -1566,7 +1566,7 @@ private theorem contains_line_spec (lines target : Slice Std.U8) :
 
 /-- `merge_group_first_parent` は panic せず、base と head がどちらも空でなく checkout が head と一致し、かつ `first_parents` の改行区切り行として `base` が含まれるとき、またそのときに限り `true` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `groupFirstParentNeedsBaseInChain` -/
+Quint: `models/tooling/workflow_ci.qnt` の `groupFirstParentNeedsBaseInChain` -/
 theorem groupFirstParentNeedsBaseInChain (checkout base head first_parents : Slice Std.U8) :
     workflow.checkout.merge_group_first_parent checkout base head first_parents ⦃ b =>
       b = true ↔ base.length ≠ 0 ∧ head.length ≠ 0 ∧ checkout.val = head.val ∧
@@ -1609,7 +1609,7 @@ def SynchronizeAction (action : Slice Std.U8) : Prop := action.val = Synchronize
 
 /-- `main-pr-ci.yml`: `merge_group` は `action` や `run_attempt` に関わらず必ず `MainPrCiMergeGroup` に入り、`cancel-in-progress = false`。
 
-Quint: `models/tooling/workflow.qnt` の `mainPrCiMergeGroupNeverCancels` -/
+Quint: `models/tooling/workflow_ci.qnt` の `mainPrCiMergeGroupNeverCancels` -/
 theorem mainPrCiMergeGroupNeverCancels (event action : Slice Std.U8) (run_attempt : Std.U32)
     (hmg : MergeGroup event) :
     workflow.ci_check.decide.decide_main_pr_ci_concurrency event action run_attempt ⦃ d =>
@@ -1642,7 +1642,7 @@ theorem mainPrCiMergeGroupNeverCancels (event action : Slice Std.U8) (run_attemp
 
 /-- `main-pr-ci.yml`: `cancel-in-progress` は `pull_request` かつ `synchronize` のときだけ `true`。
 
-Quint: `models/tooling/workflow.qnt` の `mainPrCiCancelOnlyOnPrSynchronize` -/
+Quint: `models/tooling/workflow_ci.qnt` の `mainPrCiCancelOnlyOnPrSynchronize` -/
 theorem mainPrCiCancelOnlyOnPrSynchronize (event action : Slice Std.U8) (run_attempt : Std.U32) :
     workflow.ci_check.decide.decide_main_pr_ci_concurrency event action run_attempt ⦃ d =>
       d.cancel_in_progress = true ↔ PullRequestEvent event ∧ SynchronizeAction action ⦄ := by
@@ -1690,7 +1690,7 @@ theorem mainPrCiCancelOnlyOnPrSynchronize (event action : Slice Std.U8) (run_att
 
 /-- `ci.yml`: 他ワークフロー（`workflow_call` 等、`workflow_is_ci = false`）からは必ず `CiIsolatedRun` かつ `cancel-in-progress = false` で干渉しない。
 
-Quint: `models/tooling/workflow.qnt` の `ciWorkflowCallNeverInterferes` -/
+Quint: `models/tooling/workflow_ci.qnt` の `ciWorkflowCallNeverInterferes` -/
 theorem ciWorkflowCallNeverInterferes (event action : Slice Std.U8) (ref_is_main : Bool) (run_attempt : Std.U32) :
     workflow.ci_check.decide.decide_ci_concurrency false event ref_is_main action run_attempt ⦃ d =>
       d.group = workflow.ci_check.concurrency_group_kind.ConcurrencyGroupKind.CiIsolatedRun ∧
@@ -1702,7 +1702,7 @@ theorem ciWorkflowCallNeverInterferes (event action : Slice Std.U8) (ref_is_main
 /-- `ci.yml` `ci-push-main`（GitHub Actions 1-running + 1-pending 仕様）:
 実行中の先頭 1 本（`state.running = some r`）は新しい push が到着しても決してキャンセルされず、最新 1 本が `pending` に入る。
 
-Quint: `models/tooling/workflow.qnt` の `ciPushMainNeverCancelsRunning` -/
+Quint: `models/tooling/workflow_ci.qnt` の `ciPushMainNeverCancelsRunning` -/
 theorem ciPushMainNeverCancelsRunning
     (state : workflow.ci_check.push_main_queue_state.PushMainQueueState)
     (r incoming : Std.U32) (hrun : state.running = some r) :
@@ -1724,7 +1724,7 @@ theorem ciPushMainNeverCancelsRunning
 /-- `ci.yml` `ci-push-main`（GitHub Actions 1-running + 1-pending 仕様）:
 実行中 1 本かつ待機中 1 本のときに 3 本目の push が到着すると、先頭 1 本は維持され、中間の pending が置換されて `replaced_count` が 1 増える。
 
-Quint: `models/tooling/workflow.qnt` の `ciPushMainReplacesPendingOnThirdPush` -/
+Quint: `models/tooling/workflow_ci.qnt` の `ciPushMainReplacesPendingOnThirdPush` -/
 theorem ciPushMainReplacesPendingOnThirdPush
     (state : workflow.ci_check.push_main_queue_state.PushMainQueueState)
     (r p incoming : Std.U32)
@@ -1753,7 +1753,7 @@ theorem ciFinishPushMainPromotesPending
 
 /-- `syn-check-guard`: `syn-check:` 抑制コメントを検知した場合は無条件で `SuppressionForbidden` を返し通過させない。
 
-Quint: `models/tooling/workflow.qnt` の `synCheckSuppressionAlwaysFails` -/
+Quint: `models/tooling/workflow_ci.qnt` の `synCheckSuppressionAlwaysFails` -/
 theorem synCheckSuppressionAlwaysFails
     (plan : workflow.ci_check.syn_check_base_plan.SynCheckBasePlan)
     (base_commit_exists base_script_exists : Bool)
@@ -1768,7 +1768,7 @@ theorem synCheckSuppressionAlwaysFails
 
 /-- `syn-check-guard`: `pull_request` / `merge_group` 等で base が欠落（`MissingBase`）した場合は Fail Closed で通過させない。
 
-Quint: `models/tooling/workflow.qnt` の `synCheckPrAndMergeGroupRequireBase` -/
+Quint: `models/tooling/workflow_ci.qnt` の `synCheckPrAndMergeGroupRequireBase` -/
 theorem synCheckPrAndMergeGroupRequireBase
     (base_commit_exists base_script_exists : Bool)
     (base_violations : Std.U32) :
@@ -1798,7 +1798,7 @@ theorem elapsed_seconds_spec (started_at finished_at : Std.U64) :
 
 /-- 80% タイムアウト枠マージン警告: `0 < timeout_minutes` かつオーバーフローしない範囲で、経過秒数が `timeout_minutes * 48` 秒（80%）を厳密に超えた場合だけ `true` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `timeMarginExceedsOnlyAboveEightyPercent` -/
+Quint: `models/tooling/workflow_ci.qnt` の `timeMarginExceedsOnlyAboveEightyPercent` -/
 theorem timeMarginExceedsOnlyAboveEightyPercent (elapsed_secs timeout_minutes : Std.U64)
     (hpos : 0 < timeout_minutes.val) (hbound : timeout_minutes.val ≤ Std.U64.rMax / 48) :
     workflow.ci_check.decide.exceeds_time_margin elapsed_secs timeout_minutes ⦃ b =>
@@ -1844,7 +1844,7 @@ def WorkflowDispatchEvent (event : Slice Std.U8) : Prop := event.val = WorkflowD
 
 /-- `should_run_ci_job`: `lean_only = true` のとき `Lean` 以外のジョブは必ずスキップされる。
 
-Quint: `models/tooling/workflow.qnt` の `ciJobLeanOnlySkipsNonLean` -/
+Quint: `models/tooling/workflow_gate_veil.qnt` の `ciJobLeanOnlySkipsNonLean` -/
 theorem ciJobLeanOnlySkipsNonLean
     (job : workflow.ci_check.ci_job.CiJob) (workflow_is_ci : Bool) (event : Slice Std.U8)
     (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
@@ -1861,7 +1861,7 @@ theorem ciJobLeanOnlySkipsNonLean
 
 /-- `should_run_ci_job`: `merge_group` イベントでは `QntMutants` ジョブは必ずスキップされる。
 
-Quint: `models/tooling/workflow.qnt` の `ciJobMergeGroupSkipsQntMutants` -/
+Quint: `models/tooling/workflow_gate_veil.qnt` の `ciJobMergeGroupSkipsQntMutants` -/
 theorem ciJobMergeGroupSkipsQntMutants
     (workflow_is_ci : Bool) (event : Slice Std.U8) (lean_only : Bool)
     (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
@@ -1880,7 +1880,7 @@ theorem ciJobMergeGroupSkipsQntMutants
 
 /-- `should_run_ci_job`: 他ワークフロー（`workflow_call`、`workflow_is_ci = false`）からは `dispatch_filter` に影響されず、`lean_only = false` かつ `QntMutants` 以外なら常に実行される。
 
-Quint: `models/tooling/workflow.qnt` の `ciJobWorkflowCallUnaffectedByDispatchFilter` -/
+Quint: `models/tooling/workflow_gate_veil.qnt` の `ciJobWorkflowCallUnaffectedByDispatchFilter` -/
 theorem ciJobWorkflowCallUnaffectedByDispatchFilter
     (job : workflow.ci_check.ci_job.CiJob) (event : Slice Std.U8)
     (dispatch_filter : workflow.ci_check.dispatch_job_filter.DispatchJobFilter)
@@ -1897,7 +1897,7 @@ theorem ciJobWorkflowCallUnaffectedByDispatchFilter
 
 /-- `decide_syn_check_base`: `pull_request` では `pr_base` が有効なコミット名なら `ComparePullRequest`、空または全ゼロなら Fail Closed で `MissingBase` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `synCheckBasePullRequestRequiresCommit` -/
+Quint: `models/tooling/workflow_ci.qnt` の `synCheckBasePullRequestRequiresCommit` -/
 theorem synCheckBasePullRequestRequiresCommit
     (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
     (hpr : PullRequestEvent event) :
@@ -1921,7 +1921,7 @@ theorem synCheckBasePullRequestRequiresCommit
 
 /-- `decide_syn_check_base`: `merge_group` では `merge_group_base` が有効なコミット名なら `CompareMergeGroup`、空または全ゼロなら Fail Closed で `MissingBase` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `synCheckBaseMergeGroupRequiresCommit` -/
+Quint: `models/tooling/workflow_ci.qnt` の `synCheckBaseMergeGroupRequiresCommit` -/
 theorem synCheckBaseMergeGroupRequiresCommit
     (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
     (hmg : MergeGroup event) :
@@ -1957,7 +1957,7 @@ theorem synCheckBaseMergeGroupRequiresCommit
 
 /-- `decide_syn_check_base`: `push` では `push_before` が空または全ゼロなら正当なスキップ境界 `SkipBaseDiff`、有効なコミット名なら `ComparePushBefore` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `synCheckBasePushSkipsOnZeroBefore` -/
+Quint: `models/tooling/workflow_ci.qnt` の `synCheckBasePushSkipsOnZeroBefore` -/
 theorem synCheckBasePushSkipsOnZeroBefore
     (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
     (hpush : PushEvent event) :
@@ -2005,7 +2005,7 @@ theorem synCheckBasePushSkipsOnZeroBefore
 
 /-- `decide_syn_check_base`: `workflow_dispatch` では `dispatch_base` が空または全ゼロなら `SkipBaseDiff`、有効なコミット名なら `CompareDispatchBase` を返す。
 
-Quint: `models/tooling/workflow.qnt` の `synCheckBaseDispatchSkipsOnEmpty` -/
+Quint: `models/tooling/workflow_ci.qnt` の `synCheckBaseDispatchSkipsOnEmpty` -/
 theorem synCheckBaseDispatchSkipsOnEmpty
     (event pr_base merge_group_base push_before dispatch_base : Slice Std.U8)
     (hdisp : WorkflowDispatchEvent event) :
@@ -2075,7 +2075,7 @@ private theorem veil_decide_observe_spec (base : Slice Std.U8) (o : Observations
 
 /-- 比べられる base が無い（空か `0` だけ、またはコミットでない）なら、追加の観測を求めずに終了し、Veil 全状態検査を走らせる。
 
-Quint: `models/tooling/workflow.qnt` の `veilNoBaseRuns` -/
+Quint: `models/tooling/workflow_gate_veil.qnt` の `veilNoBaseRuns` -/
 theorem veilNoBaseRuns (base : Slice Std.U8) (o : Observations)
     (h : MutateModel.EmptyOrZeros base ∨ o.base_is_commit = some false) :
     workflow.veil_changes.decide.decide base o ⦃ s => ∃ r, s = .Finish r ∧ Reason.runs r = ok true ⦄ := by
@@ -2090,7 +2090,7 @@ theorem veilNoBaseRuns (base : Slice Std.U8) (o : Observations)
 
 /-- `pull_request` と `merge_group` 以外（`push`・`workflow_dispatch` 等）は `VeilBaseSource.None` を返し、base が空となるため Fail Closed で Veil 全状態検査を走らせる。
 
-Quint: `models/tooling/workflow.qnt` の `veilOtherEventsRun` -/
+Quint: `models/tooling/workflow_gate_veil.qnt` の `veilOtherEventsRun` -/
 theorem veilOtherEventsRun (event : Slice Std.U8)
     (hpr : ¬ PullRequestEvent event) (hmg : ¬ MergeGroup event) :
     workflow.veil_changes.base_source.VeilBaseSource.of event ⦃ src =>
@@ -2125,7 +2125,7 @@ theorem veilOtherEventsRun (event : Slice Std.U8)
 
 /-- Veil 全状態検査を飛ばすのは、base が空でも `0` だけでもなく、コミットであることを観測し、関係するファイルが変わっていないことを観測したときだけ。
 
-Quint: `models/tooling/workflow.qnt` の `veilSkipNeedsNoRelevantChange` -/
+Quint: `models/tooling/workflow_gate_veil.qnt` の `veilSkipNeedsNoRelevantChange` -/
 theorem veilSkipNeedsNoRelevantChange (base : Slice Std.U8) (o : Observations) :
     workflow.veil_changes.decide.decide base o ⦃ s => ∀ r, s = .Finish r → Reason.runs r = ok false →
       ¬ MutateModel.EmptyOrZeros base ∧ o.base_is_commit = some true ∧ o.relevant_change = some false ⦄ := by
@@ -2136,7 +2136,7 @@ theorem veilSkipNeedsNoRelevantChange (base : Slice Std.U8) (o : Observations) :
 
 /-- 比べられる base があり、Veil に関係するファイルが変わっていないと観測したら、飛ばす。判定が「いつも走らせる」に退化していない。
 
-Quint: `models/tooling/workflow.qnt` の `veilUnchangedSkips` -/
+Quint: `models/tooling/workflow_gate_veil.qnt` の `veilUnchangedSkips` -/
 theorem veilUnchangedSkips (base : Slice Std.U8) (o : Observations) (h : ¬ MutateModel.EmptyOrZeros base)
     (hc : o.base_is_commit = some true) (hr : o.relevant_change = some false) :
     workflow.veil_changes.decide.decide base o ⦃ s => s = .Finish .Unchanged ∧ Reason.runs .Unchanged = ok false ⦄ := by
