@@ -12,8 +12,10 @@ crates/fraktory-tool-decision/tests/quint_lean_mbt.rs	quint_lean_model_matches_d
 crates/fraktory-tool-decision/tests/req_trace_mbt.rs	req_trace_model_matches_decision_random	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/security_weekly_mbt.rs	security_weekly_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/thread_fix_commits_mbt.rs	thread_fix_commits_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/workflow_ci_mbt.rs	workflow_ci_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/workflow_gate_veil_mbt.rs	workflow_gate_veil_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 crates/fraktory-tool-decision/tests/workflow_mbt.rs	workflow_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
+crates/fraktory-tool-decision/tests/workflow_ops_mbt.rs	workflow_ops_matches_model_with_random_seed	週1回の検査（mise run test-model-random）で実行する
 xtask/tests/gate_base.rs	fetched_base_with_added_qnt_fails	requires mise
 xtask/tests/gate_base.rs	fetched_base_without_changes_is_skipped	requires mise
 xtask/tests/gate_base.rs	goal_branch_with_added_qnt_fails	requires mise

@@ -238,7 +238,10 @@ pub(crate) fn run_verify_model() -> ExitCode {
     .ok()
     .filter(|value| !value.is_empty())
     .unwrap_or_else(|| DEFAULT_MAX_STEPS.to_owned());
-  let checks: [Vec<String>; 13] = [
+  let single_step = |invariant: &str, path: &str| -> Vec<String> {
+    vec!["--max-steps".into(), "1".into(), "--invariant".into(), invariant.into(), path.into()]
+  };
+  let checks: [Vec<String>; 15] = [
     vec![
       "--max-steps".into(),
       max_steps.clone(),
@@ -262,70 +265,17 @@ pub(crate) fn run_verify_model() -> ExitCode {
       "mergePrInvariant".into(),
       "models/tooling/merge_pr.qnt".into(),
     ],
-    // workflow.qnt の手はどれも直前の状態を読まないので、1手で到達できる状態を全部確かめれば足りる（docs/testing.md）。
-    vec![
-      "--max-steps".into(),
-      "1".into(),
-      "--invariant".into(),
-      "workflowInvariant".into(),
-      "models/tooling/workflow.qnt".into(),
-    ],
-    // workflow_gate_veil.qnt の手も直前の状態を読まないので、1手で足りる。
-    vec![
-      "--max-steps".into(),
-      "1".into(),
-      "--invariant".into(),
-      "workflowGateVeilInvariant".into(),
-      "models/tooling/workflow_gate_veil.qnt".into(),
-    ],
-    // security_weekly.qnt の手も直前の状態を読まないので、同じく1手で足りる（docs/testing.md）。
-    vec![
-      "--max-steps".into(),
-      "1".into(),
-      "--invariant".into(),
-      "securityWeeklyInvariant".into(),
-      "models/tooling/security_weekly.qnt".into(),
-    ],
-    // local_gate.qnt の手も直前の状態を読まないので、同じく1手で足りる。
-    vec![
-      "--max-steps".into(),
-      "1".into(),
-      "--invariant".into(),
-      "localGateInvariant".into(),
-      "models/tooling/local_gate.qnt".into(),
-    ],
-    // bug_pr_mbt.qnt の手も直前の状態を読まないので、同じく1手で足りる。
-    vec![
-      "--max-steps".into(),
-      "1".into(),
-      "--invariant".into(),
-      "bugPrMbtInvariant".into(),
-      "models/tooling/bug_pr_mbt.qnt".into(),
-    ],
-    // thread_fix_commits.qnt の手も直前の状態を読まないので、同じく1手で足りる。
-    vec![
-      "--max-steps".into(),
-      "1".into(),
-      "--invariant".into(),
-      "threadFixCommitsInvariant".into(),
-      "models/tooling/thread_fix_commits.qnt".into(),
-    ],
-    // req_trace.qnt の手も直前の状態を読まないので、同じく1手で足りる。
-    vec![
-      "--max-steps".into(),
-      "1".into(),
-      "--invariant".into(),
-      "reqTraceInvariant".into(),
-      "models/tooling/req_trace.qnt".into(),
-    ],
-    // quint_lean.qnt の手も直前の状態を読まないので、同じく1手で足りる。
-    vec![
-      "--max-steps".into(),
-      "1".into(),
-      "--invariant".into(),
-      "quintLeanInvariant".into(),
-      "models/tooling/quint_lean.qnt".into(),
-    ],
+    // 以下の10モデルはどの手も直前の状態を読まないので、1手で到達できる状態を全部確かめれば足りる（docs/testing.md）。
+    single_step("workflowInvariant", "models/tooling/workflow.qnt"),
+    single_step("workflowOpsInvariant", "models/tooling/workflow_ops.qnt"),
+    single_step("workflowCiInvariant", "models/tooling/workflow_ci.qnt"),
+    single_step("workflowGateVeilInvariant", "models/tooling/workflow_gate_veil.qnt"),
+    single_step("securityWeeklyInvariant", "models/tooling/security_weekly.qnt"),
+    single_step("localGateInvariant", "models/tooling/local_gate.qnt"),
+    single_step("bugPrMbtInvariant", "models/tooling/bug_pr_mbt.qnt"),
+    single_step("threadFixCommitsInvariant", "models/tooling/thread_fix_commits.qnt"),
+    single_step("reqTraceInvariant", "models/tooling/req_trace.qnt"),
+    single_step("quintLeanInvariant", "models/tooling/quint_lean.qnt"),
   ];
   if github_actions && decided_jobs > 1 {
     return run_verify_model_parallel(&checks, decided_jobs);

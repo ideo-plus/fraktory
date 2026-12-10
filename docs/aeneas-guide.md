@@ -125,12 +125,12 @@ Quint のモデルで定めた不変条件を Lean 証明へ正確に写し、�
 - **補助補題の `private` 限定**: ループ不変条件の補助定理（`equal_loop_spec`、`take_succ_of_lt` など）や内部バイト判定の無 panic 補題（`@[local step] private theorem ...`）は `private` に限定し、公開定理を仕様対応の定理と明示的なヘルパ仕様だけに絞ります。
 - **`docs/lean-verification.md` との同期**: 検証対象の関数や公開定理を追加・変更したら、[lean-verification.md](lean-verification.md) の「検証対象」と「証明している性質」一覧表を同じ変更で更新します。
 
-### 4. 大規模 `.qnt` の変異検査分離パターン
+### 4. 大規模 `.qnt` の独立サブシステム分割パターン
 
-状態変数の多い総合モデルで Apalache の変異検査を直接回すと、1 回あたりの探索時間が膨らみます。対象決定ロジックだけを切り出した軽量モデルで変異検査を回し、同期テストで総合モデルとの一致を保ちます。
+状態変数とアクションの多い総合モデルを 1 つの Apalache 実行へ詰め込むと、SMT コンテキストが超線形に膨らみ、`verify-model` や変異検査の実行時間が急増します。直前の状態を読まない独立サブシステム単位で単一正本モデルへ分割し、重複を排除します（Issue #162）。
 
-- **軽量モデルへの分離**: 全 11 サブシステムを含む総合モデル `models/tooling/workflow.qnt` は Apalache 1 回あたり約 166 秒かかります。変異検査の対象とする 3 つの決定ロジック（`Fraktory CI Gate` の 6/5 ジョブ集約、標本の定数と到達状態の範囲の全状態検査である Veil の変更判定、CI ジョブ選択）だけを軽量モデル `models/tooling/workflow_gate_veil.qnt` へ切り出し、`models/tooling/workflow.mutants.json` の `"spec"` に `"models/tooling/workflow_gate_veil.qnt"`、`"test"` に `"workflow_gate_veil_mbt"`（専用 MBT ドライバ `crates/fraktory-tool-decision/tests/workflow_gate_veil_mbt.rs`）を指定しています。これにより 1 回あたり数秒で全変異を検証できます。ここで扱う Veil の変更判定は「標本の定数と到達状態の範囲の全状態検査（Veil）」を実行するかの判定であり、Lean 4 カーネルが検査する証明とは別系統として区別します。
-- **両モデル同期テスト**: 総合モデルと軽量モデルの乖離を抑えるため、`xtask/tests/workflow_triggers.rs` の `workflow_and_workflow_gate_veil_models_stay_in_sync`（`check_workflow_gate_veil_model_sync`）で、テスト内に列挙した定義・不変条件ブロックの一致を毎回検査します（定義を意図的に崩したときに落ちる負の対照も含めます）。検査は列挙した定義だけを比較し、`veilDecision` が呼ぶ `veilRelevant` などの補助関数は比較対象に含まれないため、すべての共有定義の一致を保証するものではありません。比較対象外の定義を変更した場合は、両モデルの一致を別途確認します。
+- **独立サブシステムへの単一正本分割**: 旧 `models/tooling/workflow.qnt` は 11 サブシステムを単一モデルに抱えていたため Apalache 1 回あたり約 174 秒（CI 約 8 分）かかっていました。これを `workflow.qnt`（トリガ・RTR、14 不変条件）、`workflow_ops.qnt`（マージキュー・スイープ・`#[ignore]` 監査・日次、15 不変条件）、`workflow_ci.qnt`（checkout・Lean 変更判定・Wave 6 CI 制御、20 不変条件）、`workflow_gate_veil.qnt`（`Fraktory CI Gate`・標本の定数と到達状態の範囲の全状態検査である Veil の変更判定・CI ジョブ選択、8 不変条件）の 4 モデルへ重複なく分割しています。変異検査 `models/tooling/workflow.mutants.json` は `models/tooling/workflow_gate_veil.qnt` と専用 MBT ドライバ `workflow_gate_veil_mbt` を対象とし、1 回数秒で全変異を検証します。ここで扱う Veil の変更判定は「標本の定数と到達状態の範囲の全状態検査（Veil）」を実行するかの判定であり、Lean 4 カーネルが検査する証明とは別系統として区別します。
+- **重複排除・欠落防止テスト**: 分割後の 4 モデル間で不変条件の重複や欠落が起きないよう、`xtask/tests/workflow_triggers.rs` の `workflow_split_models_partition_invariants_without_duplication` で 57 不変条件の排他分割を毎回検査します（重複を注入した負の対照を含みます）。
 - **対照 1b（`parse` 変異）の確保**: `cargo xtask mutate-model` の自己検査では、宣言の `parse` を状態の項目へ置き換えて拒否されないことを確かめる対照 1b が走ります。分離先の変異定義にも `violated_invariants: []` かつ `mbt.item: "parse"` の変異（`models/tooling/workflow.mutants.json` の `ci-job-unknown-name-parse`）を 1 件以上含めます。
 
 ## 現行コードとの差分

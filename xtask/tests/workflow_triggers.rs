@@ -879,78 +879,170 @@ fn wave6_ci_and_main_pr_ci_guardrails_hold_and_negative_controls_fail() {
   assert!(check_ci_yml_guardrails(&bad_ci_cache).is_err(), "colliding rust-cache prefix-key must fail");
 }
 
-fn extract_qnt_block(src: &str, header: &str) -> Result<String, String> {
-  let lines: Vec<&str> = src.lines().collect();
-  let start = lines
-    .iter()
-    .position(|line| line.trim_start().starts_with(header))
-    .ok_or_else(|| format!("missing Quint definition starting with `{header}`"))?;
-  let mut block = vec![lines[start].trim().to_owned()];
-  for line in &lines[start + 1..] {
+fn collect_qnt_invariants(src: &str, root_invariant: &str) -> Result<Vec<String>, String> {
+  let header = format!("val {root_invariant} = and {{");
+  let mut lines = src.lines();
+  let Some(_) = lines.find(|line| line.trim() == header) else {
+    return Err(format!("missing root invariant `{header}`"));
+  };
+  let mut names = Vec::new();
+  for line in lines {
     let trimmed = line.trim();
-    if trimmed.is_empty()
-      || trimmed.starts_with("//")
-      || trimmed.starts_with("pure ")
-      || trimmed.starts_with("val ")
-      || trimmed.starts_with("var ")
-      || trimmed.starts_with("action ")
-      || trimmed == "}"
-    {
-      break;
+    if trimmed == "}" {
+      return Ok(names);
     }
-    block.push(trimmed.to_owned());
+    let name = trimmed.trim_end_matches(',');
+    if !name.is_empty() && !name.starts_with("//") {
+      names.push(name.to_owned());
+    }
   }
-  Ok(block.join("\n"))
+  Err(format!("unterminated root invariant `{header}`"))
 }
 
-fn check_workflow_gate_veil_model_sync(workflow_qnt: &str, gate_veil_qnt: &str) -> Result<(), String> {
-  for header in [
-    "pure def veilBaseSource(",
-    "pure val VEIL_PATH_RELEVANT:",
-    "pure def veilDecision(",
-    "pure def gateResults(",
-    "pure def gatePasses(",
-    "pure val CI_CHECK_JOBS:",
-    "pure val CI_CHECK_DISPATCH_FILTERS:",
-    "pure def ciJobRuns(",
-    "val veilNoBaseRuns =",
-    "val veilOtherEventsRun =",
-    "val veilSkipNeedsNoRelevantChange =",
-    "val veilUnchangedSkips =",
-    "val gatePassesOnlyWhenAllSucceed =",
-    "val ciJobLeanOnlySkipsNonLean =",
-    "val ciJobMergeGroupSkipsQntMutants =",
-    "val ciJobWorkflowCallUnaffectedByDispatchFilter =",
-  ] {
-    let left = extract_qnt_block(workflow_qnt, header)?;
-    let right = extract_qnt_block(gate_veil_qnt, header)?;
-    if left != right {
-      return Err(format!(
-        "drift detected for `{header}`:\n--- workflow.qnt ---\n{left}\n--- workflow_gate_veil.qnt ---\n{right}"
-      ));
+const EXPECTED_WORKFLOW_INVARIANTS: [&str; 57] = [
+  "unsubscribedNeverRuns",
+  "subscribedNeedsFilters",
+  "listedWithoutFiltersSubscribes",
+  "evaluatedNeedsTruthyEntry",
+  "skippedNeedsNoTruthyEntry",
+  "subscribedValidRuns",
+  "operatorsKeepTheirMeaning",
+  "undefinedIsNotNull",
+  "commentsNeverRun",
+  "readyForReviewAndOtherBasesNeverRun",
+  "editedEvaluatedOnlyOnBaseChange",
+  "pullRequestUpdatesEvaluated",
+  "reviewsEvaluated",
+  "mergeGroupScheduleAndDispatchEvaluated",
+  "queueNumberNeedsQueueRef",
+  "statusSuccessOnlyOnSuccess",
+  "sweepNeverCancelsLiveOrUnknownBranch",
+  "sweepNeverCancelsOwnRunOrBranch",
+  "sweepCancelsOnlyStaleMergeGroup",
+  "sweepStaleMergeGroupCancels",
+  "ignoredMissingReasonAlwaysRejected",
+  "ignoredIssueRefRequiresOpen",
+  "ignoredFreeFormRequiresAllowlist",
+  "ignoredAuditPassesOnlyWhenClean",
+  "dailyApiErrorFailsClosed",
+  "dailyHealthyWithoutIssueIsNoOp",
+  "dailyFailureAvoidsDuplicateIssue",
+  "dailyRecoveryClosesExisting",
+  "dailyUnrelatedIssueNeverManaged",
+  "testMergeNeedsBaseThenHead",
+  "matchingTestMergePasses",
+  "groupHeadNeedsSameCommit",
+  "groupFirstParentNeedsBaseInChain",
+  "leanNoBaseRuns",
+  "leanOtherEventsRun",
+  "leanSkipNeedsNoRelevantChange",
+  "leanUnchangedSkips",
+  "mainPrCiMergeGroupNeverCancels",
+  "mainPrCiCancelOnlyOnPrSynchronize",
+  "ciWorkflowCallNeverInterferes",
+  "ciPushMainNeverCancelsRunning",
+  "ciPushMainReplacesPendingOnThirdPush",
+  "synCheckSuppressionAlwaysFails",
+  "synCheckPrAndMergeGroupRequireBase",
+  "timeMarginExceedsOnlyAboveEightyPercent",
+  "synCheckBasePullRequestRequiresCommit",
+  "synCheckBaseMergeGroupRequiresCommit",
+  "synCheckBasePushSkipsOnZeroBefore",
+  "synCheckBaseDispatchSkipsOnEmpty",
+  "veilNoBaseRuns",
+  "veilOtherEventsRun",
+  "veilSkipNeedsNoRelevantChange",
+  "veilUnchangedSkips",
+  "gatePassesOnlyWhenAllSucceed",
+  "ciJobLeanOnlySkipsNonLean",
+  "ciJobMergeGroupSkipsQntMutants",
+  "ciJobWorkflowCallUnaffectedByDispatchFilter",
+];
+
+fn check_workflow_split_partition(models: &[(&str, &str, &str)], expected: &[&str]) -> Result<(), String> {
+  let mut seen = std::collections::BTreeMap::<String, &str>::new();
+  for &(file, root_invariant, src) in models {
+    let invariants = collect_qnt_invariants(src, root_invariant)?;
+    if invariants.is_empty() {
+      return Err(format!("{file}: root invariant `{root_invariant}` is empty"));
     }
+    for name in invariants {
+      let decl = format!("val {name} =");
+      if !src.lines().any(|line| line.trim_start().starts_with(&decl)) {
+        return Err(format!("{file}: missing declaration `{decl}`"));
+      }
+      if let Some(prev) = seen.insert(name.clone(), file) {
+        return Err(format!("duplicate invariant `{name}` in `{prev}` and `{file}`"));
+      }
+    }
+  }
+  let actual: std::collections::BTreeSet<&str> = seen.keys().map(String::as_str).collect();
+  let expected_set: std::collections::BTreeSet<&str> = expected.iter().copied().collect();
+  if actual != expected_set {
+    let missing: Vec<&str> = expected_set.difference(&actual).copied().collect();
+    let unexpected: Vec<&str> = actual.difference(&expected_set).copied().collect();
+    return Err(format!("invariant set mismatch: missing={missing:?}, unexpected={unexpected:?}"));
   }
   Ok(())
 }
 
 #[test]
-fn workflow_and_workflow_gate_veil_models_stay_in_sync() {
+fn workflow_split_models_partition_invariants_without_duplication() {
   let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
   let workflow_qnt = fs::read_to_string(root.join("models/tooling/workflow.qnt")).expect("read workflow.qnt");
+  let workflow_ops_qnt =
+    fs::read_to_string(root.join("models/tooling/workflow_ops.qnt")).expect("read workflow_ops.qnt");
+  let workflow_ci_qnt = fs::read_to_string(root.join("models/tooling/workflow_ci.qnt")).expect("read workflow_ci.qnt");
   let gate_veil_qnt =
     fs::read_to_string(root.join("models/tooling/workflow_gate_veil.qnt")).expect("read workflow_gate_veil.qnt");
 
-  check_workflow_gate_veil_model_sync(&workflow_qnt, &gate_veil_qnt).expect("shared Veil/Gate definitions must match");
+  check_workflow_split_partition(
+    &[
+      ("models/tooling/workflow.qnt", "workflowInvariant", &workflow_qnt),
+      ("models/tooling/workflow_ops.qnt", "workflowOpsInvariant", &workflow_ops_qnt),
+      ("models/tooling/workflow_ci.qnt", "workflowCiInvariant", &workflow_ci_qnt),
+      ("models/tooling/workflow_gate_veil.qnt", "workflowGateVeilInvariant", &gate_veil_qnt),
+    ],
+    &EXPECTED_WORKFLOW_INVARIANTS,
+  )
+  .expect("split workflow models must partition all 57 expected invariants cleanly");
 
-  // Negative controls: drifting VEIL_PATH_RELEVANT or gatePasses must be caught.
-  let drifted_veil = gate_veil_qnt.replace("\"crates/fraktory-tool-decision/src/lib.rs\" -> true,", "");
-  assert!(
-    check_workflow_gate_veil_model_sync(&workflow_qnt, &drifted_veil).is_err(),
-    "drifted VEIL_PATH_RELEVANT must fail sync check"
+  // Negative control 1: duplicating an invariant across two split models must fail.
+  let duplicated = format!("{workflow_qnt}\n// duplicate test\n").replace(
+    "    mergeGroupScheduleAndDispatchEvaluated,\n  }",
+    "    mergeGroupScheduleAndDispatchEvaluated,\n    gatePassesOnlyWhenAllSucceed,\n  }\n  val gatePassesOnlyWhenAllSucceed = true",
   );
-  let drifted_gate = gate_veil_qnt.replace("results.length() == 7", "results.length() == 6");
   assert!(
-    check_workflow_gate_veil_model_sync(&workflow_qnt, &drifted_gate).is_err(),
-    "drifted gatePasses must fail sync check"
+    check_workflow_split_partition(
+      &[
+        ("models/tooling/workflow.qnt", "workflowInvariant", &duplicated),
+        ("models/tooling/workflow_ops.qnt", "workflowOpsInvariant", &workflow_ops_qnt),
+        ("models/tooling/workflow_ci.qnt", "workflowCiInvariant", &workflow_ci_qnt),
+        ("models/tooling/workflow_gate_veil.qnt", "workflowGateVeilInvariant", &gate_veil_qnt),
+      ],
+      &EXPECTED_WORKFLOW_INVARIANTS,
+    )
+    .is_err(),
+    "duplicate invariant across split models must fail partition check"
+  );
+
+  // Negative control 2: swapping one expected invariant for another declared predicate (keeping count at 57) must fail.
+  let swapped = workflow_qnt.replace(
+    "    mergeGroupScheduleAndDispatchEvaluated,\n  }",
+    "    swappedPlaceholderInvariant,\n  }\n  val swappedPlaceholderInvariant = true",
+  );
+  let swap_err = check_workflow_split_partition(
+    &[
+      ("models/tooling/workflow.qnt", "workflowInvariant", &swapped),
+      ("models/tooling/workflow_ops.qnt", "workflowOpsInvariant", &workflow_ops_qnt),
+      ("models/tooling/workflow_ci.qnt", "workflowCiInvariant", &workflow_ci_qnt),
+      ("models/tooling/workflow_gate_veil.qnt", "workflowGateVeilInvariant", &gate_veil_qnt),
+    ],
+    &EXPECTED_WORKFLOW_INVARIANTS,
+  )
+  .expect_err("swapping an invariant while preserving count 57 must fail exact set check");
+  assert!(
+    swap_err.contains("mergeGroupScheduleAndDispatchEvaluated") && swap_err.contains("swappedPlaceholderInvariant"),
+    "expected missing and unexpected invariant names in error, got: {swap_err}"
   );
 }
