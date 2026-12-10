@@ -90,20 +90,6 @@ theorem QInt.mem_range {x a b : Int} : x ∈ QInt.range a b ↔ a ≤ x ∧ x �
 instance (x a b : Int) : Decidable (x ∈ QInt.range a b) :=
   decidable_of_iff (a ≤ x ∧ x ≤ b) QInt.mem_range.symm
 
-inductive TimeUnit where
-  | Millisecond
-  | Second
-  | Minute
-  | Hour
-  | Day
-  deriving DecidableEq, Inhabited
-
-inductive EdgeOrder where
-  | Less
-  | Equal
-  | Greater
-  deriving DecidableEq, Inhabited
-
 inductive Shape where
   | Mdiamond
   | Msquare
@@ -128,6 +114,20 @@ inductive BuiltInHandlerType where
   | StackManagerLoop
   deriving DecidableEq, Inhabited
 
+inductive TimeUnit where
+  | Millisecond
+  | Second
+  | Minute
+  | Hour
+  | Day
+  deriving DecidableEq, Inhabited
+
+inductive EdgeOrder where
+  | Less
+  | Equal
+  | Greater
+  deriving DecidableEq, Inhabited
+
 /-- Quint の状態変数。 -/
 structure State where
   shape_text : String
@@ -136,10 +136,12 @@ structure State where
   timeout_millis_low : Int
   timeout_millis_high : Int
   edge_order : String
+  node_type_text : String
+  resolved_node_handler : String
   deriving DecidableEq
 
 def init (σ' : State) : Prop :=
-  (σ'.shape_text = "") ∧ (σ'.handler_text = "") ∧ (σ'.total_attempts = (-(1 : Int))) ∧ (σ'.timeout_millis_low = (0 : Int)) ∧ (σ'.timeout_millis_high = (0 : Int)) ∧ (σ'.edge_order = "")
+  (σ'.shape_text = "") ∧ (σ'.handler_text = "") ∧ (σ'.total_attempts = (-(1 : Int))) ∧ (σ'.timeout_millis_low = (0 : Int)) ∧ (σ'.timeout_millis_high = (0 : Int)) ∧ (σ'.edge_order = "") ∧ (σ'.node_type_text = "") ∧ (σ'.resolved_node_handler = "")
 
 instance (σ' : State) : Decidable (init σ') := by
   unfold init; infer_instance
@@ -157,7 +159,7 @@ def handlerTypeOfShape (s : Shape) : BuiltInHandlerType :=
   match s with | Shape.Mdiamond => BuiltInHandlerType.Start | Shape.Msquare => BuiltInHandlerType.Exit | Shape.Box => BuiltInHandlerType.Codergen | Shape.Hexagon => BuiltInHandlerType.WaitHuman | Shape.Diamond => BuiltInHandlerType.Conditional | Shape.Component => BuiltInHandlerType.Parallel | Shape.Tripleoctagon => BuiltInHandlerType.ParallelFanIn | Shape.Parallelogram => BuiltInHandlerType.Tool | Shape.House => BuiltInHandlerType.StackManagerLoop
 
 def resolveShape (σ σ' : State) : Prop :=
-  (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order) ∧ (∃ name ∈ (Finset.image (fun ξ => shapeName ξ) SHAPES), (σ'.shape_text = name) ∧ (∃ s ∈ (Finset.filter (fun candidate => (shapeName candidate) = name) SHAPES), σ'.handler_text = (builtInHandlerName (handlerTypeOfShape s))))
+  (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order) ∧ (σ'.node_type_text = σ.node_type_text) ∧ (σ'.resolved_node_handler = σ.resolved_node_handler) ∧ (∃ name ∈ (Finset.image (fun ξ => shapeName ξ) SHAPES), (σ'.shape_text = name) ∧ (∃ s ∈ (Finset.filter (fun candidate => (shapeName candidate) = name) SHAPES), σ'.handler_text = (builtInHandlerName (handlerTypeOfShape s))))
 
 instance (σ σ' : State) : Decidable (resolveShape σ σ') := by
   unfold resolveShape; infer_instance
@@ -169,7 +171,7 @@ def totalAttempts (retries : Int) : Int :=
   retries + (1 : Int)
 
 def resolveMaxRetries (σ σ' : State) : Prop :=
-  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order) ∧ (∃ retries_text ∈ (QMap.keys MAX_RETRIES_SAMPLES), (retries_text ∈ QMap.keys MAX_RETRIES_SAMPLES) ∧ (σ'.total_attempts = (totalAttempts (QMap.get MAX_RETRIES_SAMPLES retries_text))))
+  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order) ∧ (σ'.node_type_text = σ.node_type_text) ∧ (σ'.resolved_node_handler = σ.resolved_node_handler) ∧ (∃ retries_text ∈ (QMap.keys MAX_RETRIES_SAMPLES), (retries_text ∈ QMap.keys MAX_RETRIES_SAMPLES) ∧ (σ'.total_attempts = (totalAttempts (QMap.get MAX_RETRIES_SAMPLES retries_text))))
 
 instance (σ σ' : State) : Decidable (resolveMaxRetries σ σ') := by
   unfold resolveMaxRetries; infer_instance
@@ -203,7 +205,7 @@ instance (x₀ : Int) : Decidable (timeoutFits x₀) := by
   unfold timeoutFits; infer_instance
 
 def resolveTimeout (σ σ' : State) : Prop :=
-  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.edge_order = σ.edge_order) ∧ (∃ timeout_text ∈ (QMap.keys TIMEOUT_SAMPLES), (timeout_text ∈ QMap.keys TIMEOUT_SAMPLES) ∧ (let sample := QMap.get TIMEOUT_SAMPLES timeout_text; (millisWords_defined sample.1 sample.2.1 sample.2.2) ∧ (let millis := millisWords sample.1 sample.2.1 sample.2.2; ((timeoutFits millis.1) ∧ ((σ'.timeout_millis_low = millis.2) ∧ (σ'.timeout_millis_high = millis.1))) ∨ ((¬(timeoutFits millis.1)) ∧ ((σ'.timeout_millis_low = (-(1 : Int))) ∧ (σ'.timeout_millis_high = (-(1 : Int))))))))
+  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.edge_order = σ.edge_order) ∧ (σ'.node_type_text = σ.node_type_text) ∧ (σ'.resolved_node_handler = σ.resolved_node_handler) ∧ (∃ timeout_text ∈ (QMap.keys TIMEOUT_SAMPLES), (timeout_text ∈ QMap.keys TIMEOUT_SAMPLES) ∧ (let sample := QMap.get TIMEOUT_SAMPLES timeout_text; (millisWords_defined sample.1 sample.2.1 sample.2.2) ∧ (let millis := millisWords sample.1 sample.2.1 sample.2.2; ((timeoutFits millis.1) ∧ ((σ'.timeout_millis_low = millis.2) ∧ (σ'.timeout_millis_high = millis.1))) ∨ ((¬(timeoutFits millis.1)) ∧ ((σ'.timeout_millis_low = (-(1 : Int))) ∧ (σ'.timeout_millis_high = (-(1 : Int))))))))
 
 instance (σ σ' : State) : Decidable (resolveTimeout σ σ') := by
   unfold resolveTimeout; dsimp only; infer_instance
@@ -221,13 +223,28 @@ def compareWeights (left : Int) (right : Int) : EdgeOrder :=
   if left < right then EdgeOrder.Less else if left > right then EdgeOrder.Greater else EdgeOrder.Equal
 
 def compareEdgeWeights (σ σ' : State) : Prop :=
-  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (∃ left_text ∈ (QMap.keys EDGE_WEIGHT_SAMPLES), ∃ right_text ∈ (QMap.keys EDGE_WEIGHT_SAMPLES), (left_text ∈ QMap.keys EDGE_WEIGHT_SAMPLES) ∧ (right_text ∈ QMap.keys EDGE_WEIGHT_SAMPLES) ∧ (σ'.edge_order = (edgeOrderName (compareWeights (QMap.get EDGE_WEIGHT_SAMPLES left_text) (QMap.get EDGE_WEIGHT_SAMPLES right_text)))))
+  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.node_type_text = σ.node_type_text) ∧ (σ'.resolved_node_handler = σ.resolved_node_handler) ∧ (∃ left_text ∈ (QMap.keys EDGE_WEIGHT_SAMPLES), ∃ right_text ∈ (QMap.keys EDGE_WEIGHT_SAMPLES), (left_text ∈ QMap.keys EDGE_WEIGHT_SAMPLES) ∧ (right_text ∈ QMap.keys EDGE_WEIGHT_SAMPLES) ∧ (σ'.edge_order = (edgeOrderName (compareWeights (QMap.get EDGE_WEIGHT_SAMPLES left_text) (QMap.get EDGE_WEIGHT_SAMPLES right_text)))))
 
 instance (σ σ' : State) : Decidable (compareEdgeWeights σ σ') := by
   unfold compareEdgeWeights; infer_instance
 
+def NODE_TYPE_SAMPLES : Finset String :=
+  ({"", "tool", "custom.handler", " "} : Finset String)
+
+def NODE_SHAPE_SAMPLES : QMap String Shape :=
+  (QMap.ofList [("box", Shape.Box), ("diamond", Shape.Diamond), ("hexagon", Shape.Hexagon)] : QMap String Shape)
+
+def resolveNodeHandlerName (nodeType : String) (s : Shape) : String :=
+  if nodeType ≠ "" then nodeType else builtInHandlerName (handlerTypeOfShape s)
+
+def resolveNodeHandler (σ σ' : State) : Prop :=
+  (σ'.shape_text = σ.shape_text) ∧ (σ'.handler_text = σ.handler_text) ∧ (σ'.total_attempts = σ.total_attempts) ∧ (σ'.timeout_millis_low = σ.timeout_millis_low) ∧ (σ'.timeout_millis_high = σ.timeout_millis_high) ∧ (σ'.edge_order = σ.edge_order) ∧ (∃ type_text ∈ NODE_TYPE_SAMPLES, (σ'.node_type_text = type_text) ∧ (∃ shape_name ∈ (QMap.keys NODE_SHAPE_SAMPLES), (shape_name ∈ QMap.keys NODE_SHAPE_SAMPLES) ∧ (σ'.resolved_node_handler = (resolveNodeHandlerName type_text (QMap.get NODE_SHAPE_SAMPLES shape_name)))))
+
+instance (σ σ' : State) : Decidable (resolveNodeHandler σ σ') := by
+  unfold resolveNodeHandler; infer_instance
+
 def step (σ σ' : State) : Prop :=
-  (resolveShape σ σ') ∨ (resolveMaxRetries σ σ') ∨ (resolveTimeout σ σ') ∨ (compareEdgeWeights σ σ')
+  (resolveShape σ σ') ∨ (resolveMaxRetries σ σ') ∨ (resolveTimeout σ σ') ∨ (compareEdgeWeights σ σ') ∨ (resolveNodeHandler σ σ')
 
 instance (σ σ' : State) : Decidable (step σ σ') := by
   unfold step; infer_instance
@@ -309,8 +326,14 @@ def edgeOrderIsTotal_defined (σ : State) : Prop :=
 instance (σ : State) : Decidable (edgeOrderIsTotal_defined σ) := by
   unfold edgeOrderIsTotal_defined; infer_instance
 
+def nodeTypeOverridesShape (σ : State) : Prop :=
+  (∀ s ∈ SHAPES, ∀ t ∈ NODE_TYPE_SAMPLES, ((t ≠ "") → ((resolveNodeHandlerName t s) = t)) ∧ (¬(t ≠ "") → ((resolveNodeHandlerName t s) = (builtInHandlerName (handlerTypeOfShape s))))) ∧ ((σ.node_type_text ≠ "") → (σ.resolved_node_handler = σ.node_type_text)) ∧ (((σ.node_type_text = "") ∧ (σ.resolved_node_handler ≠ "")) → (σ.resolved_node_handler ∈ (Finset.image (fun ξ => builtInHandlerName ξ) BUILT_IN_HANDLER_TYPES)))
+
+instance (σ : State) : Decidable (nodeTypeOverridesShape σ) := by
+  unfold nodeTypeOverridesShape; infer_instance
+
 def valueRulesInvariant (σ : State) : Prop :=
-  (shapeMappingIsBijective σ) ∧ (namesAreDistinct σ) ∧ (terminalHandlersComeFromTerminalShapes σ) ∧ (totalAttemptsIncludeFirstRun σ) ∧ (totalAttemptsAtMostTwoPow32 σ) ∧ (timeUnitsAreConsistent σ) ∧ (timeoutMillisFitInU64 σ) ∧ (edgeOrderIsTotal σ) ∧ (edgeOrderIsAscending σ)
+  (shapeMappingIsBijective σ) ∧ (namesAreDistinct σ) ∧ (terminalHandlersComeFromTerminalShapes σ) ∧ (totalAttemptsIncludeFirstRun σ) ∧ (totalAttemptsAtMostTwoPow32 σ) ∧ (timeUnitsAreConsistent σ) ∧ (timeoutMillisFitInU64 σ) ∧ (edgeOrderIsTotal σ) ∧ (edgeOrderIsAscending σ) ∧ (nodeTypeOverridesShape σ)
 
 instance (σ : State) : Decidable (valueRulesInvariant σ) := by
   unfold valueRulesInvariant; infer_instance
@@ -380,6 +403,10 @@ def edgeOrderIsAscending_stmt : Prop :=
 /-- 不変条件 `edgeOrderIsTotal` は、到達できるどの状態でも成り立つ。 -/
 def edgeOrderIsTotal_stmt : Prop :=
   ∀ σ, Reachable σ → edgeOrderIsTotal_defined σ ∧ edgeOrderIsTotal σ
+
+/-- 不変条件 `nodeTypeOverridesShape` は、到達できるどの状態でも成り立つ。 -/
+def nodeTypeOverridesShape_stmt : Prop :=
+  ∀ σ, Reachable σ → nodeTypeOverridesShape σ
 
 /-- 不変条件 `valueRulesInvariant` は、到達できるどの状態でも成り立つ。 -/
 def valueRulesInvariant_stmt : Prop :=

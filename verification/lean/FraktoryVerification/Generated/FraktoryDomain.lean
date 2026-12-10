@@ -690,6 +690,62 @@ def attractor.handler_type.HandlerType.classify_bytes
       =>
       ok (core.result.Result.Ok none)
 
+/-- [fraktory_domain::attractor::shape::Shape]
+    Source: 'crates/fraktory-domain/src/attractor/shape.rs', lines 7:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive attractor.shape.Shape where
+| Mdiamond : attractor.shape.Shape
+| Msquare : attractor.shape.Shape
+| Box : attractor.shape.Shape
+| Hexagon : attractor.shape.Shape
+| Diamond : attractor.shape.Shape
+| Component : attractor.shape.Shape
+| Tripleoctagon : attractor.shape.Shape
+| Parallelogram : attractor.shape.Shape
+| House : attractor.shape.Shape
+
+/-- [fraktory_domain::attractor::shape::{fraktory_domain::attractor::shape::Shape}::handler_type]:
+    Source: 'crates/fraktory-domain/src/attractor/shape.rs', lines 57:2-69:3
+    Visibility: public -/
+def attractor.shape.Shape.handler_type
+  (self : attractor.shape.Shape) :
+  Result attractor.built_in_handler_type.BuiltInHandlerType
+  := do
+  match self with
+  | attractor.shape.Shape.Mdiamond =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Start
+  | attractor.shape.Shape.Msquare =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Exit
+  | attractor.shape.Shape.Box =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Codergen
+  | attractor.shape.Shape.Hexagon =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.WaitHuman
+  | attractor.shape.Shape.Diamond =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Conditional
+  | attractor.shape.Shape.Component =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Parallel
+  | attractor.shape.Shape.Tripleoctagon =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.ParallelFanIn
+  | attractor.shape.Shape.Parallelogram =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.Tool
+  | attractor.shape.Shape.House =>
+    ok attractor.built_in_handler_type.BuiltInHandlerType.StackManagerLoop
+
+/-- [fraktory_domain::attractor::handler_type::{fraktory_domain::attractor::handler_type::HandlerType}::resolve_bytes]:
+    Source: 'crates/fraktory-domain/src/attractor/handler_type.rs', lines 54:2-59:3
+    Visibility: public -/
+def attractor.handler_type.HandlerType.resolve_bytes
+  (type_bytes : Slice Std.U8) (shape : attractor.shape.Shape) :
+  Result (Option attractor.built_in_handler_type.BuiltInHandlerType)
+  := do
+  let r ← attractor.handler_type.HandlerType.classify_bytes type_bytes
+  match r with
+  | core.result.Result.Ok built_in => ok built_in
+  | core.result.Result.Err _ =>
+    let biht ← attractor.shape.Shape.handler_type shape
+    ok (some biht)
+
 /-- [fraktory_domain::attractor::max_retries::MaxRetries]
     Source: 'crates/fraktory-domain/src/attractor/max_retries.rs', lines 10:0-10:27
     Visibility: public -/
@@ -991,48 +1047,6 @@ def attractor.reasoning_effort.ReasoningEffort.as_bytes
     ok attractor.reasoning_effort.MEDIUM
   | attractor.reasoning_effort.ReasoningEffort.High =>
     ok attractor.reasoning_effort.HIGH
-
-/-- [fraktory_domain::attractor::shape::Shape]
-    Source: 'crates/fraktory-domain/src/attractor/shape.rs', lines 7:0-26:1
-    Visibility: public -/
-@[discriminant isize]
-inductive attractor.shape.Shape where
-| Mdiamond : attractor.shape.Shape
-| Msquare : attractor.shape.Shape
-| Box : attractor.shape.Shape
-| Hexagon : attractor.shape.Shape
-| Diamond : attractor.shape.Shape
-| Component : attractor.shape.Shape
-| Tripleoctagon : attractor.shape.Shape
-| Parallelogram : attractor.shape.Shape
-| House : attractor.shape.Shape
-
-/-- [fraktory_domain::attractor::shape::{fraktory_domain::attractor::shape::Shape}::handler_type]:
-    Source: 'crates/fraktory-domain/src/attractor/shape.rs', lines 57:2-69:3
-    Visibility: public -/
-def attractor.shape.Shape.handler_type
-  (self : attractor.shape.Shape) :
-  Result attractor.built_in_handler_type.BuiltInHandlerType
-  := do
-  match self with
-  | attractor.shape.Shape.Mdiamond =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.Start
-  | attractor.shape.Shape.Msquare =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.Exit
-  | attractor.shape.Shape.Box =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.Codergen
-  | attractor.shape.Shape.Hexagon =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.WaitHuman
-  | attractor.shape.Shape.Diamond =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.Conditional
-  | attractor.shape.Shape.Component =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.Parallel
-  | attractor.shape.Shape.Tripleoctagon =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.ParallelFanIn
-  | attractor.shape.Shape.Parallelogram =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.Tool
-  | attractor.shape.Shape.House =>
-    ok attractor.built_in_handler_type.BuiltInHandlerType.StackManagerLoop
 
 /-- [fraktory_domain::attractor::stage_status::SUCCESS]
     Source: 'crates/fraktory-domain/src/attractor/stage_status.rs', lines 5:0-5:34 -/

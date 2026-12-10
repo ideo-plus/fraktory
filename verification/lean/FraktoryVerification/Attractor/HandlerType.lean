@@ -1,5 +1,6 @@
 import FraktoryVerification.Generated.FraktoryDomain
 import FraktoryVerification.Attractor.Bytes
+import FraktoryVerification.Attractor.Shape
 open Aeneas Aeneas.Std Result
 
 /-!
@@ -364,5 +365,140 @@ theorem HandlerType.classify_bytes_built_in_injective (b₁ b₂ : Slice Std.U8)
   rw [h₁, WP.spec_ok] at hs₁
   rw [h₂, WP.spec_ok] at hs₂
   rw [hs₁, hs₂]
+
+-- [lean->req~attractor-dot-type-overrides-shape~1]
+/-! 非形式の筋: `resolve_bytes` は最初に `classify_bytes type_bytes` を呼び、
+`Ok opt` なら `shape` を見ずに `opt`（組み込みなら `some h`、独自なら `none`）をそのまま返し、
+`Err Empty`（空入力）のときだけ `Shape.handler_type shape` の結果を `some` で包んで返す。 -/
+/-- `HandlerType::resolve_bytes` はどの入力でも panic せず、非空の `type_bytes` が組み込み名なら `some h`、
+表外の非空名なら `none`（独自）、空なら `shape` 由来の組み込みハンドラ `some (expectedHandlerType shape)` を返す。
+Quint: models/attractor/value_rules.qnt :: nodeTypeOverridesShape -/
+@[step]
+theorem HandlerType.resolve_bytes_spec (type_bytes : Slice Std.U8) (shape : attractor.shape.Shape) :
+    HandlerType.resolve_bytes type_bytes shape ⦃ r =>
+      match r with
+      | some h =>
+          (type_bytes.val = expectedBytes h) ∨
+            (type_bytes.val = [] ∧ h = expectedHandlerType shape)
+      | none =>
+          type_bytes.val ≠ [] ∧ ∀ h, type_bytes.val ≠ expectedBytes h ⦄ := by
+  unfold HandlerType.resolve_bytes
+  step as ⟨ r, hr ⟩
+  cases r with
+  | Ok opt =>
+    cases opt with
+    | some h =>
+      simp only [WP.spec_ok]
+      exact Or.inl hr
+    | none =>
+      simp only [WP.spec_ok]
+      exact hr
+  | Err err =>
+    cases err with
+    | Empty =>
+      step as ⟨ h, hh ⟩
+      exact Or.inr ⟨hr, hh⟩
+
+-- [lean->req~attractor-dot-type-overrides-shape~1]
+/-! 非形式の筋: `resolve_bytes_spec` を空スライスに適用すると、組み込み正規バイト列は非空なので
+`expectedBytes h = []` と `none` の分岐が矛盾し、`some (expectedHandlerType shape)` のみが残る。 -/
+/-- `type` が空のとき、`HandlerType::resolve_bytes` は panic せず `shape` 由来の組み込みハンドラへフォールバックする。
+Quint: models/attractor/value_rules.qnt :: nodeTypeOverridesShape -/
+theorem HandlerType.resolve_bytes_empty_falls_back_to_shape
+    (type_bytes : Slice Std.U8) (shape : attractor.shape.Shape) (hempty : type_bytes.val = []) :
+    HandlerType.resolve_bytes type_bytes shape ⦃ r => r = some (expectedHandlerType shape) ⦄ := by
+  apply WP.spec_mono (HandlerType.resolve_bytes_spec type_bytes shape)
+  intro r hr
+  cases r with
+  | some h =>
+    rcases hr with hbuilt | ⟨-, hshape⟩
+    · exact False.elim (expectedBytes_ne_nil h (by rw [← hbuilt, hempty]))
+    · rw [hshape]
+  | none =>
+    exact False.elim (hr.1 hempty)
+
+-- [lean->req~attractor-dot-type-overrides-shape~1]
+/-! 非形式の筋: `resolve_bytes_spec` を組み込み正規バイト列に適用すると、空の分岐と `none` の分岐が矛盾し、
+`expectedBytes_injective` から `shape` によらず `some h` を得る。 -/
+/-- `type` が組み込みハンドラ名のとき、`HandlerType::resolve_bytes` は `shape` によらずその組み込みハンドラを優先する。
+Quint: models/attractor/value_rules.qnt :: nodeTypeOverridesShape -/
+theorem HandlerType.resolve_bytes_built_in_overrides_shape
+    (h : BuiltInHandlerType) (type_bytes : Slice Std.U8) (shape : attractor.shape.Shape)
+    (heq : type_bytes.val = expectedBytes h) :
+    HandlerType.resolve_bytes type_bytes shape ⦃ r => r = some h ⦄ := by
+  apply WP.spec_mono (HandlerType.resolve_bytes_spec type_bytes shape)
+  intro r hr
+  cases r with
+  | some h' =>
+    rcases hr with hbuilt | ⟨hempty, -⟩
+    · have hbytes : expectedBytes h = expectedBytes h' := by rw [← heq, hbuilt]
+      rw [expectedBytes_injective hbytes]
+    · exact False.elim (expectedBytes_ne_nil h (by rw [← heq, hempty]))
+  | none =>
+    exact False.elim (hr.2 h heq)
+
+-- [lean->req~attractor-dot-type-overrides-shape~1]
+/-! 非形式の筋: `resolve_bytes_spec` を非空かつ組み込み表外のバイト列に適用すると、`some _` の両分岐が矛盾し、
+`shape` によらず `none`（独自ハンドラ）のみが残る。 -/
+/-- `type` が非空の独自ハンドラ名のとき、`HandlerType::resolve_bytes` は `shape` によらず独自ハンドラ（`none`）を優先する。
+Quint: models/attractor/value_rules.qnt :: nodeTypeOverridesShape -/
+theorem HandlerType.resolve_bytes_custom_overrides_shape
+    (type_bytes : Slice Std.U8) (shape : attractor.shape.Shape)
+    (hne : type_bytes.val ≠ []) (hunlisted : ∀ h, type_bytes.val ≠ expectedBytes h) :
+    HandlerType.resolve_bytes type_bytes shape ⦃ r => r = none ⦄ := by
+  apply WP.spec_mono (HandlerType.resolve_bytes_spec type_bytes shape)
+  intro r hr
+  cases r with
+  | some h =>
+    rcases hr with hbuilt | ⟨hempty, -⟩
+    · exact False.elim (hunlisted h hbuilt)
+    · exact False.elim (hne hempty)
+  | none => rfl
+
+-- [lean->req~attractor-dot-type-overrides-shape~1]
+/-! 非形式の筋: `resolve_bytes_spec` に単調性を適用し、`r` を `some h` と `none` で場合分けして双方向 `↔` を示す。 -/
+/-- 双方向性: `HandlerType::resolve_bytes` は panic せず、独自ハンドラ（`none`）を返すことと、
+`type_bytes` が非空かつ組み込み 9 種に一致しないことは、`shape` によらず同値である。
+Quint: models/attractor/value_rules.qnt :: nodeTypeOverridesShape -/
+theorem HandlerType.resolve_bytes_none_iff_custom
+    (type_bytes : Slice Std.U8) (shape : attractor.shape.Shape) :
+    HandlerType.resolve_bytes type_bytes shape ⦃ r =>
+      r = none ↔ (type_bytes.val ≠ [] ∧ ∀ h, type_bytes.val ≠ expectedBytes h) ⦄ := by
+  apply WP.spec_mono (HandlerType.resolve_bytes_spec type_bytes shape)
+  intro r hr
+  cases r with
+  | some h =>
+    constructor
+    · intro hcontr
+      cases hcontr
+    · rintro ⟨hne, hunlisted⟩
+      rcases hr with hbuilt | ⟨hempty, -⟩
+      · exact False.elim (hunlisted h hbuilt)
+      · exact False.elim (hne hempty)
+  | none =>
+    constructor
+    · intro _
+      exact hr
+    · intro _
+      rfl
+
+-- [lean->req~attractor-dot-type-overrides-shape~1]
+/-! 非形式の筋: `resolve_bytes_empty_falls_back_to_shape` で得た `expectedHandlerType shape` を
+`toQuintHandlerType` で写し、全 9 種の `Shape` を場合分けして Quint の `resolveNodeHandlerName ""` と一致することを示す。 -/
+/-- `type` が空のとき、`HandlerType::resolve_bytes` の結果は Quint 仕様（`ValueRules.lean` の `resolveNodeHandlerName ""`）と一致する。
+Quint: models/attractor/value_rules.qnt :: nodeTypeOverridesShape -/
+theorem HandlerType.resolve_bytes_empty_matches_quint
+    (type_bytes : Slice Std.U8) (shape : attractor.shape.Shape) (hempty : type_bytes.val = []) :
+    HandlerType.resolve_bytes type_bytes shape ⦃ r =>
+      ∃ h, r = some h ∧
+        Quint.ValueRules.Gen.builtInHandlerName (toQuintHandlerType h) =
+          Quint.ValueRules.Gen.resolveNodeHandlerName "" (toQuintShape shape) ⦄ := by
+  apply WP.spec_mono (HandlerType.resolve_bytes_empty_falls_back_to_shape type_bytes shape hempty)
+  intro r hr
+  refine ⟨expectedHandlerType shape, hr, ?_⟩
+  cases shape <;>
+    simp only [expectedHandlerType, toQuintHandlerType, toQuintShape,
+      Quint.ValueRules.Gen.resolveNodeHandlerName, Quint.ValueRules.Gen.handlerTypeOfShape,
+      Quint.ValueRules.Gen.builtInHandlerName, ne_eq, not_true_eq_false, ↓reduceIte]
 
 end fraktory_domain.attractor.handler_type

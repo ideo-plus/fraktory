@@ -476,8 +476,7 @@ node の handler を決めるとき、Fraktory は、`type` の属性が空で�
 - EARS の型: 事象
 - 補足: DOT の属性の名前は `type` とする。内部で別の名前（`node_type` など）を使っても、外から見える振る舞いは変えない。
 
-Status: draft
-Needs: impl, utest
+Needs: impl, utest, qnt, lean
 
 ### 辺の属性の型と既定値
 

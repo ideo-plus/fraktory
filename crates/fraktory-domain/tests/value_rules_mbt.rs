@@ -1,13 +1,16 @@
 //! Checks the rules of the reference model `models/attractor/value_rules.qnt` against the production functions.
 //!
 //! - Shape to HandlerType: `Shape::parse`, `Shape::handler_type`, `Display`
+//! - Node `type` attribute overriding `shape`: `Shape::parse`, `HandlerType::resolve_str`, `Display`
 //! - MaxRetries to the total number of attempts: `MaxRetries::parse`, `MaxRetries::total_attempts`
 //! - Timeout amount times unit in milliseconds (Err at the limit): `Timeout::parse`, `Timeout::millis`
 //! - EdgeWeight ordering: `EdgeWeight::parse`, `Ord::cmp`
 
 use core::cmp::Ordering;
 
-use fraktory_domain::attractor::{BuiltInHandlerType, EdgeWeight, MaxRetries, ParseTimeoutError, Shape, Timeout};
+use fraktory_domain::attractor::{
+  BuiltInHandlerType, EdgeWeight, HandlerType, MaxRetries, ParseTimeoutError, Shape, Timeout,
+};
 use quint_connect::{quint_run, switch, Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -20,6 +23,8 @@ struct ValueRulesState {
   timeout_millis_low: i64,
   timeout_millis_high: i64,
   edge_order: String,
+  node_type_text: String,
+  resolved_node_handler: String,
 }
 
 /// The Timeout resolved last. The model's overflow (-1) is a normal result that corresponds to `Err(Overflow)` from
@@ -36,12 +41,19 @@ struct ValueRulesDriver {
   max_retries: Option<MaxRetries>,
   timeout: TimeoutResolution,
   edge_order: Option<Ordering>,
+  node_handler: Option<(String, HandlerType)>,
 }
 
 impl ValueRulesDriver {
   // init の前の状態を Default で作らず、モデルの「まだ解決していない」に合わせる。
   const fn unresolved() -> Self {
-    Self { resolved: None, max_retries: None, timeout: TimeoutResolution::Unresolved, edge_order: None }
+    Self {
+      resolved: None,
+      max_retries: None,
+      timeout: TimeoutResolution::Unresolved,
+      edge_order: None,
+      node_handler: None,
+    }
   }
 }
 
@@ -80,6 +92,10 @@ impl State<ValueRulesDriver> for ValueRulesState {
       | Some(retries) => i64::try_from(retries.total_attempts())?,
     };
     let (timeout_millis_low, timeout_millis_high) = timeout_millis_words(driver.timeout)?;
+    let (node_type_text, resolved_node_handler) = match &driver.node_handler {
+      | None => (String::new(), String::new()),
+      | Some((type_text, handler)) => (type_text.clone(), handler.to_string()),
+    };
     Ok(Self {
       shape_text,
       handler_text,
@@ -87,6 +103,8 @@ impl State<ValueRulesDriver> for ValueRulesState {
       timeout_millis_low,
       timeout_millis_high,
       edge_order: edge_order_name(driver.edge_order).to_owned(),
+      node_type_text,
+      resolved_node_handler,
     })
   }
 }
@@ -139,6 +157,14 @@ impl Driver for ValueRulesDriver {
         let left = parse_edge_weight(&left_text)?;
         let right = parse_edge_weight(&right_text)?;
         self.edge_order = Some(left.cmp(&right));
+      },
+      // [utest->req~attractor-dot-type-overrides-shape~1]
+      resolveNodeHandler(type_text: String, shape_name: String) => {
+        let shape = Shape::parse(&shape_name).map_err(|error| {
+          anyhow::anyhow!("driver parse failed: action=resolveNodeHandler Shape::parse({shape_name:?}) -> {error:?}")
+        })?;
+        let resolved = HandlerType::resolve_str(&type_text, shape);
+        self.node_handler = Some((type_text, resolved));
       },
     })
   }

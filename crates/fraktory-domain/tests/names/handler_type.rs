@@ -2,7 +2,7 @@
 
 use crate::byte_inputs::{any_byte_input, invalid_utf8_bytes};
 use crate::name_mutation::mutated_name;
-use fraktory_domain::attractor::{BuiltInHandlerType, CustomHandlerType, HandlerType, ParseHandlerTypeError};
+use fraktory_domain::attractor::{BuiltInHandlerType, CustomHandlerType, HandlerType, ParseHandlerTypeError, Shape};
 use proptest::prelude::*;
 
 const BUILT_IN_NAMES: [&str; 9] = [
@@ -40,6 +40,20 @@ fn any_built_in_handler_type() -> impl Strategy<Value = BuiltInHandlerType> {
     Just(BuiltInHandlerType::ParallelFanIn),
     Just(BuiltInHandlerType::Tool),
     Just(BuiltInHandlerType::StackManagerLoop),
+  ]
+}
+
+fn any_shape() -> impl Strategy<Value = Shape> {
+  prop_oneof![
+    Just(Shape::Mdiamond),
+    Just(Shape::Msquare),
+    Just(Shape::Box),
+    Just(Shape::Hexagon),
+    Just(Shape::Diamond),
+    Just(Shape::Component),
+    Just(Shape::Tripleoctagon),
+    Just(Shape::Parallelogram),
+    Just(Shape::House),
   ]
 }
 
@@ -173,6 +187,85 @@ proptest! {
       },
     }
   }
+
+  // [utest->req~attractor-dot-type-overrides-shape~1]
+  #[test]
+  fn non_empty_type_overrides_shape(handler in any_handler_type(), shape in any_shape()) {
+    let type_attr = handler.to_string();
+    prop_assert_eq!(HandlerType::resolve(Some(handler.clone()), shape), handler.clone());
+    prop_assert_eq!(HandlerType::resolve_str(&type_attr, shape), handler.clone());
+    let expected_bytes = match handler {
+      | HandlerType::BuiltIn(built_in) => Some(built_in),
+      | HandlerType::Custom(_) => None,
+    };
+    prop_assert_eq!(HandlerType::resolve_bytes(type_attr.as_bytes(), shape), expected_bytes);
+  }
+
+  // [utest->req~attractor-dot-type-overrides-shape~1]
+  #[test]
+  fn empty_type_falls_back_to_shape(shape in any_shape()) {
+    let expected = HandlerType::BuiltIn(shape.handler_type());
+    prop_assert_eq!(HandlerType::resolve(None, shape), expected.clone());
+    prop_assert_eq!(HandlerType::resolve_str("", shape), expected);
+    prop_assert_eq!(HandlerType::resolve_bytes(b"", shape), Some(shape.handler_type()));
+  }
+
+  // [utest->req~attractor-dot-type-overrides-shape~1]
+  #[test]
+  fn resolve_bytes_matches_resolve_str_on_any_utf8_text(
+    text in prop_oneof![
+      Just(String::new()),
+      any::<String>(),
+      proptest::sample::select(BUILT_IN_NAMES.to_vec()).prop_map(String::from),
+      mutated_name(&BUILT_IN_NAMES),
+    ],
+    shape in any_shape(),
+  ) {
+    let resolved = HandlerType::resolve_str(&text, shape);
+    let expected_bytes = match &resolved {
+      | HandlerType::BuiltIn(built_in) => Some(*built_in),
+      | HandlerType::Custom(_) => None,
+    };
+    prop_assert_eq!(HandlerType::resolve_bytes(text.as_bytes(), shape), expected_bytes);
+    if text.is_empty() {
+      prop_assert_eq!(resolved, HandlerType::BuiltIn(shape.handler_type()));
+    } else {
+      prop_assert_eq!(resolved.to_string(), text);
+    }
+  }
+
+  // [utest->req~attractor-dot-type-overrides-shape~1]
+  #[test]
+  fn resolve_bytes_does_not_panic_on_any_bytes(bytes in any_byte_input(&BUILT_IN_NAMES), shape in any_shape()) {
+    let resolved = HandlerType::resolve_bytes(&bytes, shape);
+    if bytes.is_empty() {
+      prop_assert_eq!(resolved, Some(shape.handler_type()));
+    } else if let Some(built_in) = resolved {
+      prop_assert_eq!(built_in.as_bytes(), bytes.as_slice());
+    } else {
+      prop_assert!(BuiltInHandlerType::parse_bytes(&bytes).is_err());
+    }
+  }
+}
+
+// [utest->req~attractor-dot-type-overrides-shape~1]
+#[test]
+fn type_attribute_overrides_shape_for_built_in_and_custom_and_falls_back_when_empty() {
+  assert_eq!(HandlerType::resolve_str("tool", Shape::Mdiamond), HandlerType::BuiltIn(BuiltInHandlerType::Tool));
+  assert_eq!(HandlerType::resolve_str("start", Shape::Box), HandlerType::BuiltIn(BuiltInHandlerType::Start));
+  assert_eq!(
+    HandlerType::resolve_str("custom.handler", Shape::Mdiamond),
+    HandlerType::Custom(CustomHandlerType::parse("custom.handler").expect("valid custom name"))
+  );
+  assert_eq!(
+    HandlerType::resolve_str(" ", Shape::Msquare),
+    HandlerType::Custom(CustomHandlerType::parse(" ").expect("whitespace-only is a valid custom name"))
+  );
+  assert_eq!(HandlerType::resolve_str("", Shape::Mdiamond), HandlerType::BuiltIn(BuiltInHandlerType::Start));
+  assert_eq!(HandlerType::resolve_str("", Shape::Box), HandlerType::BuiltIn(BuiltInHandlerType::Codergen));
+  assert_eq!(HandlerType::resolve_bytes(b"", Shape::House), Some(BuiltInHandlerType::StackManagerLoop));
+  assert_eq!(HandlerType::resolve_bytes(b"tool", Shape::House), Some(BuiltInHandlerType::Tool));
+  assert_eq!(HandlerType::resolve_bytes(b"custom.handler", Shape::House), None);
 }
 
 // [utest->req~attractor-handler-type-classification~2]
