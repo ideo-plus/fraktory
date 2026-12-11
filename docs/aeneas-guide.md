@@ -6,10 +6,11 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 
 ## まず覚えること
 
-1. `heavy-queue` を使う環境では、`lake build`、Charon、Aeneas、`mise run verify-lean` を `heavy-queue` で包んで実行する
-2. Lean の定理の文は、Quint Verify が通った `.qnt` から翻訳して書く
-3. 判定の関数は Aeneas が変換できる書き方に限り、文字列の組み立てや入出力は外側の殻に置く
-4. 証明では `omega` と `simp_all` を避け、60秒を超える証明は補助補題に分ける
+1. ドメインモデル・型・モジュール構成はドメイン本来の概念と DDD の責務境界を一次基準に設計し、Aeneas の抽出容易性や証明の書きやすさ、CI ビルド時間短縮のために本来の型・責務境界を歪めない（ビルド時間や CI 負荷は `lake` キャッシュ・差分実行・計算資源などツール・CI 運用側で吸収する）
+2. `heavy-queue` を使う環境では、`lake build`、Charon、Aeneas、`mise run verify-lean` を `heavy-queue` で包んで実行する
+3. Lean の定理の文は、Quint Verify が通った `.qnt` から翻訳して書く
+4. 判定の関数は、ドメイン本来の設計を保った上で Aeneas が変換できる書き方に限り、文字列の組み立てや入出力は外側の殻に置く
+5. 証明では `omega` と `simp_all` を避け、60秒を超える証明は補助補題に分ける
 
 ## コマンドの流し方
 
@@ -96,7 +97,7 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 
 ## 実践パターン（Issue #112・Wave 6/7）
 
-Issue #112 で [lean-allowlist.tsv](lean-allowlist.tsv) のデータ行を 0 件へ解消した際、および Wave 6/7 で CI・変異検査を整備した際に確立した 4 つのパターンです。新しく Aeneas 適合の判定や証明を足すときは、次の形に揃えます。
+Issue #112 で [lean-allowlist.tsv](lean-allowlist.tsv) のデータ行を 0 件へ解消した際、および Wave 6/7 で CI・変異検査を整備した際に確立した 4 つのパターンです。ドメイン本来の型と責務境界を保った上で安全に実装・証明するための参照として位置づけており、新しく Aeneas 適合の判定や証明を足すときは、ドメインモデルを歪めない範囲で次の形に揃えます。
 
 ### 1. バイト列スライス解析パターン（`parse_bytes` / `as_bytes` / `as_str`）
 
