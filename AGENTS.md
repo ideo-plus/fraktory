@@ -12,13 +12,15 @@
 - 計測とベンチには `--exclusive` を付けます。ほかに何も走っていないときに単独で動きます。
 - 重い処理を列の外で、裏で流しっぱなしにしません。
 - 列の状態は `/Users/j5ik2o/.local/bin/heavy-queue status` で見ます。同時数の上限の設定ファイルには触りません。
+- `heavy-queue run`（特に `--kind lean`・`--kind apalache` 等の順番待ち込みの実行）を呼ぶ側のタイムアウトは、待機込みで 2 時間以上（7200 秒以上）にします。`heavy-queue` の 60 分超え昇格段（`AGED_TICKS = 3600s`）の直前に呼び出し側の 60 分（`3600000ms`）タイムアウトや短い既定タイムアウトで打ち切られると、昇格の瞬間にプロセスが終了し、並び直しで `enqueued` の時計が 0 に戻るためです。`quint verify` のコマンド内側に付ける `timeout 300` は実実行の暴走を防ぐための上限であり、外側の `heavy-queue run` の待機込みタイムアウト（2 時間以上）とは別です。
+- 順番待ちの途中でプロセスを止めて同じ札を並び直しません。並び直すと `enqueued` の時計が 0 に戻り、昇格までの待ち時間がやり直しになります。
 - `heavy-queue run` の中から `heavy-queue run` を呼ぶと、新しく並ばずに親の枠で動きます。ただし、通常の枠の中から `--exclusive` を付けて呼ぶとエラーで終わります。`--kind <種類>` も、親が同じ種類か `--exclusive` の枠でない限り終了コード 2 で終わります。そのため、`--exclusive`・`--kind apalache`・`--kind lean` が要る処理（`mise run verify-model`、`mise run mutate-model`、`mise run verify-lean`、`mise run lean-build`、`scripts/takt/gate.sh quint`、`scripts/takt/gate.sh qnt-mutants`、`scripts/takt/gate.sh lean` など）を外側で包むときは、外側の `heavy-queue run` に同じ札を付けます。`env -i` などで環境変数 `HEAVY_QUEUE_HELD` が引き継がれないと、親の枠で動けずに並び直し、枠が埋まっていれば自分の枠が空くのを待って止まります。
 - 自分で起こした処理は、PID を指定して止めます。パターンで止めると、ほかのエージェントの処理まで止めてしまいます。
 - CI（GitHub Actions）の中では heavy-queue を使いません。
 
 ### 担当の依頼文に写せる共通の文
 
-> 手元の Mac で重い処理を流すときは `/Users/j5ik2o/.local/bin/heavy-queue` の列を通します。cargo・aislop・`quint run` は `/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>`、`quint verify`（Apalache）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...`、Lean（`lake build`・`lake env lean`・Charon・Aeneas・`mise run verify-lean`・`mise run lean-build`・`mise run quint-lean itf` 等）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind lean -- <コマンド>`（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの札とは上限まで並んで走る）、計測とベンチは `--exclusive` で包みます。`--kind` と `--priority`・`--exclusive` は併用できません。`mise run verify-model`・`mutate-model`・`verify-lean`・`lean-build`・`quint-lean itf` は入口で全体1枚の種類の札を取るため、外側から包むときも同じ `--kind` を付けてください（通常の枠の中からは終了コード 2 で止まります）。CI（GitHub Actions）では heavy-queue を使わず、自分で起こした処理は PID で止めます。
+> 手元の Mac で重い処理を流すときは `/Users/j5ik2o/.local/bin/heavy-queue` の列を通します。cargo・aislop・`quint run` は `/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>`、`quint verify`（Apalache）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...`、Lean（`lake build`・`lake env lean`・Charon・Aeneas・`mise run verify-lean`・`mise run lean-build`・`mise run quint-lean itf` 等）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind lean -- <コマンド>`（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの札とは上限まで並んで走る）、計測とベンチは `--exclusive` で包みます。`--kind` と `--priority`・`--exclusive` は併用できません。`mise run verify-model`・`mutate-model`・`verify-lean`・`lean-build`・`quint-lean itf` は入口で全体1枚の種類の札を取るため、外側から包むときも同じ `--kind` を付けてください（通常の枠の中からは終了コード 2 で止まります）。`heavy-queue run` の呼び出し側タイムアウトは待機込みで 2 時間以上（7200 秒以上）にし、60 分（`3600000ms`）や短い既定タイムアウトでの打ち切り（`AGED_TICKS = 3600s` 昇格直前の終了と `enqueued` リセット）および順番待ち途中の停止・並び直しを避けてください（`quint verify` 内側の `timeout 300` は実実行の暴走防止であり、外側の待機込みタイムアウトとは別です）。CI（GitHub Actions）では heavy-queue を使わず、自分で起こした処理は PID で止めます。
 
 Lean は、ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）も含めて、heavy-queue の外では流しません。
 
