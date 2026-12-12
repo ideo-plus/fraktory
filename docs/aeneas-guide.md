@@ -130,8 +130,8 @@ Quint のモデルで定めた不変条件を Lean 証明へ正確に写し、�
 
 状態変数とアクションの多い総合モデルを 1 つの Apalache 実行へ詰め込むと、SMT コンテキストが超線形に膨らみ、`verify-model` や変異検査の実行時間が急増します。直前の状態を読まない独立サブシステム単位で単一正本モデルへ分割し、重複を排除します（Issue #162）。
 
-- **独立サブシステムへの単一正本分割**: 旧 `models/tooling/workflow.qnt` は 11 サブシステムを単一モデルに抱えていたため Apalache 1 回あたり約 174 秒（CI 約 8 分）かかっていました。これを `workflow.qnt`（トリガ・RTR、14 不変条件）、`workflow_ops.qnt`（マージキュー・スイープ・`#[ignore]` 監査・日次、15 不変条件）、`workflow_ci.qnt`（checkout・Lean 変更判定・Wave 6 CI 制御、20 不変条件）、`workflow_gate_veil.qnt`（`Fraktory CI Gate`・標本の定数と到達状態の範囲の全状態検査である Veil の変更判定・CI ジョブ選択、8 不変条件）の 4 モデルへ重複なく分割しています。変異検査 `models/tooling/workflow.mutants.json` は `models/tooling/workflow_gate_veil.qnt` と専用 MBT ドライバ `workflow_gate_veil_mbt` を対象とし、1 回数秒で全変異を検証します。ここで扱う Veil の変更判定は「標本の定数と到達状態の範囲の全状態検査（Veil）」を実行するかの判定であり、Lean 4 カーネルが検査する証明とは別系統として区別します。
-- **重複排除・欠落防止テスト**: 分割後の 4 モデル間で不変条件の重複や欠落が起きないよう、`xtask/tests/workflow_triggers.rs` の `workflow_split_models_partition_invariants_without_duplication` で 57 不変条件の排他分割を毎回検査します（重複を注入した負の対照を含みます）。
+- **独立サブシステムへの単一正本分割**: 旧 `models/tooling/workflow.qnt` は 11 サブシステムを単一モデルに抱えていたため Apalache 1 回あたり約 174 秒（CI 約 8 分）かかっていました。これを `workflow.qnt`（トリガ・RTR、14 不変条件）、`workflow_ops.qnt`（マージキュー・スイープ・`#[ignore]` 監査・日次、15 不変条件）、`workflow_ci.qnt`（checkout・Lean 変更判定・Wave 6 CI 制御、22 不変条件）、`workflow_gate_veil.qnt`（`Fraktory CI Gate`・標本の定数と到達状態の範囲の全状態検査である Veil の変更判定・CI ジョブ選択、8 不変条件）の 4 モデルへ重複なく分割しています。変異検査 `models/tooling/workflow.mutants.json` は `models/tooling/workflow_gate_veil.qnt` と専用 MBT ドライバ `workflow_gate_veil_mbt` を対象とし、1 回数秒で全変異を検証します。ここで扱う Veil の変更判定は「標本の定数と到達状態の範囲の全状態検査（Veil）」を実行するかの判定であり、Lean 4 カーネルが検査する証明とは別系統として区別します。
+- **重複排除・欠落防止テスト**: 分割後の 4 モデル間で不変条件の重複や欠落が起きないよう、`xtask/tests/workflow_triggers.rs` の `workflow_split_models_partition_invariants_without_duplication` で 59 不変条件の排他分割を毎回検査します（重複を注入した負の対照を含みます）。
 - **対照 1b（`parse` 変異）の確保**: `cargo xtask mutate-model` の自己検査では、宣言の `parse` を状態の項目へ置き換えて拒否されないことを確かめる対照 1b が走ります。分離先の変異定義にも `violated_invariants: []` かつ `mbt.item: "parse"` の変異（`models/tooling/workflow.mutants.json` の `ci-job-unknown-name-parse`）を 1 件以上含めます。
 
 ## 現行コードとの差分

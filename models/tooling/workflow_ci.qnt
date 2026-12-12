@@ -12,6 +12,9 @@ module workflow_ci {
     ["tree T", "parent H", "parent B", "", "message"] -> ["H", "B"],
     ["tree T", "parent B", "author A", ""] -> ["B"],
     ["tree T", "parent B", "parent H", "parent X", ""] -> ["B", "H", "X"],
+    ["tree T", "parent N", "parent H", ""] -> ["N", "H"],
+    ["tree T", "parent X", "parent H", ""] -> ["X", "H"],
+    ["tree T", "parent ", "parent H", ""] -> ["", "H"],
     ["tree T", "", "parent B", "parent H"] -> [],
     ["tree T", "parent  B", "parent H  ", ""] -> ["B", "H"],
     ["parent B", "parent H"] -> ["B", "H"],
@@ -19,12 +22,33 @@ module workflow_ci {
     ["parentB", "parent H"] -> ["H"],
     [] -> [],
   )
-  pure val SHAS: Set[str] = Set("", "B", "H", "X")
-  pure val FIRST_PARENT_CHAINS: Set[List[str]] = Set([], ["B"], ["X", "B"], ["X", "H"], ["Bextra"])
+  // B はイベントの名指す main、N は B の次に進んだ main、H は PR の head、X は main に無い枝。
+  pure val SHAS: Set[str] = Set("", "B", "H", "X", "N")
+  pure val FIRST_PARENT_CHAINS: Set[List[str]] =
+    Set([], ["B"], ["X", "B"], ["X", "H"], ["Bextra"], ["N", "B"], ["N"])
+
+  // checkTestMerge が引く第 1 親鎖と main の第 1 親鎖。main は B のままか、N に進んでいる。
+  pure val TEST_MERGE_CHAINS: Set[List[str]] = Set(["B"], ["N", "B"], ["X", "B"], ["N"])
+  pure val MAIN_CHAINS: Set[List[str]] = Set(["B"], ["N", "B"])
+
+  pure def containsSha(chain: List[str], sha: str): bool = chain.indices().exists(i => chain[i] == sha)
 
   // ci.yml の Verify pull request test merge parents。
-  pure def testMerge(parents: List[str], base: str, headSha: str): bool =
-    base != "" and headSha != "" and parents == [base, headSha]
+  // main が進んだ直後は、イベントの base が古いまま、GitHub が新しい main に head を重ねたテストマージを作る（#108）。
+  // そこで第 1 親（actualBase）は base と同じでなくてよく、base から第 1 親をたどって進んだ main 上のコミットであればよい。
+  // firstParents は checkout の第 1 親鎖（git rev-list --first-parent --skip=1 HEAD）で、第 1 親から始まる。
+  // mainFirstParents は main の第 1 親鎖（git rev-list --first-parent refs/remotes/origin/main）。
+  pure def testMerge(
+    parents: List[str],
+    base: str,
+    headSha: str,
+    actualBase: str,
+    firstParents: List[str],
+    mainFirstParents: List[str],
+  ): bool =
+    base != "" and headSha != "" and actualBase != "" and parents == [actualBase, headSha] and
+      firstParents.length() > 0 and firstParents[0] == actualBase and
+      containsSha(firstParents, base) and containsSha(mainFirstParents, actualBase)
 
   // ci.yml の Verify merge group head（第 1 親鎖検証つき）。
   pure def groupFirstParent(commit: str, base: str, headSha: str, firstParents: List[str]): bool =
@@ -33,6 +57,8 @@ module workflow_ci {
 
   var checkout_parents: List[str]
   var checkout_first_parents: List[str]
+  var checkout_main_first_parents: List[str]
+  var checkout_actual_base: str
   var checkout_base: str
   var checkout_head: str
   var checkout_commit: str
@@ -267,6 +293,8 @@ module workflow_ci {
   action init = all {
     checkout_parents' = [],
     checkout_first_parents' = [],
+    checkout_main_first_parents' = [],
+    checkout_actual_base' = "",
     checkout_base' = "",
     checkout_head' = "",
     checkout_commit' = "",
@@ -308,6 +336,8 @@ module workflow_ci {
   action keepCheckout = all {
     checkout_parents' = checkout_parents,
     checkout_first_parents' = checkout_first_parents,
+    checkout_main_first_parents' = checkout_main_first_parents,
+    checkout_actual_base' = checkout_actual_base,
     checkout_base' = checkout_base,
     checkout_head' = checkout_head,
     checkout_commit' = checkout_commit,
@@ -355,16 +385,49 @@ module workflow_ci {
   action checkCheckout = {
     nondet header = HEADERS.keys().oneOf()
     nondet first_parents = FIRST_PARENT_CHAINS.oneOf()
+    nondet main_first_parents = FIRST_PARENT_CHAINS.oneOf()
     nondet base = SHAS.oneOf()
     nondet head_sha = SHAS.oneOf()
+    nondet actual_base = SHAS.oneOf()
     nondet commit = SHAS.oneOf()
     all {
       checkout_parents' = HEADERS.get(header),
       checkout_first_parents' = first_parents,
+      checkout_main_first_parents' = main_first_parents,
+      checkout_actual_base' = actual_base,
       checkout_base' = base,
       checkout_head' = head_sha,
       checkout_commit' = commit,
-      test_merge_ok' = testMerge(HEADERS.get(header), base, head_sha),
+      test_merge_ok' =
+        testMerge(HEADERS.get(header), base, head_sha, actual_base, first_parents, main_first_parents),
+      group_head_ok' = (head_sha != "" and commit == head_sha),
+      group_first_parent_ok' = groupFirstParent(commit, base, head_sha, first_parents),
+      keepLean,
+      keepCiCheck,
+    }
+  }
+
+  // checkCheckout は値を別々に引くので、PR のテストマージを認める組にほとんど当たらない。
+  // この手は xtask と同じつながりで引く。第 1 親は第 1 親鎖の先頭で、見出しの最初の親もそれと同じ。
+  // main が進んだ直後に認める組（#108）と、head の違い、逆行、base から分かれた枝で認めない組に当たる。
+  action checkTestMerge = {
+    nondet first_parents = TEST_MERGE_CHAINS.oneOf()
+    nondet main_first_parents = MAIN_CHAINS.oneOf()
+    nondet actual_base = Set(first_parents[0]).oneOf()
+    nondet header = HEADERS.keys().filter(h => HEADERS.get(h).length() > 0 and HEADERS.get(h)[0] == actual_base).oneOf()
+    nondet base = Set("B", "N").oneOf()
+    nondet head_sha = Set("H", "X").oneOf()
+    nondet commit = SHAS.oneOf()
+    all {
+      checkout_parents' = HEADERS.get(header),
+      checkout_first_parents' = first_parents,
+      checkout_main_first_parents' = main_first_parents,
+      checkout_actual_base' = actual_base,
+      checkout_base' = base,
+      checkout_head' = head_sha,
+      checkout_commit' = commit,
+      test_merge_ok' =
+        testMerge(HEADERS.get(header), base, head_sha, actual_base, first_parents, main_first_parents),
       group_head_ok' = (head_sha != "" and commit == head_sha),
       group_first_parent_ok' = groupFirstParent(commit, base, head_sha, first_parents),
       keepLean,
@@ -443,18 +506,33 @@ module workflow_ci {
     }
   }
 
-  action step = any { checkCheckout, decideLean, decideCiCheck }
+  action step = any { checkCheckout, checkTestMerge, decideLean, decideCiCheck }
 
   // ---------- 不変条件 ----------
 
-  // CI の checkout が PR のテストマージと認めるのは、base と head が空でなく、親がちょうど base、head の順のときだけ。
-  val testMergeNeedsBaseThenHead =
-    test_merge_ok implies (checkout_base != "" and checkout_head != "" and checkout_parents.length() == 2 and
-      checkout_parents[0] == checkout_base and checkout_parents[1] == checkout_head)
+  // CI の checkout を PR のテストマージと認めるのは、head と第 1 親が空でなく、親がちょうど第 1 親、head の順のときだけ。
+  // head が違うもの、親が 1 つや 3 つのものを認めない。
+  val testMergeNeedsActualBaseThenHead =
+    test_merge_ok implies (checkout_head != "" and checkout_actual_base != "" and
+      checkout_parents == [checkout_actual_base, checkout_head])
 
-  // 親が base、head の順なら認める。判定が「認めない」に退化していない。
+  // 認めるのは、イベントの base が空でなく、第 1 親から始まる第 1 親鎖に含まれるときだけ。
+  // base より前の main に重ねたもの（逆行）と、base を通らない枝に重ねたものを認めない。
+  val testMergeNeedsEventBaseInFirstParentChain =
+    test_merge_ok implies (checkout_base != "" and checkout_first_parents.length() > 0 and
+      checkout_first_parents[0] == checkout_actual_base and containsSha(checkout_first_parents, checkout_base))
+
+  // 認めるのは、第 1 親が main の第 1 親鎖に含まれるときだけ。base から分かれた別の枝に重ねたものを認めない。
+  val testMergeNeedsActualBaseOnMain =
+    test_merge_ok implies containsSha(checkout_main_first_parents, checkout_actual_base)
+
+  // 上の条件がそろえば、main が base から進んでいても認める（#108）。判定が「認めない」に退化していない。
   val matchingTestMergePasses =
-    (checkout_base != "" and checkout_head != "" and checkout_parents == [checkout_base, checkout_head])
+    (checkout_base != "" and checkout_head != "" and checkout_actual_base != "" and
+      checkout_parents == [checkout_actual_base, checkout_head] and
+      checkout_first_parents.length() > 0 and checkout_first_parents[0] == checkout_actual_base and
+      containsSha(checkout_first_parents, checkout_base) and
+      containsSha(checkout_main_first_parents, checkout_actual_base))
       implies test_merge_ok
 
   // マージキューの checkout を認めるのは、head が空でなく、checkout が head と同じときだけ。
@@ -537,7 +615,9 @@ module workflow_ci {
       (if (ci_syn_base_named) ci_syn_base_plan == "CompareDispatchBase" else ci_syn_base_plan == "SkipBaseDiff")
 
   val workflowCiInvariant = and {
-    testMergeNeedsBaseThenHead,
+    testMergeNeedsActualBaseThenHead,
+    testMergeNeedsEventBaseInFirstParentChain,
+    testMergeNeedsActualBaseOnMain,
     matchingTestMergePasses,
     groupHeadNeedsSameCommit,
     groupFirstParentNeedsBaseInChain,

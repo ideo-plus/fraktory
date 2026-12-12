@@ -16,7 +16,7 @@ GitHub Actions の workflow の判断（`fraktory_tool_decision::workflow`）の
 | `evaluatedNeedsTruthyEntry`、`skippedNeedsNoTruthyEntry`、`subscribedValidRuns` | `evaluatedNeedsTruthyEntry` |
 | `operatorsKeepTheirMeaning` | `notIsBool`、`andKeepsAnOperand`、`orKeepsAnOperand`、`equalIsSame`、`notEqualIsNotSame` |
 | `undefinedIsNotNull` | `undefinedIsNotNull` |
-| `testMergeNeedsBaseThenHead`、`matchingTestMergePasses` | `testMergeNeedsBaseAndHead`（base と head が空でないことまで。親の読み方は証明しない） |
+| `testMergeNeedsActualBaseThenHead`、`testMergeNeedsEventBaseInFirstParentChain`、`testMergeNeedsActualBaseOnMain`、`matchingTestMergePasses` | `testMergeNeedsActualBaseOnMain`（親の数え上げの結果を仮定に置いた同値。親の行の読み方は証明しない） |
 | `groupHeadNeedsSameCommit` | `groupHeadNeedsSameCommit` |
 | `leanNoBaseRuns`、`leanOtherEventsRun` | `leanNoBaseRuns` |
 | `leanSkipNeedsNoRelevantChange` | `leanSkipNeedsNoRelevantChange` |
@@ -309,14 +309,6 @@ theorem parent_count_loop_spec (header base head : Slice Std.U8) (parents start 
 theorem parent_count_spec (header base head : Slice Std.U8) :
     parent_count header base head ⦃ _ => True ⦄ :=
   parent_count_loop_spec header base head 0#usize 0#usize (by simp) (by simp)
-
-/-- `test_merge` は panic せず、テストマージと認めるのは base と head がどちらも空でないときだけ。
-
-Quint: `models/tooling/workflow_ci.qnt` の `testMergeNeedsBaseThenHead`（base と head が空でないことの部分） -/
-theorem testMergeNeedsBaseAndHead (header base head : Slice Std.U8) :
-    test_merge header base head ⦃ b => b = true → base.length ≠ 0 ∧ head.length ≠ 0 ⦄ := by
-  unfold test_merge
-  step*
 
 /-- マージキューの checkout を認めるのは、head が空でなく、checkout が head と同じバイト列のときだけ。
 
@@ -1594,6 +1586,92 @@ theorem groupFirstParentNeedsBaseInChain (checkout base head first_parents : Sli
       simp only [WP.spec_ok, reduceCtorEq, false_iff]
       intro h
       exact hb1f (hb1.mpr ⟨h.2.1, h.2.2.1⟩)
+
+/-- `lines` の最初の行が `target` とバイト列完全一致すること。 -/
+def StartsWithLine (lines target : List Std.U8) : Prop :=
+  ∃ e, LineEquals lines 0 e target
+
+@[step]
+private theorem starts_with_line_spec (lines target : Slice Std.U8) :
+    workflow.checkout.starts_with_line lines target ⦃ b =>
+      b = true ↔ StartsWithLine lines.val target.val ⦄ := by
+  unfold workflow.checkout.starts_with_line
+  step with (Gate.line_end_exact_spec lines 0#usize (by simp)) as ⟨ e, he ⟩
+  step with (equal_range_exact_spec lines 0#usize e target) as ⟨ b, hb ⟩
+  constructor
+  · intro hbt
+    have ⟨_, _, hlen, hchars⟩ := hb.mp hbt
+    exact ⟨e.val, he, hlen, hchars⟩
+  · rintro ⟨e', he', hlen', hchars'⟩
+    have he_eq : e' = e.val := is_line_end_unique lines.val 0 e' e.val he' he
+    subst he_eq
+    exact hb.mpr ⟨he.1, he.2.1, hlen', hchars'⟩
+
+/-- `test_merge` は panic せず、見出しの親の数え上げ（`parent_count`）が `n` を返すとき、PR のテストマージと認めるのは、base、head、第 1 親（`actual_base`）がどれも空でなく、`n` が 2 で（見出しの親がちょうど `actual_base`、`head` の順）、checkout の第 1 親鎖（`first_parents`）が `actual_base` で始まって `base` を含み、main の第 1 親鎖（`main_first_parents`）が `actual_base` を含むとき、またそのときに限る。
+
+main が進んだ直後は、イベントの base が古いまま、GitHub が新しい main に head を重ねたテストマージを作る（#108）。第 1 親は base と同じでなくてよいが、base から第 1 親をたどって進んだ main 上のコミットでなければならない。親の行の読み方（`parent_count` が 2 を返すのは、見出しの親がちょうど `actual_base`、`head` の順のときだけであること）はここでは証明せず、数え上げの結果を仮定に置く。`parent_count` はどの入力でも値を返す（`parent_count_spec`）。
+
+Quint: `models/tooling/workflow_ci.qnt` の `testMergeNeedsActualBaseThenHead`、`testMergeNeedsEventBaseInFirstParentChain`、`testMergeNeedsActualBaseOnMain`、`matchingTestMergePasses` -/
+theorem testMergeNeedsActualBaseOnMain
+    (header base head actual_base first_parents main_first_parents : Slice Std.U8) (n : Std.Usize)
+    (hparents : workflow.checkout.parent_count header actual_base head = ok n) :
+    workflow.checkout.test_merge header base head actual_base first_parents main_first_parents ⦃ b =>
+      b = true ↔ base.length ≠ 0 ∧ head.length ≠ 0 ∧ actual_base.length ≠ 0 ∧ n = 2#usize ∧
+        StartsWithLine first_parents.val actual_base.val ∧
+        ContainsLine first_parents.val base.val ∧
+        ContainsLine main_first_parents.val actual_base.val ⦄ := by
+  unfold workflow.checkout.test_merge
+  rw [hparents]
+  step as ⟨ b0, hb0 ⟩
+  split
+  · rename_i hb0t
+    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+    intro h
+    exact h.1 (by scalar_tac)
+  · rename_i hne0
+    step as ⟨ b1, hb1 ⟩
+    split
+    · rename_i hb1t
+      simp only [WP.spec_ok, reduceCtorEq, false_iff]
+      intro h
+      exact h.2.1 (by scalar_tac)
+    · rename_i hne1
+      step as ⟨ b2, hb2 ⟩
+      split
+      · rename_i hb2t
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro h
+        exact h.2.2.1 (by scalar_tac)
+      · rename_i hne2
+        split
+        · rename_i hn
+          simp only [WP.spec_ok, reduceCtorEq, false_iff]
+          intro h
+          have hn2 := h.2.2.2.1
+          subst hn2
+          simp at hn
+        · rename_i hn
+          have hn2 : n = 2#usize := UScalar.eq_of_val_eq (by simpa using hn)
+          step as ⟨ b3, hb3 ⟩
+          split
+          · rename_i hb3t
+            step as ⟨ b4, hb4 ⟩
+            split
+            · rename_i hb4t
+              step as ⟨ b5, hb5 ⟩
+              constructor
+              · intro hb5t
+                exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, hn2, hb3.mp hb3t, hb4.mp hb4t, hb5.mp hb5t⟩
+              · intro h
+                exact hb5.mpr h.2.2.2.2.2.2
+            · rename_i hb4f
+              simp only [WP.spec_ok, reduceCtorEq, false_iff]
+              intro h
+              exact hb4f (hb4.mpr h.2.2.2.2.2.1)
+          · rename_i hb3f
+            simp only [WP.spec_ok, reduceCtorEq, false_iff]
+            intro h
+            exact hb3f (hb3.mpr h.2.2.2.2.1)
 
 private def PullRequestBytes : List Std.U8 :=
   [112#u8, 117#u8, 108#u8, 108#u8, 95#u8, 114#u8, 101#u8, 113#u8, 117#u8, 101#u8, 115#u8, 116#u8]

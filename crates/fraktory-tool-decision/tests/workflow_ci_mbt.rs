@@ -131,10 +131,28 @@ const fn syn_check_verdict_name(verdict: SynCheckGuardVerdict) -> &'static str {
 }
 
 impl WorkflowCiDriver {
-  fn check_checkout(&mut self, header: &[String], first_parents: &[String], base: &str, head: &str, commit: &str) {
+  #[allow(clippy::too_many_arguments)]
+  fn check_checkout(
+    &mut self,
+    header: &[String],
+    first_parents: &[String],
+    main_first_parents: &[String],
+    base: &str,
+    head: &str,
+    actual_base: &str,
+    commit: &str,
+  ) {
     let header = header.join("\n");
     let first_parents = first_parents.join("\n");
-    self.test_merge_ok = test_merge(header.as_bytes(), base.as_bytes(), head.as_bytes());
+    let main_first_parents = main_first_parents.join("\n");
+    self.test_merge_ok = test_merge(
+      header.as_bytes(),
+      base.as_bytes(),
+      head.as_bytes(),
+      actual_base.as_bytes(),
+      first_parents.as_bytes(),
+      main_first_parents.as_bytes(),
+    );
     self.group_head_ok = merge_group_head(commit.as_bytes(), head.as_bytes());
     self.group_first_parent_ok =
       merge_group_first_parent(commit.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.as_bytes());
@@ -226,8 +244,27 @@ impl Driver for WorkflowCiDriver {
         lean_run: true,
         ..Self::default()
       },
-      checkCheckout(header: Vec<String>, first_parents: Vec<String>, base: String, head_sha: String, commit: String) => {
-        self.check_checkout(&header, &first_parents, &base, &head_sha, &commit);
+      checkCheckout(
+        header: Vec<String>,
+        first_parents: Vec<String>,
+        main_first_parents: Vec<String>,
+        base: String,
+        head_sha: String,
+        actual_base: String,
+        commit: String
+      ) => {
+        self.check_checkout(&header, &first_parents, &main_first_parents, &base, &head_sha, &actual_base, &commit);
+      },
+      checkTestMerge(
+        header: Vec<String>,
+        first_parents: Vec<String>,
+        main_first_parents: Vec<String>,
+        base: String,
+        head_sha: String,
+        actual_base: String,
+        commit: String
+      ) => {
+        self.check_checkout(&header, &first_parents, &main_first_parents, &base, &head_sha, &actual_base, &commit);
       },
       decideLean(event: String, base: String, base_is_commit: bool, changed: Vec<String>) => {
         self.decide_lean(&event, &base, base_is_commit, &changed)?;

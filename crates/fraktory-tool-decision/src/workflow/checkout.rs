@@ -8,22 +8,42 @@ const PARENT: &[u8] = b"parent ";
 /// a loop.
 const PARENT_LEN: usize = 7;
 
-/// Whether the commit is the test merge of a pull request: `base` and `head` are not empty, and the parents in the
-/// header of the commit (`git cat-file commit`) are exactly `base` and then `head`.
+/// Whether the commit is the test merge of a pull request onto main, at or after the base that the event names.
+///
+/// GitHub can build the test merge on a newer main than the base of the event, when main moves just before the event
+/// (#108). So the first parent, `actual_base`, need not be `base`. The checkout is the test merge when all of these
+/// hold:
+///
+/// - `base`, `head`, and `actual_base` are not empty.
+/// - The parents in the header of the commit (`git cat-file commit`) are exactly `actual_base` and then `head`.
+/// - `first_parents` (`git rev-list --first-parent --skip=1 HEAD`) starts with `actual_base` and contains `base`:
+///   `actual_base` is `base` or follows it. An older main fails, and so does a branch that does not pass `base`.
+/// - `main_first_parents` (`git rev-list --first-parent refs/remotes/origin/main`) contains `actual_base`: main
+///   passed `actual_base`. A branch that forks from `base` fails.
 ///
 /// A parent is the second field of a header line that starts with `parent `, before the first empty line, as
 /// `awk '/^$/ { body = 1 } !body && /^parent / { print $2 }'` printed it in `.github/workflows/ci.yml` before #83.
 #[must_use]
-pub const fn test_merge(header: &[u8], base: &[u8], head: &[u8]) -> bool {
-  if base.is_empty() || head.is_empty() {
+pub const fn test_merge(
+  header: &[u8],
+  base: &[u8],
+  head: &[u8],
+  actual_base: &[u8],
+  first_parents: &[u8],
+  main_first_parents: &[u8],
+) -> bool {
+  if base.is_empty() || head.is_empty() || actual_base.is_empty() {
     return false;
   }
-  parent_count(header, base, head) == 2
+  if parent_count(header, actual_base, head) != 2 || !starts_with_line(first_parents, actual_base) {
+    return false;
+  }
+  contains_line(first_parents, base) && contains_line(main_first_parents, actual_base)
 }
 
-/// How many parents the header names, as long as the first is `base` and the second is `head`; 3 once a parent does
-/// not match or there are more than two.
-const fn parent_count(header: &[u8], base: &[u8], head: &[u8]) -> usize {
+/// How many parents the header names, as long as they are `first` and then `second`; 3 once a parent does not match
+/// or there are more than two.
+const fn parent_count(header: &[u8], first: &[u8], second: &[u8]) -> usize {
   let mut parents = 0;
   let mut start = 0;
   while start < header.len() && parents < 3 {
@@ -32,7 +52,7 @@ const fn parent_count(header: &[u8], base: &[u8], head: &[u8]) -> usize {
       return parents;
     }
     if starts_with_parent(header, start, end) {
-      parents = next_count(header, start + PARENT_LEN, end, parents, base, head);
+      parents = next_count(header, start + PARENT_LEN, end, parents, first, second);
     }
     if end >= header.len() {
       return parents;
@@ -44,13 +64,13 @@ const fn parent_count(header: &[u8], base: &[u8], head: &[u8]) -> usize {
 
 /// The count after the parent line whose fields start at `start`: one more when the parent is the expected one, 3
 /// when it is not or when two parents were already counted.
-const fn next_count(header: &[u8], start: usize, end: usize, parents: usize, base: &[u8], head: &[u8]) -> usize {
+const fn next_count(header: &[u8], start: usize, end: usize, parents: usize, first: &[u8], second: &[u8]) -> usize {
   let field_start = skip_blanks(header, start, end);
   let field_end = field_end(header, field_start, end);
   let matches = if parents == 0 {
-    equal_range(header, field_start, field_end, base)
+    equal_range(header, field_start, field_end, first)
   } else if parents == 1 {
-    equal_range(header, field_start, field_end, head)
+    equal_range(header, field_start, field_end, second)
   } else {
     false
   };
@@ -79,6 +99,11 @@ pub const fn merge_group_first_parent(checkout: &[u8], base: &[u8], head: &[u8],
     return false;
   }
   contains_line(first_parents, base)
+}
+
+/// Whether the first line of `lines` (newline-separated) equals `target`.
+const fn starts_with_line(lines: &[u8], target: &[u8]) -> bool {
+  equal_range(lines, 0, line_end(lines, 0), target)
 }
 
 /// Whether `lines` (newline-separated) contains an exact line equal to `target`.
