@@ -621,6 +621,24 @@ fn merge_group_first_parent_rejects_second_parent_and_accepts_ancestor_chain() {
   assert!(bad.stdout.contains("not on the first-parent chain"), "unexpected output: {bad:?}");
 }
 
+/// Issue #108: main moved from the base that the event names to `advanced` before GitHub built the test merge.
+#[test]
+fn a_test_merge_onto_main_that_moved_after_the_event_base_passes() {
+  let dir = Dir::new("test-merge-advanced-main");
+  let work = repository(&dir.0);
+  let event_base = commit_file(&work, "base.txt", "base");
+  git(&work, &["checkout", "-q", "-b", "topic"]);
+  let head = commit_file(&work, "topic.txt", "topic");
+  git(&work, &["checkout", "-q", "main"]);
+  let advanced = commit_file(&work, "main2.txt", "main2");
+  git(&work, &["update-ref", "refs/remotes/origin/main", &advanced]);
+  let merge = commit_with(&work, &[&advanced, &head]);
+
+  git(&work, &["checkout", "-q", "--detach", &merge]);
+  let seen = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &head], &[]);
+  assert!(seen.success, "a test merge onto main after the event base must pass: {seen:?}");
+}
+
 #[test]
 fn syn_check_guard_handles_four_events_and_negative_controls() {
   let dir = Dir::new("syn-check-guard");
