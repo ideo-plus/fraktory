@@ -9,6 +9,8 @@ module workflow_ci {
   // コミットの見出しの行の並び -> awk が読む親（空の行より前の parent の行の2つ目の欄）。
   pure val HEADERS: List[str] -> List[str] = Map(
     ["tree T", "parent B", "parent H", "author A", "", "message"] -> ["B", "H"],
+    ["tree T", "parent X", "parent H", "author A", "", "message"] -> ["X", "H"],
+    ["tree T", "parent ", "parent H", "author A", "", "message"] -> ["", "H"],
     ["tree T", "parent H", "parent B", "", "message"] -> ["H", "B"],
     ["tree T", "parent B", "author A", ""] -> ["B"],
     ["tree T", "parent B", "parent H", "parent X", ""] -> ["B", "H", "X"],
@@ -23,8 +25,14 @@ module workflow_ci {
   pure val FIRST_PARENT_CHAINS: Set[List[str]] = Set([], ["B"], ["X", "B"], ["X", "H"], ["Bextra"])
 
   // ci.yml の Verify pull request test merge parents。
-  pure def testMerge(parents: List[str], base: str, headSha: str): bool =
-    base != "" and headSha != "" and parents == [base, headSha]
+  // 第 2 親（PR HEAD）は厳密一致を必須とし、第 1 親（ベース側）は空でなく event base と一致するか、
+  // 第 1 親自身から始まる --first-parent 連鎖に event base が含まれること（main 前進レース）を許可する。
+  pure def testMerge(parents: List[str], base: str, headSha: str, firstParents: List[str]): bool =
+    base != "" and headSha != "" and parents.length() == 2 and
+      parents[0] != "" and parents[1] == headSha and
+      (parents[0] == base or
+        (firstParents.length() > 0 and firstParents[0] == parents[0] and
+          firstParents.indices().exists(i => firstParents[i] == base)))
 
   // ci.yml の Verify merge group head（第 1 親鎖検証つき）。
   pure def groupFirstParent(commit: str, base: str, headSha: str, firstParents: List[str]): bool =
@@ -364,7 +372,7 @@ module workflow_ci {
       checkout_base' = base,
       checkout_head' = head_sha,
       checkout_commit' = commit,
-      test_merge_ok' = testMerge(HEADERS.get(header), base, head_sha),
+      test_merge_ok' = testMerge(HEADERS.get(header), base, head_sha, first_parents),
       group_head_ok' = (head_sha != "" and commit == head_sha),
       group_first_parent_ok' = groupFirstParent(commit, base, head_sha, first_parents),
       keepLean,
@@ -447,14 +455,22 @@ module workflow_ci {
 
   // ---------- 不変条件 ----------
 
-  // CI の checkout が PR のテストマージと認めるのは、base と head が空でなく、親がちょうど base、head の順のときだけ。
+  // CI の checkout が PR のテストマージと認めるのは、base と head が空でなく、親がちょうど 2 本で、
+  // 第 1 親が空でなく（base と一致、または第 1 親から始まる first-parent 連鎖に base を含む）、かつ第 2 親が head に厳密一致するときだけ。
   val testMergeNeedsBaseThenHead =
     test_merge_ok implies (checkout_base != "" and checkout_head != "" and checkout_parents.length() == 2 and
-      checkout_parents[0] == checkout_base and checkout_parents[1] == checkout_head)
+      checkout_parents[0] != "" and checkout_parents[1] == checkout_head and
+      (checkout_parents[0] == checkout_base or
+        (checkout_first_parents.length() > 0 and checkout_first_parents[0] == checkout_parents[0] and
+          checkout_first_parents.indices().exists(i => checkout_first_parents[i] == checkout_base))))
 
-  // 親が base、head の順なら認める。判定が「認めない」に退化していない。
+  // 親が base、head の順、または第 1 親が base の first-parent 子孫で第 2 親が head なら認める。判定が「認めない」に退化していない。
   val matchingTestMergePasses =
-    (checkout_base != "" and checkout_head != "" and checkout_parents == [checkout_base, checkout_head])
+    (checkout_base != "" and checkout_head != "" and checkout_parents.length() == 2 and
+      checkout_parents[0] != "" and checkout_parents[1] == checkout_head and
+      (checkout_parents[0] == checkout_base or
+        (checkout_first_parents.length() > 0 and checkout_first_parents[0] == checkout_parents[0] and
+          checkout_first_parents.indices().exists(i => checkout_first_parents[i] == checkout_base))))
       implies test_merge_ok
 
   // マージキューの checkout を認めるのは、head が空でなく、checkout が head と同じときだけ。

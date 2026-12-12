@@ -182,12 +182,24 @@ fn an_arena_over_the_capacity_is_not_evaluated() {
 #[test]
 fn a_test_merge_has_the_base_then_the_head() {
   let header = "tree t\nparent B\nparent H\nauthor a\n\nparent X\n";
-  assert!(test_merge(header.as_bytes(), b"B", b"H"));
-  assert!(!test_merge(header.as_bytes(), b"H", b"B"));
-  assert!(!test_merge(header.as_bytes(), b"", b"H"));
-  assert!(!test_merge(b"tree t\nparent B\nparent H\nparent X\n", b"B", b"H"));
-  assert!(!test_merge(b"tree t\nparent B\n\nparent H\n", b"B", b"H"));
-  assert!(test_merge(b"parent  B\nparent H x", b"B", b"H"));
+  assert!(test_merge(header.as_bytes(), b"B", b"H", b""));
+  assert!(!test_merge(header.as_bytes(), b"H", b"B", b""));
+  assert!(!test_merge(header.as_bytes(), b"", b"H", b""));
+  assert!(!test_merge(b"tree t\nparent B\nparent H\nparent X\n", b"B", b"H", b""));
+  assert!(!test_merge(b"tree t\nparent B\n\nparent H\n", b"B", b"H", b""));
+  assert!(test_merge(b"parent  B\nparent H x", b"B", b"H", b""));
+
+  // Issue #108: main advanced from B to X while the webhook still carried B; PR head H must still match strictly.
+  let advanced = "tree t\nparent X\nparent H\nauthor a\n\n";
+  assert!(test_merge(advanced.as_bytes(), b"B", b"H", b"X\nB\n"));
+  assert!(test_merge(advanced.as_bytes(), b"B", b"H", b"X\nM\nB"));
+  // Negative controls: head mismatch, chain not starting with actual base, regression/unrelated chain, empty 1st parent.
+  assert!(!test_merge(advanced.as_bytes(), b"B", b"X", b"X\nB\n"));
+  assert!(!test_merge(advanced.as_bytes(), b"B", b"H", b"B\n"));
+  assert!(!test_merge(advanced.as_bytes(), b"B", b"H", b"X\nH\n"));
+  assert!(!test_merge(advanced.as_bytes(), b"B", b"H", b"X\nBextra\n"));
+  assert!(!test_merge(advanced.as_bytes(), b"B", b"H", b""));
+  assert!(!test_merge(b"tree t\nparent \nparent H\n", b"B", b"H", b"\nB\n"));
 }
 
 #[test]
@@ -431,19 +443,26 @@ proptest! {
     );
   }
 
-  /// workflow.qnt: testMergeNeedsBaseThenHead, matchingTestMergePasses.
+  /// workflow_ci.qnt: testMergeNeedsBaseThenHead, matchingTestMergePasses.
   #[test]
   fn a_test_merge_needs_exactly_the_base_and_the_head(
     parents in proptest::collection::vec(proptest::sample::select(vec!["B", "H", "X", ""]), 0..4),
     base in proptest::sample::select(vec!["B", "H", ""]),
     head in proptest::sample::select(vec!["B", "H", ""]),
+    first_parents in proptest::collection::vec(proptest::sample::select(vec!["B", "H", "X", "Bextra", ""]), 0..4),
     before in proptest::sample::select(vec!["tree T\n", "", "tree T\nauthor A\n"]),
     after in proptest::sample::select(vec!["", "author A\n", "\nparent X\n", "committer C\n\nmessage\n"]),
   ) {
     let header = format!("{before}{}{after}", parents.iter().map(|parent| format!("parent {parent}\n")).collect::<String>());
+    let chain = first_parents.join("\n");
+    let base_ok = parents.len() == 2
+      && !parents[0].is_empty()
+      && (parents[0] == base
+        || (first_parents.first().is_some_and(|first| *first == parents[0]) && first_parents.contains(&base)));
+    let want = !base.is_empty() && !head.is_empty() && base_ok && parents[1] == head;
     prop_assert_eq!(
-      test_merge(header.as_bytes(), base.as_bytes(), head.as_bytes()),
-      !base.is_empty() && !head.is_empty() && parents == [base, head]
+      test_merge(header.as_bytes(), base.as_bytes(), head.as_bytes(), chain.as_bytes()),
+      want
     );
   }
 

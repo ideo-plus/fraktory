@@ -11,7 +11,7 @@ use std::{
   process::{Command, Output},
 };
 
-/// `ci.yml`, step `Verify pull request test merge parents`.
+/// `ci.yml`, step `Verify pull request test merge parents` (with first-parent advance tolerance for Issue #108).
 const TEST_MERGE: &str = r#"checkout_sha=$(git rev-parse --verify HEAD)
 # The commit header still contains both parent IDs in a shallow checkout.
 parents=$(git cat-file commit "$checkout_sha" | awk '
@@ -20,8 +20,21 @@ parents=$(git cat-file commit "$checkout_sha" | awk '
 ')
 printf 'Checkout SHA: %s\nCheckout parents:\n%s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
   "$checkout_sha" "$parents" "$BASE_SHA" "$HEAD_SHA"
-if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$parents" != "$BASE_SHA"$'\n'"$HEAD_SHA" ]]; then
-  echo '::error::The checkout is not a test merge of the event base and head.'
+actual_base=$(head -n 1 <<< "$parents")
+parent_count=$(printf '%s\n' "$parents" | awk 'NF { n++ } END { print n + 0 }')
+actual_head=$(sed -n '2p' <<< "$parents")
+base_ok=false
+if [[ -n "$BASE_SHA" && -n "$actual_base" ]]; then
+  if [[ "$actual_base" == "$BASE_SHA" ]]; then
+    base_ok=true
+  elif base_first_parents=$(git rev-list --first-parent "$actual_base" 2>/dev/null) \
+    && grep -qx "$BASE_SHA" <<< "$base_first_parents"; then
+    base_ok=true
+  fi
+fi
+if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$parent_count" -ne 2 || "$actual_head" != "$HEAD_SHA" || "$base_ok" != true ]]; then
+  printf '::error::The checkout is not a test merge of the event base and head (actual_base=%s, event_base=%s, event_head=%s).\n' \
+    "${actual_base:-<missing>}" "${BASE_SHA:-<missing>}" "${HEAD_SHA:-<missing>}"
   exit 1
 fi
 "#;
@@ -619,6 +632,82 @@ fn merge_group_first_parent_rejects_second_parent_and_accepts_ancestor_chain() {
   let bad = new(&dir.0, &work, &["ci-checkout", "merge-group", &base2, &swapped], &[]);
   assert!(!bad.success, "non-first-parent base must fail closed");
   assert!(bad.stdout.contains("not on the first-parent chain"), "unexpected output: {bad:?}");
+}
+
+#[test]
+fn pull_request_test_merge_accepts_base_first_parent_advance_and_rejects_invalid_parents() {
+  let dir = Dir::new("pr-test-merge-base-advance");
+  let work = repository(&dir.0);
+  let old_base = commit_file(&work, "base0.txt", "base0");
+  let event_base = commit_file(&work, "base1.txt", "base1");
+
+  // Create PR branch off event_base.
+  git(&work, &["checkout", "-q", "-b", "pr-topic"]);
+  let pr_head = commit_file(&work, "pr.txt", "pr");
+  let other_head = commit_file(&work, "other-pr.txt", "other-pr");
+
+  // Advance main continuously past event_base (Issue #108 race: 24bbbbda -> 346efc9d).
+  git(&work, &["checkout", "-q", "main"]);
+  let main_mid = commit_file(&work, "main2.txt", "main2");
+  let new_main = commit_file(&work, "main3.txt", "main3");
+  let _ = main_mid;
+
+  // Diverged unrelated branch starting from old_base (does not have event_base on its first-parent chain).
+  git(&work, &["checkout", "-q", "-b", "unrelated", &old_base]);
+  let unrelated_tip = commit_file(&work, "unrelated.txt", "unrelated");
+  // Merge where event_base is only a 2nd parent (NOT on first-parent chain of fake_main).
+  let fake_main = commit_with(&work, &[&unrelated_tip, &event_base]);
+
+  // 1. Issue #108 reproduction: synthetic test merge has parents [new_main, pr_head], event has stale event_base.
+  let advanced_merge = commit_with(&work, &[&new_main, &pr_head]);
+  git(&work, &["checkout", "-q", "--detach", &advanced_merge]);
+  let ok_advanced = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &pr_head], &[]);
+  assert!(ok_advanced.success, "Issue #108 base first-parent advance must pass: {ok_advanced:?}");
+
+  // 2. Normal case: exact match [event_base, pr_head].
+  let exact_merge = commit_with(&work, &[&event_base, &pr_head]);
+  git(&work, &["checkout", "-q", "--detach", &exact_merge]);
+  let ok_exact = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &pr_head], &[]);
+  assert!(ok_exact.success, "exact [event_base, pr_head] must pass: {ok_exact:?}");
+
+  // 3. Negative control: PR head mismatch must fail closed even when base advanced validly.
+  git(&work, &["checkout", "-q", "--detach", &advanced_merge]);
+  let bad_head = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &other_head], &[]);
+  assert!(!bad_head.success, "mismatched PR head must fail closed: {bad_head:?}");
+  assert!(
+    bad_head.stdout.contains(&format!("actual_base={new_main}"))
+      && bad_head.stdout.contains(&format!("event_base={event_base}"))
+      && bad_head.stdout.contains(&format!("event_head={other_head}")),
+    "diagnostic must include actual_base, event_base, event_head: {bad_head:?}"
+  );
+
+  // 4. Negative control: regression to older main (old_base is ancestor of event_base, not descendant).
+  let regressed_merge = commit_with(&work, &[&old_base, &pr_head]);
+  git(&work, &["checkout", "-q", "--detach", &regressed_merge]);
+  let bad_regressed = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &pr_head], &[]);
+  assert!(!bad_regressed.success, "regressed base must fail closed: {bad_regressed:?}");
+
+  // 5. Negative control: unrelated branch as 1st parent.
+  let unrelated_merge = commit_with(&work, &[&unrelated_tip, &pr_head]);
+  git(&work, &["checkout", "-q", "--detach", &unrelated_merge]);
+  let bad_unrelated = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &pr_head], &[]);
+  assert!(!bad_unrelated.success, "unrelated 1st parent must fail closed: {bad_unrelated:?}");
+
+  // 6. Negative control: event_base only reachable via 2nd parent of actual_base (not first-parent chain).
+  let second_parent_base_merge = commit_with(&work, &[&fake_main, &pr_head]);
+  git(&work, &["checkout", "-q", "--detach", &second_parent_base_merge]);
+  let bad_second_parent = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &pr_head], &[]);
+  assert!(!bad_second_parent.success, "base only on 2nd-parent chain must fail closed: {bad_second_parent:?}");
+
+  // 7. Negative control: 1 parent (non-merge) and 3 parents (octopus merge) must both fail closed.
+  git(&work, &["checkout", "-q", "--detach", &pr_head]);
+  let bad_single = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &pr_head], &[]);
+  assert!(!bad_single.success, "1-parent commit must fail closed: {bad_single:?}");
+
+  let octopus = commit_with(&work, &[&new_main, &pr_head, &other_head]);
+  git(&work, &["checkout", "-q", "--detach", &octopus]);
+  let bad_octopus = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &pr_head], &[]);
+  assert!(!bad_octopus.success, "3-parent octopus commit must fail closed: {bad_octopus:?}");
 }
 
 #[test]

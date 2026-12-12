@@ -134,7 +134,7 @@ impl WorkflowCiDriver {
   fn check_checkout(&mut self, header: &[String], first_parents: &[String], base: &str, head: &str, commit: &str) {
     let header = header.join("\n");
     let first_parents = first_parents.join("\n");
-    self.test_merge_ok = test_merge(header.as_bytes(), base.as_bytes(), head.as_bytes());
+    self.test_merge_ok = test_merge(header.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.as_bytes());
     self.group_head_ok = merge_group_head(commit.as_bytes(), head.as_bytes());
     self.group_first_parent_ok =
       merge_group_first_parent(commit.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.as_bytes());

@@ -16,8 +16,9 @@ GitHub Actions の workflow の判断（`fraktory_tool_decision::workflow`）の
 | `evaluatedNeedsTruthyEntry`、`skippedNeedsNoTruthyEntry`、`subscribedValidRuns` | `evaluatedNeedsTruthyEntry` |
 | `operatorsKeepTheirMeaning` | `notIsBool`、`andKeepsAnOperand`、`orKeepsAnOperand`、`equalIsSame`、`notEqualIsNotSame` |
 | `undefinedIsNotNull` | `undefinedIsNotNull` |
-| `testMergeNeedsBaseThenHead`、`matchingTestMergePasses` | `testMergeNeedsBaseAndHead`（base と head が空でないことまで。親の読み方は証明しない） |
+| `testMergeNeedsBaseThenHead`、`matchingTestMergePasses` | `testMergeNeedsBaseAndHead`、`baseMatchesRequiresExactOrFirstParentChain`（base と head が空でないことと、第 1 親の直接一致または第 1 親連鎖一致の双方向 `iff` まで。親の行の読み方は MBT・proptest・`xtask/tests/ci.rs` で確かめる） |
 | `groupHeadNeedsSameCommit` | `groupHeadNeedsSameCommit` |
+| `groupFirstParentNeedsBaseInChain` | `groupFirstParentNeedsBaseInChain` |
 | `leanNoBaseRuns`、`leanOtherEventsRun` | `leanNoBaseRuns` |
 | `leanSkipNeedsNoRelevantChange` | `leanSkipNeedsNoRelevantChange` |
 | `leanUnchangedSkips` | `leanUnchangedSkips` |
@@ -278,9 +279,52 @@ theorem equal_range_spec (text : Slice Std.U8) (start «end» : Std.Usize) (expe
   step*
 
 @[step]
-theorem next_count_spec (header : Slice Std.U8) (start «end» parents : Std.Usize) (base head : Slice Std.U8)
-    (_hp : parents.val < 3) :
-    next_count header start «end» parents base head ⦃ c => c.val ≤ 3 ⦄ := by
+theorem equal_ranges_loop_spec (left : Slice Std.U8) (left_start : Std.Usize)
+    (right : Slice Std.U8) (right_start len index : Std.Usize)
+    (_hl : left_start.val + len.val ≤ left.length)
+    (_hr : right_start.val + len.val ≤ right.length) :
+    equal_ranges_loop left left_start right right_start len index ⦃ _ => True ⦄ := by
+  unfold equal_ranges_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => len.val + 1 - i.val) (fun (_ : Std.Usize) => True)
+  · intro i _
+    unfold equal_ranges_loop.body
+    step*
+  · trivial
+
+@[step]
+theorem equal_ranges_spec (left : Slice Std.U8) (left_start left_end : Std.Usize)
+    (right : Slice Std.U8) (right_start right_end : Std.Usize) :
+    equal_ranges left left_start left_end right right_start right_end ⦃ _ => True ⦄ := by
+  unfold equal_ranges
+  step*
+
+theorem contains_line_loop_no_panic (lines target : Slice Std.U8) (start : Std.Usize)
+    (hs : start.val ≤ lines.length) :
+    contains_line_loop lines target start ⦃ _ => True ⦄ := by
+  unfold contains_line_loop
+  apply loop.spec_decr_nat (fun (s : Std.Usize) => lines.length + 1 - s.val)
+    (fun (s : Std.Usize) => s.val ≤ lines.length)
+  · intro s hs'
+    unfold contains_line_loop.body
+    step*
+  · exact hs
+
+@[step]
+theorem contains_line_no_panic (lines target : Slice Std.U8) :
+    contains_line lines target ⦃ _ => True ⦄ :=
+  contains_line_loop_no_panic lines target 0#usize (by simp)
+
+@[step]
+theorem base_matches_no_panic (header : Slice Std.U8) (field_start field_end : Std.Usize)
+    (base base_first_parents : Slice Std.U8) :
+    base_matches header field_start field_end base base_first_parents ⦃ _ => True ⦄ := by
+  unfold base_matches
+  step*
+
+@[step]
+theorem next_count_spec (header : Slice Std.U8) (start «end» parents : Std.Usize)
+    (base head base_first_parents : Slice Std.U8) (_hp : parents.val < 3) :
+    next_count header start «end» parents base head base_first_parents ⦃ c => c.val ≤ 3 ⦄ := by
   unfold next_count
   step*
   split
@@ -290,9 +334,9 @@ theorem next_count_spec (header : Slice Std.U8) (start «end» parents : Std.Usi
     · simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
       scalar_tac
 
-theorem parent_count_loop_spec (header base head : Slice Std.U8) (parents start : Std.Usize)
+theorem parent_count_loop_spec (header base head base_first_parents : Slice Std.U8) (parents start : Std.Usize)
     (hp : parents.val ≤ 3) (hs : start.val ≤ header.length) :
-    parent_count_loop header base head parents start ⦃ _ => True ⦄ := by
+    parent_count_loop header base head base_first_parents parents start ⦃ _ => True ⦄ := by
   unfold parent_count_loop
   apply loop.spec_decr_nat (fun (p : Std.Usize × Std.Usize) => header.length + 1 - p.2.val)
     (fun (p : Std.Usize × Std.Usize) => p.1.val ≤ 3 ∧ p.2.val ≤ header.length)
@@ -306,15 +350,15 @@ theorem parent_count_loop_spec (header base head : Slice Std.U8) (parents start 
   · exact ⟨hp, hs⟩
 
 @[step]
-theorem parent_count_spec (header base head : Slice Std.U8) :
-    parent_count header base head ⦃ _ => True ⦄ :=
-  parent_count_loop_spec header base head 0#usize 0#usize (by simp) (by simp)
+theorem parent_count_spec (header base head base_first_parents : Slice Std.U8) :
+    parent_count header base head base_first_parents ⦃ _ => True ⦄ :=
+  parent_count_loop_spec header base head base_first_parents 0#usize 0#usize (by simp) (by simp)
 
 /-- `test_merge` は panic せず、テストマージと認めるのは base と head がどちらも空でないときだけ。
 
 Quint: `models/tooling/workflow_ci.qnt` の `testMergeNeedsBaseThenHead`（base と head が空でないことの部分） -/
-theorem testMergeNeedsBaseAndHead (header base head : Slice Std.U8) :
-    test_merge header base head ⦃ b => b = true → base.length ≠ 0 ∧ head.length ≠ 0 ⦄ := by
+theorem testMergeNeedsBaseAndHead (header base head base_first_parents : Slice Std.U8) :
+    test_merge header base head base_first_parents ⦃ b => b = true → base.length ≠ 0 ∧ head.length ≠ 0 ⦄ := by
   unfold test_merge
   step*
 
@@ -1563,6 +1607,196 @@ private theorem contains_line_spec (lines target : Slice Std.U8) :
       b = true ↔ ContainsLine lines.val target.val ⦄ :=
   contains_line_loop_spec lines target 0#usize (by simp) (Or.inl rfl)
     (by rintro ⟨s, _, hlt, _⟩; exact Nat.not_lt_zero s hlt)
+
+/-- 2 つのスライス区間 `left[ls..le)` と `right[rs..re)` のバイト列が等しい。 -/
+private def RangesEqual (left : List Std.U8) (ls le : Nat) (right : List Std.U8) (rs re : Nat) : Prop :=
+  ls ≤ le ∧ le ≤ left.length ∧ rs ≤ re ∧ re ≤ right.length ∧ le - ls = re - rs ∧
+    ∀ k (_hk : k < le - ls), ∃ (hl : ls + k < left.length) (hr : rs + k < right.length),
+      left[ls + k]'hl = right[rs + k]'hr
+
+private theorem equal_ranges_loop_exact_spec (left : Slice Std.U8) (left_start : Std.Usize)
+    (right : Slice Std.U8) (right_start len index : Std.Usize)
+    (hl : left_start.val + len.val ≤ left.length) (hr : right_start.val + len.val ≤ right.length)
+    (hi : index.val ≤ len.val)
+    (hpre : ∀ k (_hk : k < index.val), ∃ (hlk : left_start.val + k < left.length)
+      (hrk : right_start.val + k < right.length), left.val[left_start.val + k]'hlk = right.val[right_start.val + k]'hrk) :
+    workflow.checkout.equal_ranges_loop left left_start right right_start len index ⦃ b =>
+      b = true ↔ ∀ k (_hk : k < len.val), ∃ (hlk : left_start.val + k < left.length)
+        (hrk : right_start.val + k < right.length), left.val[left_start.val + k]'hlk = right.val[right_start.val + k]'hrk ⦄ := by
+  unfold workflow.checkout.equal_ranges_loop
+  apply loop.spec_decr_nat (fun (i : Std.Usize) => len.val - i.val)
+    (fun (i : Std.Usize) => i.val ≤ len.val ∧
+      ∀ k (_hk : k < i.val), ∃ (hlk : left_start.val + k < left.length)
+        (hrk : right_start.val + k < right.length), left.val[left_start.val + k]'hlk = right.val[right_start.val + k]'hrk)
+  · rintro i ⟨hi', hipre⟩
+    unfold workflow.checkout.equal_ranges_loop.body
+    split
+    · rename_i hlt
+      step as ⟨ li, hli ⟩
+      step as ⟨ x, hx ⟩
+      step as ⟨ ri, hri ⟩
+      step as ⟨ y, hy ⟩
+      split
+      · rename_i hne
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro hall
+        have ⟨hlk, hrk, heq⟩ := hall i.val (by scalar_tac)
+        have hx' : left.val[left_start.val + i.val]'hlk = x := by
+          simpa [hli] using hx.symm
+        have hy' : right.val[right_start.val + i.val]'hrk = y := by
+          simpa [hri] using hy.symm
+        have hxy : x = y := by rw [← hx', ← hy', heq]
+        simp [hxy] at hne
+      · rename_i hxy
+        have hxy' : x = y := UScalar.eq_of_val_eq (by simpa using hxy)
+        step as ⟨ i', hi'1 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro k hk
+        by_cases hki : k < i.val
+        · exact hipre k hki
+        · have hkeq : k = i.val := by scalar_tac
+          subst hkeq
+          refine ⟨by scalar_tac, by scalar_tac, ?_⟩
+          have hx' : left.val[left_start.val + i.val]'(by scalar_tac) = x := by
+            simpa [hli] using hx.symm
+          have hy' : right.val[right_start.val + i.val]'(by scalar_tac) = y := by
+            simpa [hri] using hy.symm
+          rw [hx', hxy', ← hy']
+    · rename_i hge
+      have hil : i.val = len.val := by scalar_tac
+      simp only [WP.spec_ok, true_iff]
+      intro k hk
+      exact hipre k (by scalar_tac)
+  · exact ⟨hi, hpre⟩
+
+private theorem equal_ranges_exact_spec (left : Slice Std.U8) (left_start left_end : Std.Usize)
+    (right : Slice Std.U8) (right_start right_end : Std.Usize) :
+    workflow.checkout.equal_ranges left left_start left_end right right_start right_end ⦃ b =>
+      b = true ↔ RangesEqual left.val left_start.val left_end.val right.val right_start.val right_end.val ⦄ := by
+  unfold workflow.checkout.equal_ranges RangesEqual
+  dsimp only
+  split
+  · rename_i hgt1
+    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+    intro h
+    exact absurd h.1 (by scalar_tac)
+  · rename_i hle1
+    split
+    · rename_i hgt2
+      simp only [WP.spec_ok, reduceCtorEq, false_iff]
+      intro h
+      exact absurd h.2.1 (by scalar_tac)
+    · rename_i hle2
+      split
+      · rename_i hgt3
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro h
+        exact absurd h.2.2.1 (by scalar_tac)
+      · rename_i hle3
+        split
+        · rename_i hgt4
+          simp only [WP.spec_ok, reduceCtorEq, false_iff]
+          intro h
+          exact absurd h.2.2.2.1 (by scalar_tac)
+        · rename_i hle4
+          step as ⟨ len, hlen ⟩
+          step as ⟨ rlen, hrlen ⟩
+          split
+          · rename_i hne_len
+            simp only [WP.spec_ok, reduceCtorEq, false_iff]
+            intro h
+            have heq_len : rlen = len := by
+              apply UScalar.eq_of_val_eq
+              have h1 : len.val = left_end.val - left_start.val := hlen
+              have h2 : rlen.val = right_end.val - right_start.val := hrlen
+              have h3 : left_end.val - left_start.val = right_end.val - right_start.val := h.2.2.2.2.1
+              scalar_tac
+            simp [heq_len] at hne_len
+          · rename_i heq_len
+            have hlen_eq : left_end.val - left_start.val = right_end.val - right_start.val := by
+              simp only [bne_iff_ne, ne_eq, not_not] at heq_len
+              have h1 := congrArg UScalar.val heq_len
+              scalar_tac
+            have hlfit : left_start.val + len.val ≤ left.length := by scalar_tac
+            have hrfit : right_start.val + len.val ≤ right.length := by scalar_tac
+            step with (equal_ranges_loop_exact_spec left left_start right right_start len 0#usize hlfit hrfit (by simp)
+              (fun _ hk => False.elim (Nat.not_lt_zero _ hk))) as ⟨ b, hb ⟩
+            constructor
+            · intro hbt
+              refine ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac, hlen_eq, ?_⟩
+              intro k hk
+              exact (hb.mp hbt) k (by scalar_tac)
+            · intro h
+              apply hb.mpr
+              intro k hk
+              exact h.2.2.2.2.2 k (by scalar_tac)
+
+/-- `base_matches` は panic せず、第 1 親の範囲が空でなく（`field_start < field_end`）、かつ `base` に直接一致するか
+`base_first_parents` が空でなくその先頭行が第 1 親に一致しさらに `base` が `base_first_parents` の行として含まれるとき、
+またそのときに限り `true` を返す。
+
+Quint: `models/tooling/workflow_ci.qnt` の `testMergeNeedsBaseThenHead`・`matchingTestMergePasses`（第 1 親判定） -/
+theorem baseMatchesRequiresExactOrFirstParentChain (header : Slice Std.U8) (field_start field_end : Std.Usize)
+    (base base_first_parents : Slice Std.U8) :
+    workflow.checkout.base_matches header field_start field_end base base_first_parents ⦃ b =>
+      b = true ↔ field_start.val < field_end.val ∧
+        ((field_start.val ≤ field_end.val ∧ field_end.val ≤ header.length ∧
+            field_end.val - field_start.val = base.length ∧
+            ∀ k (hk : k < base.length), ∃ (ht : field_start.val + k < header.length),
+              header.val[field_start.val + k]'ht = base.val[k]'hk) ∨
+          (base_first_parents.length ≠ 0 ∧
+            ∃ first_end, Gate.IsLineEnd base_first_parents.val 0 first_end ∧
+              RangesEqual header.val field_start.val field_end.val base_first_parents.val 0 first_end ∧
+              ContainsLine base_first_parents.val base.val)) ⦄ := by
+  unfold workflow.checkout.base_matches
+  split
+  · rename_i hge
+    simp only [WP.spec_ok, reduceCtorEq, false_iff]
+    intro h
+    exact absurd h.1 (by scalar_tac)
+  · rename_i hlt
+    have hlt' : field_start.val < field_end.val := by scalar_tac
+    step with (equal_range_exact_spec header field_start field_end base) as ⟨ b0, hb0 ⟩
+    split
+    · rename_i hb0t
+      simp only [WP.spec_ok, true_iff]
+      exact ⟨hlt', Or.inl (hb0.mp hb0t)⟩
+    · rename_i hb0f
+      have hnot_exact : ¬ (field_start.val ≤ field_end.val ∧ field_end.val ≤ header.length ∧
+          field_end.val - field_start.val = base.length ∧
+          ∀ k (hk : k < base.length), ∃ (ht : field_start.val + k < header.length),
+            header.val[field_start.val + k]'ht = base.val[k]'hk) :=
+        fun h => hb0f (hb0.mpr h)
+      step as ⟨ b1, hb1 ⟩
+      split
+      · rename_i hb1t
+        simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        intro h
+        rcases h.2 with hexact | ⟨hne, _⟩
+        · exact hnot_exact hexact
+        · exact hne (by scalar_tac)
+      · rename_i hb1f
+        have hbfp_ne : base_first_parents.length ≠ 0 := by scalar_tac
+        step with (Gate.line_end_exact_spec base_first_parents 0#usize (by simp)) as ⟨ first_end, hfe ⟩
+        step with (equal_ranges_exact_spec header field_start field_end base_first_parents 0#usize first_end) as ⟨ b2, hb2 ⟩
+        split
+        · rename_i hb2t
+          step with (contains_line_spec base_first_parents base) as ⟨ b3, hb3 ⟩
+          constructor
+          · intro hb3t
+            exact ⟨hlt', Or.inr ⟨hbfp_ne, first_end.val, hfe, hb2.mp hb2t, hb3.mp hb3t⟩⟩
+          · intro h
+            rcases h.2 with hexact | ⟨_, _, _, _, hcl⟩
+            · exact absurd hexact hnot_exact
+            · exact hb3.mpr hcl
+        · rename_i hb2f
+          simp only [WP.spec_ok, reduceCtorEq, false_iff]
+          intro h
+          rcases h.2 with hexact | ⟨_, fe', hfe', hreq, _⟩
+          · exact hnot_exact hexact
+          · have hfe_eq : fe' = first_end.val := is_line_end_unique base_first_parents.val 0 fe' first_end.val hfe' hfe
+            subst hfe_eq
+            exact hb2f (hb2.mpr hreq)
 
 /-- `merge_group_first_parent` は panic せず、base と head がどちらも空でなく checkout が head と一致し、かつ `first_parents` の改行区切り行として `base` が含まれるとき、またそのときに限り `true` を返す。
 

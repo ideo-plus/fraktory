@@ -135,10 +135,26 @@ fn checkout(pull_request: bool, base: &str, head: &str) -> Result<bool, String> 
   let parents = parents(&header.text);
   println!("Checkout SHA: {}\nCheckout parents:\n{parents}\nEvent base SHA: {base}\nEvent head SHA: {head}", sha.text);
   if pull_request {
-    if test_merge(header.text.as_bytes(), base.as_bytes(), head.as_bytes()) {
+    let actual_base = parents.lines().next().unwrap_or("");
+    let base_first_parents = if base.is_empty() || head.is_empty() || actual_base.is_empty() || actual_base == base {
+      String::new()
+    } else {
+      let rev_list = command::stdout("git", &["rev-list", "--first-parent", actual_base]);
+      if rev_list.success {
+        rev_list.text
+      } else {
+        String::new()
+      }
+    };
+    if test_merge(header.text.as_bytes(), base.as_bytes(), head.as_bytes(), base_first_parents.as_bytes()) {
       return Ok(true);
     }
-    println!("::error::The checkout is not a test merge of the event base and head.");
+    println!(
+      "::error::The checkout is not a test merge of the event base and head (actual_base={}, event_base={}, event_head={}).",
+      or_missing(actual_base),
+      or_missing(base),
+      or_missing(head),
+    );
   } else {
     if !merge_group_head(sha.text.as_bytes(), head.as_bytes()) {
       println!("::error::The checkout is not the merge group head.");

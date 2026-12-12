@@ -13926,7 +13926,7 @@ def workflow.checkout.PARENT : Slice Std.U8 :=
 def workflow.checkout.PARENT_LEN : Std.Usize := 7#usize
 
 /-- [fraktory_tool_decision::workflow::checkout::starts_with_parent]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 100:0-102:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 133:0-135:1 -/
 def workflow.checkout.starts_with_parent
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -13940,7 +13940,7 @@ def workflow.checkout.starts_with_parent
   else ok false
 
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 132:2-139:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 165:2-172:1 -/
 @[rust_loop_body]
 def workflow.checkout.equal_range_loop.body
   (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
@@ -13960,7 +13960,7 @@ def workflow.checkout.equal_range_loop.body
   else ok (done true)
 
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 132:2-139:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 165:2-172:1 -/
 @[rust_loop]
 def workflow.checkout.equal_range_loop
   (text : Slice Std.U8) (start : Std.Usize) (expected : Slice Std.U8)
@@ -13973,7 +13973,7 @@ def workflow.checkout.equal_range_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::equal_range]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 127:0-139:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 160:0-172:1 -/
 def workflow.checkout.equal_range
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (expected : Slice Std.U8) :
@@ -13993,14 +13993,14 @@ def workflow.checkout.equal_range
       else workflow.checkout.equal_range_loop text start expected 0#usize
 
 /-- [fraktory_tool_decision::workflow::checkout::blank]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 104:0-106:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 137:0-139:1 -/
 def workflow.checkout.blank (byte : Std.U8) : Result Bool := do
   if byte = 32#u8
   then ok true
   else ok (byte = 9#u8)
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 120:2-122:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 153:2-155:3 -/
 @[rust_loop_body]
 def workflow.checkout.field_end_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -14021,7 +14021,7 @@ def workflow.checkout.field_end_loop.body
   else ok (done index)
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 120:2-122:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 153:2-155:3 -/
 @[rust_loop]
 def workflow.checkout.field_end_loop
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -14032,7 +14032,7 @@ def workflow.checkout.field_end_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::field_end]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 118:0-124:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 151:0-157:1 -/
 @[reducible]
 def workflow.checkout.field_end
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -14041,7 +14041,7 @@ def workflow.checkout.field_end
   workflow.checkout.field_end_loop text «end» start
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 111:2-113:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 144:2-146:3 -/
 @[rust_loop_body]
 def workflow.checkout.skip_blanks_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -14062,7 +14062,7 @@ def workflow.checkout.skip_blanks_loop.body
   else ok (done index)
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 111:2-113:3 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 144:2-146:3 -/
 @[rust_loop]
 def workflow.checkout.skip_blanks_loop
   (text : Slice Std.U8) («end» : Std.Usize) (index : Std.Usize) :
@@ -14073,7 +14073,7 @@ def workflow.checkout.skip_blanks_loop
     index
 
 /-- [fraktory_tool_decision::workflow::checkout::skip_blanks]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 109:0-115:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 142:0-148:1 -/
 @[reducible]
 def workflow.checkout.skip_blanks
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -14081,111 +14081,70 @@ def workflow.checkout.skip_blanks
   := do
   workflow.checkout.skip_blanks_loop text «end» start
 
-/-- [fraktory_tool_decision::workflow::checkout::next_count]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 47:0-62:1 -/
-def workflow.checkout.next_count
-  (header : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
-  (parents : Std.Usize) (base : Slice Std.U8) (head : Slice Std.U8) :
-  Result Std.Usize
-  := do
-  let field_start ← workflow.checkout.skip_blanks header start «end»
-  let field_end ← workflow.checkout.field_end header field_start «end»
-  let «matches» ←
-    if parents = 0#usize
-    then workflow.checkout.equal_range header field_start field_end base
-    else
-      if parents = 1#usize
-      then workflow.checkout.equal_range header field_start field_end head
-      else ok false
-  if «matches»
-  then parents + 1#usize
-  else ok 3#usize
-
-/-- [fraktory_tool_decision::workflow::checkout::parent_count]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 29:2-43:1 -/
+/-- [fraktory_tool_decision::workflow::checkout::equal_ranges]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 191:2-198:1 -/
 @[rust_loop_body]
-def workflow.checkout.parent_count_loop.body
-  (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
-  (parents : Std.Usize) (start : Std.Usize) :
-  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+def workflow.checkout.equal_ranges_loop.body
+  (left : Slice Std.U8) (left_start : Std.Usize) (right : Slice Std.U8)
+  (right_start : Std.Usize) (len : Std.Usize) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
   := do
-  let i := Slice.len header
-  if start < i
+  if index < len
   then
-    if parents < 3#usize
-    then
-      let «end» ← gate.bytes.line_end header start
-      if «end» = start
-      then ok (done parents)
-      else
-        let b ← workflow.checkout.starts_with_parent header start «end»
-        let parents1 ←
-          if b
-          then
-            do
-            let i1 ← start + workflow.checkout.PARENT_LEN
-            workflow.checkout.next_count header i1 «end» parents base head
-          else ok parents
-        let i1 := Slice.len header
-        if «end» >= i1
-        then ok (done parents1)
-        else let start1 ← «end» + 1#usize
-             ok (cont (parents1, start1))
-    else ok (done parents)
-  else ok (done parents)
+    let i ← left_start + index
+    let i1 ← Slice.index_usize left i
+    let i2 ← right_start + index
+    let i3 ← Slice.index_usize right i2
+    if i1 != i3
+    then ok (done false)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else ok (done true)
 
-/-- [fraktory_tool_decision::workflow::checkout::parent_count]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 29:2-43:1 -/
+/-- [fraktory_tool_decision::workflow::checkout::equal_ranges]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 191:2-198:1 -/
 @[rust_loop]
-def workflow.checkout.parent_count_loop
-  (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
-  (parents : Std.Usize) (start : Std.Usize) :
-  Result Std.Usize
-  := do
-  loop
-    (fun (parents1, start1) => workflow.checkout.parent_count_loop.body header
-      base head parents1 start1)
-    (parents, start)
-
-/-- [fraktory_tool_decision::workflow::checkout::parent_count]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 26:0-43:1 -/
-@[reducible]
-def workflow.checkout.parent_count
-  (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8) :
-  Result Std.Usize
-  := do
-  workflow.checkout.parent_count_loop header base head 0#usize 0#usize
-
-/-- [fraktory_tool_decision::workflow::checkout::test_merge]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 17:0-22:1
-    Visibility: public -/
-def workflow.checkout.test_merge
-  (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8) :
+def workflow.checkout.equal_ranges_loop
+  (left : Slice Std.U8) (left_start : Std.Usize) (right : Slice Std.U8)
+  (right_start : Std.Usize) (len : Std.Usize) (index : Std.Usize) :
   Result Bool
   := do
-  let b ← core.slice.Slice.is_empty base
-  if b
+  loop
+    (fun index1 => workflow.checkout.equal_ranges_loop.body left left_start
+      right right_start len index1)
+    index
+
+/-- [fraktory_tool_decision::workflow::checkout::equal_ranges]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 175:0-198:1 -/
+def workflow.checkout.equal_ranges
+  (left : Slice Std.U8) (left_start : Std.Usize) (left_end : Std.Usize)
+  (right : Slice Std.U8) (right_start : Std.Usize) (right_end : Std.Usize) :
+  Result Bool
+  := do
+  if left_start > left_end
   then ok false
   else
-    let b1 ← core.slice.Slice.is_empty head
-    if b1
+    let i := Slice.len left
+    if left_end > i
     then ok false
     else
-      let i ← workflow.checkout.parent_count header base head
-      ok (i = 2#usize)
-
-/-- [fraktory_tool_decision::workflow::checkout::merge_group_head]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 67:0-69:1
-    Visibility: public -/
-def workflow.checkout.merge_group_head
-  (checkout : Slice Std.U8) (head : Slice Std.U8) : Result Bool := do
-  let b ← core.slice.Slice.is_empty head
-  if b
-  then ok false
-  else workflow.bytes.equal checkout head
+      if right_start > right_end
+      then ok false
+      else
+        let i1 := Slice.len right
+        if right_end > i1
+        then ok false
+        else
+          let len ← left_end - left_start
+          let i2 ← right_end - right_start
+          if i2 != len
+          then ok false
+          else
+            workflow.checkout.equal_ranges_loop left left_start right
+              right_start len 0#usize
 
 /-- [fraktory_tool_decision::workflow::checkout::contains_line]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 87:2-98:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 120:2-131:1 -/
 @[rust_loop_body]
 def workflow.checkout.contains_line_loop.body
   (lines : Slice Std.U8) (target : Slice Std.U8) (start : Std.Usize) :
@@ -14207,7 +14166,7 @@ def workflow.checkout.contains_line_loop.body
   else ok (done false)
 
 /-- [fraktory_tool_decision::workflow::checkout::contains_line]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 87:2-98:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 120:2-131:1 -/
 @[rust_loop]
 def workflow.checkout.contains_line_loop
   (lines : Slice Std.U8) (target : Slice Std.U8) (start : Std.Usize) :
@@ -14219,14 +14178,153 @@ def workflow.checkout.contains_line_loop
     start
 
 /-- [fraktory_tool_decision::workflow::checkout::contains_line]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 85:0-98:1 -/
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 118:0-131:1 -/
 @[reducible]
 def workflow.checkout.contains_line
   (lines : Slice Std.U8) (target : Slice Std.U8) : Result Bool := do
   workflow.checkout.contains_line_loop lines target 0#usize
 
+/-- [fraktory_tool_decision::workflow::checkout::base_matches]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 76:0-95:1 -/
+def workflow.checkout.base_matches
+  (header : Slice Std.U8) (field_start : Std.Usize) (field_end : Std.Usize)
+  (base : Slice Std.U8) (base_first_parents : Slice Std.U8) :
+  Result Bool
+  := do
+  if field_start >= field_end
+  then ok false
+  else
+    let b ← workflow.checkout.equal_range header field_start field_end base
+    if b
+    then ok true
+    else
+      let b1 ← core.slice.Slice.is_empty base_first_parents
+      if b1
+      then ok false
+      else
+        let first_end ← gate.bytes.line_end base_first_parents 0#usize
+        let b2 ←
+          workflow.checkout.equal_ranges header field_start field_end
+            base_first_parents 0#usize first_end
+        if b2
+        then workflow.checkout.contains_line base_first_parents base
+        else ok false
+
+/-- [fraktory_tool_decision::workflow::checkout::next_count]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 49:0-72:1 -/
+def workflow.checkout.next_count
+  (header : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (parents : Std.Usize) (base : Slice Std.U8) (head : Slice Std.U8)
+  (base_first_parents : Slice Std.U8) :
+  Result Std.Usize
+  := do
+  let field_start ← workflow.checkout.skip_blanks header start «end»
+  let field_end ← workflow.checkout.field_end header field_start «end»
+  let «matches» ←
+    if parents = 0#usize
+    then
+      workflow.checkout.base_matches header field_start field_end base
+        base_first_parents
+    else
+      if parents = 1#usize
+      then workflow.checkout.equal_range header field_start field_end head
+      else ok false
+  if «matches»
+  then parents + 1#usize
+  else ok 3#usize
+
+/-- [fraktory_tool_decision::workflow::checkout::parent_count]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 31:2-45:1 -/
+@[rust_loop_body]
+def workflow.checkout.parent_count_loop.body
+  (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
+  (base_first_parents : Slice Std.U8) (parents : Std.Usize) (start : Std.Usize)
+  :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  let i := Slice.len header
+  if start < i
+  then
+    if parents < 3#usize
+    then
+      let «end» ← gate.bytes.line_end header start
+      if «end» = start
+      then ok (done parents)
+      else
+        let b ← workflow.checkout.starts_with_parent header start «end»
+        let parents1 ←
+          if b
+          then
+            do
+            let i1 ← start + workflow.checkout.PARENT_LEN
+            workflow.checkout.next_count header i1 «end» parents base head
+              base_first_parents
+          else ok parents
+        let i1 := Slice.len header
+        if «end» >= i1
+        then ok (done parents1)
+        else let start1 ← «end» + 1#usize
+             ok (cont (parents1, start1))
+    else ok (done parents)
+  else ok (done parents)
+
+/-- [fraktory_tool_decision::workflow::checkout::parent_count]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 31:2-45:1 -/
+@[rust_loop]
+def workflow.checkout.parent_count_loop
+  (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
+  (base_first_parents : Slice Std.U8) (parents : Std.Usize) (start : Std.Usize)
+  :
+  Result Std.Usize
+  := do
+  loop
+    (fun (parents1, start1) => workflow.checkout.parent_count_loop.body header
+      base head base_first_parents parents1 start1)
+    (parents, start)
+
+/-- [fraktory_tool_decision::workflow::checkout::parent_count]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 28:0-45:1 -/
+@[reducible]
+def workflow.checkout.parent_count
+  (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
+  (base_first_parents : Slice Std.U8) :
+  Result Std.Usize
+  := do
+  workflow.checkout.parent_count_loop header base head base_first_parents
+    0#usize 0#usize
+
+/-- [fraktory_tool_decision::workflow::checkout::test_merge]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 19:0-24:1
+    Visibility: public -/
+def workflow.checkout.test_merge
+  (header : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
+  (base_first_parents : Slice Std.U8) :
+  Result Bool
+  := do
+  let b ← core.slice.Slice.is_empty base
+  if b
+  then ok false
+  else
+    let b1 ← core.slice.Slice.is_empty head
+    if b1
+    then ok false
+    else
+      let i ←
+        workflow.checkout.parent_count header base head base_first_parents
+      ok (i = 2#usize)
+
+/-- [fraktory_tool_decision::workflow::checkout::merge_group_head]:
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 100:0-102:1
+    Visibility: public -/
+def workflow.checkout.merge_group_head
+  (checkout : Slice Std.U8) (head : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty head
+  if b
+  then ok false
+  else workflow.bytes.equal checkout head
+
 /-- [fraktory_tool_decision::workflow::checkout::merge_group_first_parent]:
-    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 77:0-82:1
+    Source: 'crates/fraktory-tool-decision/src/workflow/checkout.rs', lines 110:0-115:1
     Visibility: public -/
 def workflow.checkout.merge_group_first_parent
   (checkout : Slice Std.U8) (base : Slice Std.U8) (head : Slice Std.U8)
