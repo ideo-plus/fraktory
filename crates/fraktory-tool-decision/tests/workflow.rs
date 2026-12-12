@@ -181,13 +181,45 @@ fn an_arena_over_the_capacity_is_not_evaluated() {
 
 #[test]
 fn a_test_merge_has_the_base_then_the_head() {
+  let on_base = |header: &[u8], base: &[u8], head: &[u8]| test_merge(header, base, head, b"B", b"B", b"B");
   let header = "tree t\nparent B\nparent H\nauthor a\n\nparent X\n";
-  assert!(test_merge(header.as_bytes(), b"B", b"H"));
-  assert!(!test_merge(header.as_bytes(), b"H", b"B"));
-  assert!(!test_merge(header.as_bytes(), b"", b"H"));
-  assert!(!test_merge(b"tree t\nparent B\nparent H\nparent X\n", b"B", b"H"));
-  assert!(!test_merge(b"tree t\nparent B\n\nparent H\n", b"B", b"H"));
-  assert!(test_merge(b"parent  B\nparent H x", b"B", b"H"));
+  assert!(on_base(header.as_bytes(), b"B", b"H"));
+  assert!(!on_base(header.as_bytes(), b"H", b"B"));
+  assert!(!on_base(header.as_bytes(), b"", b"H"));
+  assert!(!on_base(b"tree t\nparent B\nparent H\nparent X\n", b"B", b"H"));
+  assert!(!on_base(b"tree t\nparent B\n\nparent H\n", b"B", b"H"));
+  assert!(on_base(b"parent  B\nparent H x", b"B", b"H"));
+}
+
+/// Issue #108: main moved from `B` to `N` before GitHub built the test merge, and the event still names `B`.
+#[test]
+fn a_test_merge_onto_main_after_the_base_of_the_event_passes() {
+  let header = b"tree t\nparent N\nparent H\nauthor a\n\n";
+  assert!(test_merge(header, b"B", b"H", b"N", b"N\nB\nA", b"N\nB\nA"));
+  assert!(test_merge(header, b"B", b"H", b"N", b"N\nB\nA", b"M\nN\nB\nA"));
+  assert!(test_merge(header, b"N", b"H", b"N", b"N\nB\nA", b"N\nB\nA"));
+}
+
+#[test]
+fn a_test_merge_onto_anything_else_fails() {
+  let header: &[u8] = b"tree t\nparent N\nparent H\nauthor a\n\n";
+  let chain: &[u8] = b"N\nB\nA";
+  let rejected: [(&str, [&[u8]; 6]); 11] = [
+    ("the head of the event is not the second parent", [header, b"B", b"X", b"N", chain, chain]),
+    ("main went back: the event names `M`, which follows `N`", [header, b"M", b"H", b"N", chain, b"M\nN\nB\nA"]),
+    ("`N` is on a branch that forks from `B`, not on main", [header, b"B", b"H", b"N", chain, b"M\nB\nA"]),
+    ("`N` is on a branch that does not pass `B`", [header, b"B", b"H", b"N", b"N\nA", b"N\nA"]),
+    ("the chain is not the chain of the first parent", [header, b"B", b"H", b"N", b"B\nA", chain]),
+    ("the chain is empty", [header, b"B", b"H", b"N", b"", chain]),
+    ("the header has another first parent", [header, b"B", b"H", b"B", b"B\nA", chain]),
+    ("the base only starts a line of the chain", [header, b"B", b"H", b"N", b"N\nBB\nA", chain]),
+    ("one parent", [b"tree t\nparent N\n\n", b"B", b"H", b"N", chain, chain]),
+    ("three parents", [b"tree t\nparent N\nparent H\nparent X\n\n", b"B", b"H", b"N", chain, chain]),
+    ("an empty first parent", [b"tree t\nparent \nparent H\n\n", b"B", b"H", b"", b"\nB", b"\nB"]),
+  ];
+  for (name, [header, base, head, actual_base, first_parents, main_first_parents]) in rejected {
+    assert!(!test_merge(header, base, head, actual_base, first_parents, main_first_parents), "{name}");
+  }
 }
 
 #[test]
@@ -431,19 +463,36 @@ proptest! {
     );
   }
 
-  /// workflow.qnt: testMergeNeedsBaseThenHead, matchingTestMergePasses.
+  /// workflow_ci.qnt: testMergeNeedsActualBaseThenHead, testMergeNeedsEventBaseInFirstParentChain,
+  /// testMergeNeedsActualBaseOnMain, matchingTestMergePasses.
   #[test]
-  fn a_test_merge_needs_exactly_the_base_and_the_head(
-    parents in proptest::collection::vec(proptest::sample::select(vec!["B", "H", "X", ""]), 0..4),
-    base in proptest::sample::select(vec!["B", "H", ""]),
+  fn a_test_merge_joins_the_head_to_main_at_or_after_the_base(
+    parents in proptest::collection::vec(proptest::sample::select(vec!["B", "N", "H", "X", ""]), 0..4),
+    base in proptest::sample::select(vec!["B", "N", "H", ""]),
     head in proptest::sample::select(vec!["B", "H", ""]),
+    actual_base in proptest::sample::select(vec!["B", "N", "X", ""]),
+    first_parents in proptest::collection::vec(proptest::sample::select(vec!["B", "N", "X", "NB"]), 0..4),
+    main_first_parents in proptest::collection::vec(proptest::sample::select(vec!["B", "N", "X", "NB"]), 0..4),
     before in proptest::sample::select(vec!["tree T\n", "", "tree T\nauthor A\n"]),
     after in proptest::sample::select(vec!["", "author A\n", "\nparent X\n", "committer C\n\nmessage\n"]),
   ) {
     let header = format!("{before}{}{after}", parents.iter().map(|parent| format!("parent {parent}\n")).collect::<String>());
     prop_assert_eq!(
-      test_merge(header.as_bytes(), base.as_bytes(), head.as_bytes()),
-      !base.is_empty() && !head.is_empty() && parents == [base, head]
+      test_merge(
+        header.as_bytes(),
+        base.as_bytes(),
+        head.as_bytes(),
+        actual_base.as_bytes(),
+        first_parents.join("\n").as_bytes(),
+        main_first_parents.join("\n").as_bytes(),
+      ),
+      !base.is_empty()
+        && !head.is_empty()
+        && !actual_base.is_empty()
+        && parents == [actual_base, head]
+        && first_parents.first() == Some(&actual_base)
+        && first_parents.contains(&base)
+        && main_first_parents.contains(&actual_base)
     );
   }
 

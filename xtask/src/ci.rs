@@ -57,6 +57,8 @@ const SYN_CHECK_GUARD_USAGE: &str =
 const TIME_MARGIN_USAGE: &str =
   "使い方: cargo xtask ci-time-margin <ジョブ名> <開始UNIX秒> <制限分数> [--now <現在UNIX秒>]";
 const REQUIRED_CONTEXT: &str = "Check unresolved comments";
+/// Main as `actions/checkout` fetches it with `fetch-depth: 0` (`+refs/heads/*:refs/remotes/origin/*`).
+const MAIN_REF: &str = "refs/remotes/origin/main";
 
 /// Appends `key=value` to `$GITHUB_OUTPUT`, or prints it when the variable is not set (outside Actions).
 pub(crate) fn output(key: &str, value: &str) -> Result<(), String> {
@@ -135,27 +137,50 @@ fn checkout(pull_request: bool, base: &str, head: &str) -> Result<bool, String> 
   let parents = parents(&header.text);
   println!("Checkout SHA: {}\nCheckout parents:\n{parents}\nEvent base SHA: {base}\nEvent head SHA: {head}", sha.text);
   if pull_request {
-    if test_merge(header.text.as_bytes(), base.as_bytes(), head.as_bytes()) {
+    let first_parents = first_parents(&sha.text)?;
+    let main_first_parents = command::stdout("git", &["rev-list", "--first-parent", MAIN_REF]);
+    if !main_first_parents.success {
+      return Err(format!(
+        "git rev-list --first-parent {MAIN_REF} が失敗した。main の第 1 親鎖が無いと、テストマージを確かめられない"
+      ));
+    }
+    let actual_base = first_parents.first_line();
+    println!("Actual base SHA: {actual_base}\nMain SHA: {}", main_first_parents.first_line());
+    if test_merge(
+      header.text.as_bytes(),
+      base.as_bytes(),
+      head.as_bytes(),
+      actual_base.as_bytes(),
+      first_parents.text.as_bytes(),
+      main_first_parents.text.as_bytes(),
+    ) {
       return Ok(true);
     }
-    println!("::error::The checkout is not a test merge of the event base and head.");
+    println!("::error::The checkout is not a test merge of the event head onto main at or after the event base.");
   } else {
     if !merge_group_head(sha.text.as_bytes(), head.as_bytes()) {
       println!("::error::The checkout is not the merge group head.");
       return Ok(false);
     }
-    let first_parents = command::stdout("git", &["rev-list", "--first-parent", "--skip=1", &sha.text]);
-    if !first_parents.success {
-      return Err(format!("git rev-list --first-parent --skip=1 {} が失敗した", sha.text));
-    }
-    let first_parent = first_parents.text.lines().next().unwrap_or("");
-    println!("First parent: {first_parent}");
+    let first_parents = first_parents(&sha.text)?;
+    println!("First parent: {}", first_parents.first_line());
     if merge_group_first_parent(sha.text.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.text.as_bytes()) {
       return Ok(true);
     }
     println!("::error::The merge group base is not on the first-parent chain of the merge group head.");
   }
   Ok(false)
+}
+
+/// The first-parent chain of the commit without the commit: its first parent, then the first parent of that, and so
+/// on.
+fn first_parents(sha: &str) -> Result<command::Output, String> {
+  let first_parents = command::stdout("git", &["rev-list", "--first-parent", "--skip=1", sha]);
+  if first_parents.success {
+    Ok(first_parents)
+  } else {
+    Err(format!("git rev-list --first-parent --skip=1 {sha} が失敗した"))
+  }
 }
 
 /// The parents for the log, as `awk '/^$/ { body = 1 } !body && /^parent / { print $2 }'` printed them.

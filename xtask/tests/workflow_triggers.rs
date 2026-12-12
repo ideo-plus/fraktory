@@ -899,7 +899,7 @@ fn collect_qnt_invariants(src: &str, root_invariant: &str) -> Result<Vec<String>
   Err(format!("unterminated root invariant `{header}`"))
 }
 
-const EXPECTED_WORKFLOW_INVARIANTS: [&str; 57] = [
+const EXPECTED_WORKFLOW_INVARIANTS: [&str; 59] = [
   "unsubscribedNeverRuns",
   "subscribedNeedsFilters",
   "listedWithoutFiltersSubscribes",
@@ -929,7 +929,9 @@ const EXPECTED_WORKFLOW_INVARIANTS: [&str; 57] = [
   "dailyFailureAvoidsDuplicateIssue",
   "dailyRecoveryClosesExisting",
   "dailyUnrelatedIssueNeverManaged",
-  "testMergeNeedsBaseThenHead",
+  "testMergeNeedsActualBaseThenHead",
+  "testMergeNeedsEventBaseInFirstParentChain",
+  "testMergeNeedsActualBaseOnMain",
   "matchingTestMergePasses",
   "groupHeadNeedsSameCommit",
   "groupFirstParentNeedsBaseInChain",
@@ -1005,7 +1007,7 @@ fn workflow_split_models_partition_invariants_without_duplication() {
     ],
     &EXPECTED_WORKFLOW_INVARIANTS,
   )
-  .expect("split workflow models must partition all 57 expected invariants cleanly");
+  .expect("split workflow models must partition all 59 expected invariants cleanly");
 
   // Negative control 1: duplicating an invariant across two split models must fail.
   let duplicated = format!("{workflow_qnt}\n// duplicate test\n").replace(
@@ -1026,7 +1028,7 @@ fn workflow_split_models_partition_invariants_without_duplication() {
     "duplicate invariant across split models must fail partition check"
   );
 
-  // Negative control 2: swapping one expected invariant for another declared predicate (keeping count at 57) must fail.
+  // Negative control 2: swapping one expected invariant for another declared predicate (keeping count at 59) must fail.
   let swapped = workflow_qnt.replace(
     "    mergeGroupScheduleAndDispatchEvaluated,\n  }",
     "    swappedPlaceholderInvariant,\n  }\n  val swappedPlaceholderInvariant = true",
@@ -1040,7 +1042,7 @@ fn workflow_split_models_partition_invariants_without_duplication() {
     ],
     &EXPECTED_WORKFLOW_INVARIANTS,
   )
-  .expect_err("swapping an invariant while preserving count 57 must fail exact set check");
+  .expect_err("swapping an invariant while preserving count 59 must fail exact set check");
   assert!(
     swap_err.contains("mergeGroupScheduleAndDispatchEvaluated") && swap_err.contains("swappedPlaceholderInvariant"),
     "expected missing and unexpected invariant names in error, got: {swap_err}"

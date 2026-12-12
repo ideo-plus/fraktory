@@ -11,7 +11,8 @@ use std::{
   process::{Command, Output},
 };
 
-/// `ci.yml`, step `Verify pull request test merge parents`.
+/// `ci.yml`, step `Verify pull request test merge parents` (with the first-parent chains of #108: the first parent
+/// is on main, at or after the event base).
 const TEST_MERGE: &str = r#"checkout_sha=$(git rev-parse --verify HEAD)
 # The commit header still contains both parent IDs in a shallow checkout.
 parents=$(git cat-file commit "$checkout_sha" | awk '
@@ -20,8 +21,13 @@ parents=$(git cat-file commit "$checkout_sha" | awk '
 ')
 printf 'Checkout SHA: %s\nCheckout parents:\n%s\nEvent base SHA: %s\nEvent head SHA: %s\n' \
   "$checkout_sha" "$parents" "$BASE_SHA" "$HEAD_SHA"
-if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || "$parents" != "$BASE_SHA"$'\n'"$HEAD_SHA" ]]; then
-  echo '::error::The checkout is not a test merge of the event base and head.'
+first_parents=$(git rev-list --first-parent --skip=1 "$checkout_sha")
+main_first_parents=$(git rev-list --first-parent refs/remotes/origin/main)
+actual_base=$(head -n 1 <<< "$first_parents")
+printf 'Actual base SHA: %s\nMain SHA: %s\n' "$actual_base" "$(head -n 1 <<< "$main_first_parents")"
+if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || -z "$actual_base" || "$parents" != "$actual_base"$'\n'"$HEAD_SHA" ]] \
+  || ! grep -qxF -- "$BASE_SHA" <<< "$first_parents" || ! grep -qxF -- "$actual_base" <<< "$main_first_parents"; then
+  echo '::error::The checkout is not a test merge of the event head onto main at or after the event base.'
   exit 1
 fi
 "#;
@@ -219,6 +225,12 @@ fn commit_file(work: &Path, path: &str, text: &str) -> String {
   git(work, &["rev-parse", "HEAD"])
 }
 
+/// A commit on top of `parent` that adds the file, without moving a branch.
+fn commit_file_on(work: &Path, parent: &str, path: &str) -> String {
+  git(work, &["checkout", "-q", "--detach", parent]);
+  commit_file(work, path, path)
+}
+
 /// A commit with the given parents and the tree of the first.
 fn commit_with(work: &Path, parents: &[&str]) -> String {
   let mut args = vec!["commit-tree".to_owned(), format!("{}^{{tree}}", parents[0])];
@@ -236,11 +248,23 @@ fn the_checkout_checks_decide_and_print_as_before() {
   let base = commit_file(&work, "a.txt", "a");
   git(&work, &["checkout", "-q", "-b", "topic"]);
   let head = commit_file(&work, "b.txt", "b");
+  git(&work, &["checkout", "-q", "main"]);
+  let advanced = commit_file(&work, "c.txt", "c");
+  git(&work, &["update-ref", "refs/remotes/origin/main", &advanced]);
   let merge = commit_with(&work, &[&base, &head]);
+  let moved = commit_with(&work, &[&advanced, &head]);
   let swapped = commit_with(&work, &[&head, &base]);
   let octopus = commit_with(&work, &[&base, &head, &merge]);
-  let commits = [merge.as_str(), swapped.as_str(), octopus.as_str(), head.as_str(), base.as_str()];
-  let shas = ["", base.as_str(), head.as_str(), merge.as_str()];
+  let commits = [
+    merge.as_str(),
+    moved.as_str(),
+    swapped.as_str(),
+    octopus.as_str(),
+    head.as_str(),
+    base.as_str(),
+    advanced.as_str(),
+  ];
+  let shas = ["", base.as_str(), head.as_str(), merge.as_str(), advanced.as_str()];
   let mut compared = 0;
   for checkout in commits {
     git(&work, &["checkout", "-q", "--detach", checkout]);
@@ -261,7 +285,7 @@ fn the_checkout_checks_decide_and_print_as_before() {
       }
     }
   }
-  assert_eq!(compared, 160);
+  assert_eq!(compared, 350);
 }
 
 #[test]
@@ -621,22 +645,104 @@ fn merge_group_first_parent_rejects_second_parent_and_accepts_ancestor_chain() {
   assert!(bad.stdout.contains("not on the first-parent chain"), "unexpected output: {bad:?}");
 }
 
-/// Issue #108: main moved from the base that the event names to `advanced` before GitHub built the test merge.
-#[test]
-fn a_test_merge_onto_main_that_moved_after_the_event_base_passes() {
-  let dir = Dir::new("test-merge-advanced-main");
-  let work = repository(&dir.0);
-  let event_base = commit_file(&work, "base.txt", "base");
+/// Main at `base`, then at `advanced` (`refs/remotes/origin/main`), and a pull request branch from `base` at `head`.
+struct MovedMain {
+  work: PathBuf,
+  base: String,
+  advanced: String,
+  head: String,
+}
+
+fn moved_main(dir: &Path) -> MovedMain {
+  let work = repository(dir);
+  let base = commit_file(&work, "base.txt", "base");
   git(&work, &["checkout", "-q", "-b", "topic"]);
   let head = commit_file(&work, "topic.txt", "topic");
   git(&work, &["checkout", "-q", "main"]);
   let advanced = commit_file(&work, "main2.txt", "main2");
   git(&work, &["update-ref", "refs/remotes/origin/main", &advanced]);
-  let merge = commit_with(&work, &[&advanced, &head]);
+  MovedMain { work, base, advanced, head }
+}
 
-  git(&work, &["checkout", "-q", "--detach", &merge]);
-  let seen = new(&dir.0, &work, &["ci-checkout", "pull-request", &event_base, &head], &[]);
+fn pull_request_checkout(dir: &Path, work: &Path, checkout: &str, event_base: &str, event_head: &str) -> Seen {
+  git(work, &["checkout", "-q", "--detach", checkout]);
+  new(dir, work, &["ci-checkout", "pull-request", event_base, event_head], &[])
+}
+
+/// Issue #108: main moved from the base that the event names to `advanced` before GitHub built the test merge.
+#[test]
+fn a_test_merge_onto_main_that_moved_after_the_event_base_passes() {
+  let dir = Dir::new("test-merge-advanced-main");
+  let MovedMain { work, base, advanced, head } = moved_main(&dir.0);
+  let moved = commit_with(&work, &[&advanced, &head]);
+  let seen = pull_request_checkout(&dir.0, &work, &moved, &base, &head);
   assert!(seen.success, "a test merge onto main after the event base must pass: {seen:?}");
+  assert!(seen.stdout.contains(&format!("Actual base SHA: {advanced}\nMain SHA: {advanced}\n")), "{seen:?}");
+
+  let later = commit_file_on(&work, "main", "main3.txt");
+  git(&work, &["update-ref", "refs/remotes/origin/main", &later]);
+  let seen = pull_request_checkout(&dir.0, &work, &moved, &base, &head);
+  assert!(seen.success, "main may move again after GitHub builds the test merge: {seen:?}");
+
+  let seen = pull_request_checkout(&dir.0, &work, &moved, &advanced, &head);
+  assert!(seen.success, "the event may name the main that the test merge is on: {seen:?}");
+}
+
+#[test]
+fn a_test_merge_onto_anything_but_main_at_or_after_the_event_base_fails() {
+  let dir = Dir::new("test-merge-negative");
+  let MovedMain { work, base, advanced, head } = moved_main(&dir.0);
+  let moved = commit_with(&work, &[&advanced, &head]);
+  let stale = commit_with(&work, &[&base, &head]);
+  let sibling = commit_file_on(&work, &base, "sibling.txt");
+  let onto_sibling = commit_with(&work, &[&sibling, &head]);
+  git(&work, &["checkout", "-q", "--orphan", "unrelated"]);
+  let unrelated = commit_file(&work, "unrelated.txt", "unrelated");
+  let onto_unrelated = commit_with(&work, &[&unrelated, &head]);
+  let side_merge = commit_with(&work, &[&unrelated, &base]);
+  let onto_side_merge = commit_with(&work, &[&side_merge, &head]);
+  let other_head = commit_file_on(&work, &head, "topic2.txt");
+  let swapped = commit_with(&work, &[&head, &advanced]);
+  let octopus = commit_with(&work, &[&advanced, &head, &sibling]);
+
+  let rejected: [(&str, &str, &str, &str); 9] = [
+    ("the event head is not the second parent", &moved, &base, &other_head),
+    ("main went back: the first parent is before the event base", &stale, &advanced, &head),
+    ("the first parent is on a branch that forks from the event base, not on main", &onto_sibling, &base, &head),
+    ("the first parent is on a branch that shares no commit with main", &onto_unrelated, &base, &head),
+    ("main reaches the event base only through a second parent", &onto_side_merge, &base, &head),
+    ("the parents are swapped", &swapped, &base, &head),
+    ("one parent", &advanced, &base, &head),
+    ("three parents", &octopus, &base, &head),
+    ("no parent", &unrelated, &base, &head),
+  ];
+  for (name, checkout, event_base, event_head) in rejected {
+    let main = if checkout == onto_side_merge { &side_merge } else { &advanced };
+    git(&work, &["update-ref", "refs/remotes/origin/main", main]);
+    let seen = pull_request_checkout(&dir.0, &work, checkout, event_base, event_head);
+    assert!(!seen.success, "{name}: must fail closed: {seen:?}");
+    assert!(
+      seen.stdout.ends_with(
+        "::error::The checkout is not a test merge of the event head onto main at or after the event base.\n"
+      ),
+      "{name}: {seen:?}"
+    );
+  }
+
+  git(&work, &["update-ref", "refs/remotes/origin/main", &advanced]);
+  assert!(pull_request_checkout(&dir.0, &work, &moved, &base, &head).success, "positive control: main moved");
+  assert!(pull_request_checkout(&dir.0, &work, &stale, &base, &head).success, "positive control: main did not move");
+}
+
+#[test]
+fn a_test_merge_without_the_main_ref_fails_closed() {
+  let dir = Dir::new("test-merge-no-main-ref");
+  let MovedMain { work, base, advanced, head } = moved_main(&dir.0);
+  let moved = commit_with(&work, &[&advanced, &head]);
+  git(&work, &["update-ref", "-d", "refs/remotes/origin/main"]);
+  let seen = pull_request_checkout(&dir.0, &work, &moved, &base, &head);
+  assert!(!seen.success, "without refs/remotes/origin/main the check must fail closed: {seen:?}");
+  assert!(seen.stderr.contains("git rev-list --first-parent refs/remotes/origin/main が失敗した"), "{seen:?}");
 }
 
 #[test]
