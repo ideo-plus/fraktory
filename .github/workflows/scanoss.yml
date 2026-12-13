@@ -1,0 +1,55 @@
+name: SCANOSS
+
+# ソースのファイルと断片を、公開の OSSKB（API キーなし）の既知の OSS と突き合わせ、
+# コピーレフトのライセンスに当たるものを見つける（docs/license-policy.md）。
+# 必須の検査（Fraktory CI Gate）には入れない。外部の API の障害や誤検知でマージを止めないためである。
+# 毎 PR・毎 push では動かさない。スキャンの設定を変えた PR、毎日の定期実行、手動のときだけ動かす。
+# merge_group と push では起動しない。main は定期実行で見る。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - scanoss.json
+      - .github/workflows/scanoss.yml
+  schedule:
+    # 06:53 JST（21:53 UTC）。ほかの定期実行と重ならない時刻。
+    - cron: "53 21 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# 同じ PR の実行は同じグループにまとめ、synchronize のときだけ古い head の実行を取り消す。
+# 再実行（run_attempt != '1'）は元の head を保つため独自グループに分ける（security.yml と同じ）。
+concurrency:
+  group: >-
+    ${{ github.run_attempt != '1' && format('scanoss-rerun-{0}', github.run_id)
+      || format('scanoss-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+jobs:
+  scan:
+    name: SCANOSS copyleft scan
+    # フォークからの PR では GITHUB_TOKEN が読み取り専用になる。Action はスキャンの前にチェックを作るので、
+    # 何も調べずに失敗だけを出す。フォークの PR では動かさず、main に入ったあとの定期実行で見る。
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    # 80% 枠 8 分。
+    timeout-minutes: 10
+    # Action は、方針ごとのチェックと、PR では要約のコメントと一致箇所のコメントを書く。
+    permissions:
+      contents: read
+      actions: read
+      checks: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # 送るのはファイルと断片の指紋（WFP）で、ソースの本文は送らない。
+      # 依存のライセンスは cargo-deny が見るので、ここでは依存を調べない。
+      - name: Scan for copyleft code
+        uses: scanoss/gha-code-scan@d3c8f659544885761c8e3b96743ea14b830474aa # v1.7.0
+        with:
+          policies: copyleft
+          api.url: https://api.osskb.org/scan/direct
+          dependencies.enabled: false

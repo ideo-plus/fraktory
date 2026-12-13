@@ -1,0 +1,57 @@
+# cargo-deny 0.20.2 の設定。方針と流し方は docs/license-policy.md にある。
+# 手元では `mise run deny`（全部）か `mise run deny-offline`（ネットワークを使わない3種）で流す。
+
+[graph]
+# 機能で切り替わる依存も見る。
+all-features = true
+
+[advisories]
+# 既知の脆弱性と保守されていないクレートは、RustSec の advisory DB で見る。
+# 無視する advisory は、理由を添えてここに足す。
+ignore = []
+# 取り下げられた版（yanked）を使っていたら落とす。
+yanked = "deny"
+
+[licenses]
+# 許すライセンスだけを並べる。ここに無いライセンスは、すべて拒否する。
+# GPL・AGPL・LGPL・MPL などのコピーレフトは入れない。例外は下の exceptions にクレートと版を決めて書く。
+# `MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように選べる依存は、ここにあるライセンスを選べるときだけ通る。
+# ライセンスを足すときは、オーナーの判断を仰ぐ（docs/license-policy.md）。
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+]
+confidence-threshold = 0.8
+# 上の一覧は、今の依存に現れないライセンスも先に許している。現れなくても警告にしない。
+unused-allowed-license = "allow"
+# 既定では dev 依存のライセンスを見ない。fraktory の外部の依存はほとんどが dev 依存なので、
+# 見ないと検査が空になる。テストのコードにも同じ方針を当てる。
+include-dev = true
+# クレートごとの例外。足すときは、オーナーの判断と理由を添える。
+exceptions = [
+  # colored は MPL-2.0。quint-connect が連れてくる dev 依存で、改変せずに使う。
+  # MPL-2.0 はファイル単位のコピーレフトなので、改変しない依存として使う限り fraktory のコードに及ばない。
+  # MPL-2.0 を allow には入れず、この版だけを許す（オーナーの決定、2026-12-13、#175）。版が変わったら判断し直す。
+  { crate = "colored@3.1.1", allow = ["MPL-2.0"] },
+]
+
+[bans]
+# 同じクレートの複数の版は、依存の先で起こるので警告にとどめる。
+multiple-versions = "warn"
+# 版を `*` で受ける依存は拒否する。ワークスペースの中の path 依存だけは版を書かなくてよい。
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = []
+
+[sources]
+# crates.io 以外のレジストリと、git の依存は拒否する。出所を確かめられないため。
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
