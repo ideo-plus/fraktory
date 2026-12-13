@@ -35,6 +35,17 @@ Lean は、ビルドを伴わない証明ファイル1つの検査（`lake env l
 - ドメインモデル・型・モジュール構成は、ドメイン本来の概念と DDD の責務境界を一次基準に設計します。Lean 4 の抽出容易性（Charon / Aeneas の都合）・定理の書きやすさ・CI ビルド時間短縮（再ビルド範囲縮小）のために、ドメインモデルへ不自然な分割・人工的な中間型・薄い判定関数の切り出しを持ち込みません。
 - Lean のビルド時間や CI 負荷はドメインモデルを歪めて対処せず、ツール・CI 運用側（`lake` キャッシュ、差分実行、計算資源）で吸収します。
 
+## GPL 系と出所不明のコードを入れない
+
+fraktory のライセンスは `MIT OR Apache-2.0` です。
+
+- GPL・AGPL・LGPL（強いコピーレフトと弱いコピーレフト）のコードと、ライセンスや出所が分からないコードは、取り込むことも、読みながら写すことも禁止します。
+- 対象は依存クレートだけではありません。コード断片、AI やコード生成器が出したコード、スクリプト、CI のワークフロー、テストのコードも含みます。
+- 依存を足すか上げたら、`mise run deny-offline`（ネットワークを使うなら `mise run deny`）を流します。設定は [deny.toml](deny.toml) にあります。
+- 検査で落ちた依存やコードを、自分の判断で `deny.toml` の `allow`・`exceptions` や `scanoss.json` に足しません。オーナーの判断を仰ぎます。
+- cargo-deny と SCANOSS の CI は必須の検査に入れず、毎 PR・毎 push では動かしません。関係するファイルの変更、毎日の定期実行、手動で起動します。
+- 詳しい方針、検査の流し方、`scanoss-py` による手動スキャンの手順は [docs/license-policy.md](docs/license-policy.md) にあります。
+
 ## PR の返信
 
 - ボットの要約・トップレベルのコメントへの返事や全体のまとめ報告は、`gh pr review <N> --comment --body` で書きます。
@@ -70,6 +81,7 @@ TAKT の工程に渡しているコーディングの規則と設計の知識は
 - [docs/requirements/README.md](docs/requirements/README.md): 要求の書き方と、タグによる追跡の検査
 - [docs/lean-verification.md](docs/lean-verification.md): Charon と Aeneas で Lean に変換して証明する手順
 - [docs/testing.md](docs/testing.md): テストの方針と、Quint Connect を使ったテストの準備と実行
+- [docs/license-policy.md](docs/license-policy.md): GPL 系と出所不明のコードを入れない方針と、cargo-deny と SCANOSS の流し方
 - [docs/git-hooks.md](docs/git-hooks.md): `main` への直接 push を止める pre-push フック
 - [docs/github/merge-queue.md](docs/github/merge-queue.md): マージキューの運用規律、キュー内操作の禁止事項と修正手順
 - [docs/takt/README.md](docs/takt/README.md): TAKT の workflow の置き場所とマージの工程
