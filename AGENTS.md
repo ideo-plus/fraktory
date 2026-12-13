@@ -43,6 +43,7 @@ fraktory のライセンスは `MIT OR Apache-2.0` です。
 - 対象は依存クレートだけではありません。コード断片、AI やコード生成器が出したコード、スクリプト、CI のワークフロー、テストのコードも含みます。
 - 依存を足すか上げたら、`mise run deny-offline`（ネットワークを使うなら `mise run deny`）を流します。設定は [deny.toml](deny.toml) にあります。
 - 検査で落ちた依存やコードを、自分の判断で `deny.toml` の `allow`・`exceptions` や `scanoss.json` に足しません。オーナーの判断を仰ぎます。
+- 今ある例外は `colored` 3.1.1（MPL-2.0）の 1 つだけです。`quint-connect` が連れてくる dev 依存で、改変せずに使います。MPL-2.0 はファイル単位のコピーレフトなので、改変しない依存なら fraktory のコードに及びません。MPL-2.0 を `allow` には入れず、`deny.toml` の `exceptions` でこの版だけを許しています（オーナーの決定、2026-12-13）。
 - cargo-deny と SCANOSS の CI は必須の検査に入れず、毎 PR・毎 push では動かしません。関係するファイルの変更、毎日の定期実行、手動で起動します。
 - 詳しい方針、検査の流し方、`scanoss-py` による手動スキャンの手順は [docs/license-policy.md](docs/license-policy.md) にあります。
 

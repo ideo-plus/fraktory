@@ -14,8 +14,8 @@ yanked = "deny"
 
 [licenses]
 # 許すライセンスだけを並べる。ここに無いライセンスは、すべて拒否する。
-# GPL・AGPL・LGPL・MPL などのコピーレフトは入れない。`MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように
-# 選べる依存は、ここにあるライセンスを選べるときだけ通る。
+# GPL・AGPL・LGPL・MPL などのコピーレフトは入れない。例外は下の exceptions にクレートと版を決めて書く。
+# `MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように選べる依存は、ここにあるライセンスを選べるときだけ通る。
 # ライセンスを足すときは、オーナーの判断を仰ぐ（docs/license-policy.md）。
 allow = [
   "MIT",
@@ -34,7 +34,12 @@ unused-allowed-license = "allow"
 # 見ないと検査が空になる。テストのコードにも同じ方針を当てる。
 include-dev = true
 # クレートごとの例外。足すときは、オーナーの判断と理由を添える。
-exceptions = []
+exceptions = [
+  # colored は MPL-2.0。quint-connect が連れてくる dev 依存で、改変せずに使う。
+  # MPL-2.0 はファイル単位のコピーレフトなので、改変しない依存として使う限り fraktory のコードに及ばない。
+  # MPL-2.0 を allow には入れず、この版だけを許す（オーナーの決定、2026-12-13、#175）。版が変わったら判断し直す。
+  { crate = "colored@3.1.1", allow = ["MPL-2.0"] },
+]
 
 [bans]
 # 同じクレートの複数の版は、依存の先で起こるので警告にとどめる。
