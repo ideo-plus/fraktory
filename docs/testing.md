@@ -62,7 +62,7 @@ mise exec -- cargo test --workspace --locked
 | `Aislop`（`aislop` / 15 分） | `npm ci --ignore-scripts` と `npm run check:aislop` によるコード検査 |
 | `Lean proofs`（`lean` / 30 分） | `cargo xtask lean-changes` で変更を判定し、`mise run quint-lean check`、`mise run verify-lean check-generated`、`mise run lean-build`、`mise run lean-audit`、`mise run quint-lean itf` を実行し、最終番兵ステップ `lean_gate` で合否を統合する（[lean-verification.md](lean-verification.md)） |
 
-依存のライセンスの検査（`Cargo Deny`、cargo-deny）とコード断片の検査（`SCANOSS`）は、この必須の検査とは別のワークフローです。毎 PR では動かず、関係するファイルを変えた PR、毎日の定期実行、手動で起動します。流し方は [license-policy.md](license-policy.md) にあります。
+依存のライセンスの検査（`Cargo Deny`、cargo-deny）は、この必須の検査とは別のワークフローです。毎 PR では動かず、関係するファイルを変えた PR、毎日の定期実行、手動で起動します。コード断片の検査（`SCANOSS`）は CI に入れていません。外部（公開の OSSKB）への送信なので、オーナーか元帥が指示したときだけ手動で起動します。流し方は [license-policy.md](license-policy.md) にあります。
 
 Aislop の検査を手元で実行するには、`mise install` のあとに次を実行します。
 
