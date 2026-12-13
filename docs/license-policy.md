@@ -64,6 +64,8 @@ mise run deny
 
 cargo-deny が見るのは、依存のマニフェストに書かれたライセンスです。ソースのファイルに写されたコード断片は見つけられません。そこを SCANOSS で補います。SCANOSS は、ファイルと断片の指紋を、公開の知識ベース OSSKB にある既知の OSS と突き合わせます。
 
+SCANOSS は、外部（公開の OSSKB）への送信です。CI には入れていません。ワークフロー（`scanoss.yml`）の手動の起動も、手元の `scanoss-py` も、オーナーか元帥が指示したときだけ流します。担当の判断では流しません（オーナーの決定、2026-12-13、#178）。
+
 ### 送るもの
 
 送るのは指紋のファイル（WFP）で、ソースの本文は送りません。WFP には次のものが入ります。
@@ -75,7 +77,7 @@ cargo-deny が見るのは、依存のマニフェストに書かれたライセ
 
 ### 手元で流す
 
-大きなコードを足したときや、外部の仕様から実装を起こしたときに、手元から確かめられます。ネットワークを使うので、`mise run check` には入れていません。
+次の手順は、オーナーか元帥が指示したときだけ流します。大きなコードを足したときや、外部の仕様から実装を起こしたときに確かめたい場合も、自分の判断では流さず、先に指示を仰ぎます。外部へ送るので、`mise run check` には入れていません。
 
 ```sh
 # 1. 見たい変更をコミットしてから、コミット済みのファイルだけを一時ディレクトリに写す
@@ -105,7 +107,7 @@ rm -rf "$work"
 
 ### 見ないファイル
 
-`scanoss-py` は、`.yml`・`.md`・`.json`・`.toml` などコードでない拡張子のファイルと、名前が `.` で始まるファイルやフォルダを既定で飛ばします。手元の手順は `--all-hidden` を付けて `.githooks/` のスクリプトも見ます。GitHub Actions の `scanoss/gha-code-scan` にはこの指定がないので、CI は `.` で始まるフォルダを見ません。ワークフローの YAML と文書は、どちらでも見ません。これらに外部のコードを写していないかは、レビューで確かめます。
+`scanoss-py` は、`.yml`・`.md`・`.json`・`.toml` などコードでない拡張子のファイルと、名前が `.` で始まるファイルやフォルダを既定で飛ばします。手元の手順は `--all-hidden` を付けて `.githooks/` のスクリプトも見ます。GitHub Actions の `scanoss/gha-code-scan` にはこの指定がないので、ワークフローは `.` で始まるフォルダを見ません。ワークフローの YAML と文書は、どちらでも見ません。これらに外部のコードを写していないかは、レビューで確かめます。
 
 公開の OSSKB は API キーが要らない代わりに、混雑すると `504`（`OSSKB is at capacity`）を返します。そのときは時間を置いて流し直します。
 
@@ -117,18 +119,18 @@ rm -rf "$work"
 
 `scanoss.json` は、誤検知が実際に出るまで置きません。
 
-## CI での起動
+## ワークフローの起動
 
-2 つの検査は、必須の検査（`Fraktory CI Gate`、`Check unresolved comments`）とは別のワークフローにしています。必須にはしていません。Actions の実行時間を使いすぎないよう、毎 PR・毎 push では動かしません。`merge_group` と `push` でも起動しません。
+2 つの検査は、必須の検査（`Fraktory CI Gate`、`Check unresolved comments`）とは別のワークフローにしています。必須にはしていません。`Cargo Deny` は、Actions の実行時間を使いすぎないよう、毎 PR・毎 push では動かしません。`merge_group` と `push` でも起動しません。`SCANOSS` は CI に入れず、手動でだけ起動します。
 
 | ワークフロー | PR で起動する変更 | 定期実行 | 手動 |
 | --- | --- | --- | --- |
 | `cargo-deny.yml`（`Cargo Deny`） | `**/Cargo.toml`、`Cargo.lock`、`deny.toml`、ワークフロー自身 | 毎日 05:47 JST | `workflow_dispatch` |
-| `scanoss.yml`（`SCANOSS`） | `scanoss.json`、ワークフロー自身 | 毎日 06:53 JST | `workflow_dispatch` |
+| `scanoss.yml`（`SCANOSS`） | なし | なし | `workflow_dispatch`（指示があるときだけ） |
 
 `Cargo Deny` は `mise run deny` を流します。手元と同じ入口です。
 
-`SCANOSS` は `scanoss/gha-code-scan` を `policies: copyleft` で流し、コピーレフトに当たる一致があると失敗します。フォークからの PR では動かしません。`GITHUB_TOKEN` が読み取り専用になり、Action がスキャンの前にチェックを作れずに落ちるためです。ソースを変えただけの PR では起動しないので、`main` に入ったコードは翌朝の定期実行で見ます。マージの前に見たい PR では、ブランチを指定して手動で起動します。
+`SCANOSS` は `scanoss/gha-code-scan` を `policies: copyleft` で流し、コピーレフトに当たる一致があると失敗します。定期の実行と PR での実行は、オーナーの決定で入れていません（2026-12-13、#178）。手動の起動も外部（公開の OSSKB）への送信なので、オーナーか元帥が指示したときだけ流し、担当の判断では流しません。指示があったら、ブランチを指定して起動します。
 
 ```sh
 gh workflow run scanoss.yml -R ideo-plus/fraktory --ref <ブランチ>
