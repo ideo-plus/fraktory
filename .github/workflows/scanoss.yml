@@ -29,6 +29,9 @@ concurrency:
 jobs:
   scan:
     name: SCANOSS copyleft scan
+    # フォークからの PR では GITHUB_TOKEN が読み取り専用になる。Action はスキャンの前にチェックを作るので、
+    # 何も調べずに失敗だけを出す。フォークの PR では動かさず、main に入ったあとの定期実行で見る。
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     # 80% 枠 8 分。
     timeout-minutes: 10

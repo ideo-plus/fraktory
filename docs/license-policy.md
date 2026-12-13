@@ -78,22 +78,34 @@ cargo-deny が見るのは、依存のマニフェストに書かれたライセ
 大きなコードを足したときや、外部の仕様から実装を起こしたときに、手元から確かめられます。ネットワークを使うので、`mise run check` には入れていません。
 
 ```sh
-# 1. 追跡しているファイルだけを一時ディレクトリに写す（target や .lake を送らないため）
+# 1. 見たい変更をコミットしてから、コミット済みのファイルだけを一時ディレクトリに写す
+#    （target や .lake を送らないため。コミットしていない変更は写らない）
 work="$(mktemp -d)"
 git archive HEAD | tar -x -C "$work"
 
 # 2. スキャンする。uvx が scanoss-py を使い捨ての環境に入れる
-uvx --from scanoss==1.52.1 scanoss-py scan "$work" --obfuscate \
+uvx --from scanoss==1.52.1 scanoss-py scan "$work" --obfuscate --all-hidden \
   --apiurl https://api.osskb.org/scan/direct --output "$work/scanoss-result.json"
 
-# 3. コピーレフトに当たる一致を一覧にする
+# 3. コピーレフトに当たるコンポーネントを一覧にする（あれば終了コード 2、なければ 0）
 uvx --from scanoss==1.52.1 scanoss-py inspect copyleft --input "$work/scanoss-result.json"
 
-# 4. 片付ける
+# 4. 一致したファイルを一覧にする（ファイル、一致の種類、相手のコンポーネント、ライセンス）
+jq -r 'to_entries[] | select(.value[0].id != "none")
+  | [.key, .value[0].id, .value[0].component, (.value[0].licenses | map(.name) | join(","))] | @tsv' \
+  "$work/scanoss-result.json"
+
+# 5. 一致を確かめ終えたら片付ける
 rm -rf "$work"
 ```
 
+`inspect copyleft` が出すのはコンポーネントの一覧で、どのファイルが一致したかは出しません。ファイルは `scanoss-result.json` にあるので、確かめ終えるまで消さないでください。
+
 `scanoss==1.52.1` は、`scanoss/gha-code-scan` v1.7.0 が使うコンテナ（`ghcr.io/scanoss/scanoss-py:v1.52.1`）と同じ版です。
+
+### 見ないファイル
+
+`scanoss-py` は、`.yml`・`.md`・`.json`・`.toml` などコードでない拡張子のファイルと、名前が `.` で始まるファイルやフォルダを既定で飛ばします。手元の手順は `--all-hidden` を付けて `.githooks/` のスクリプトも見ます。GitHub Actions の `scanoss/gha-code-scan` にはこの指定がないので、CI は `.` で始まるフォルダを見ません。ワークフローの YAML と文書は、どちらでも見ません。これらに外部のコードを写していないかは、レビューで確かめます。
 
 公開の OSSKB は API キーが要らない代わりに、混雑すると `504`（`OSSKB is at capacity`）を返します。そのときは時間を置いて流し直します。
 
@@ -116,7 +128,7 @@ rm -rf "$work"
 
 `Cargo Deny` は `mise run deny` を流します。手元と同じ入口です。
 
-`SCANOSS` は `scanoss/gha-code-scan` を `policies: copyleft` で流し、コピーレフトに当たる一致があると失敗します。ソースを変えただけの PR では起動しないので、`main` に入ったコードは翌朝の定期実行で見ます。マージの前に見たい PR では、ブランチを指定して手動で起動します。
+`SCANOSS` は `scanoss/gha-code-scan` を `policies: copyleft` で流し、コピーレフトに当たる一致があると失敗します。フォークからの PR では動かしません。`GITHUB_TOKEN` が読み取り専用になり、Action がスキャンの前にチェックを作れずに落ちるためです。ソースを変えただけの PR では起動しないので、`main` に入ったコードは翌朝の定期実行で見ます。マージの前に見たい PR では、ブランチを指定して手動で起動します。
 
 ```sh
 gh workflow run scanoss.yml -R ideo-plus/fraktory --ref <ブランチ>
