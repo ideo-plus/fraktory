@@ -1,0 +1,50 @@
+name: Cargo Deny
+
+# 依存のライセンス、既知の脆弱性、禁止するクレート、取得元を cargo-deny で検査する（docs/license-policy.md）。
+# 必須の検査（Fraktory CI Gate）には入れない。
+# 毎 PR・毎 push では動かさない。依存の定義か検査の設定を変えた PR、毎日の定期実行、手動のときだけ動かす。
+# merge_group と push では起動しない。main は定期実行で見る。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "**/Cargo.toml"
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/cargo-deny.yml
+  schedule:
+    # 05:47 JST（20:47 UTC）。ほかの定期実行と重ならない時刻。advisory DB は毎日変わるので、依存が変わらなくても見る。
+    - cron: "47 20 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# 同じ PR の実行は同じグループにまとめ、synchronize のときだけ古い head の実行を取り消す。
+# 再実行（run_attempt != '1'）は元の head を保つため独自グループに分ける（security.yml と同じ）。
+concurrency:
+  group: >-
+    ${{ github.run_attempt != '1' && format('cargo-deny-rerun-{0}', github.run_id)
+      || format('cargo-deny-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+
+jobs:
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    # 80% 枠 8 分。
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # mise.toml の [tools]（syn-check のビルドなど）は入れない。cargo-deny はタスクが自分の道具として入れる。
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.10.17"
+          install: false
+          cache: false
+      # 手元と同じ入口で流す。
+      - name: Check licenses, advisories, bans and sources
+        run: mise run deny
