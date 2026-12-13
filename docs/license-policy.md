@@ -90,9 +90,9 @@ uvx --from scanoss==1.52.1 scanoss-py scan "$work" --obfuscate --all-hidden \
 # 3. コピーレフトに当たるコンポーネントを一覧にする（あれば終了コード 2、なければ 0）
 uvx --from scanoss==1.52.1 scanoss-py inspect copyleft --input "$work/scanoss-result.json"
 
-# 4. 一致したファイルを一覧にする（ファイル、一致の種類、相手のコンポーネント、ライセンス）
-jq -r 'to_entries[] | select(.value[0].id != "none")
-  | [.key, .value[0].id, .value[0].component, (.value[0].licenses | map(.name) | join(","))] | @tsv' \
+# 4. 一致をすべて一覧にする（ファイル、一致の種類、相手のコンポーネント、ライセンス。1 ファイルに複数の一致がありうる）
+jq -r 'to_entries[] | .key as $file | .value[] | select(.id != "none")
+  | [$file, .id, .component, ((.licenses // []) | map(.name) | join(","))] | @tsv' \
   "$work/scanoss-result.json"
 
 # 5. 一致を確かめ終えたら片付ける
