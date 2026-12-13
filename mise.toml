@@ -170,6 +170,17 @@ run = [
   "cargo xtask quint-lean mutants models/tooling/gate.mutants.json",
 ]
 
+# cargo-deny も、必須の検査の mise install に含めないよう、タスクだけが使う道具として固定する。版を変えるときは deny.toml の先頭の版も揃える。
+[tasks.deny]
+description = "依存のライセンス、既知の脆弱性、禁止するクレート、取得元を cargo-deny で検査する（advisory DB をネットワークから取る）。方針は docs/license-policy.md にある"
+tools = { "github:EmbarkStudios/cargo-deny" = "0.20.2" }
+run = "cargo deny --locked check"
+
+[tasks.deny-offline]
+description = "ネットワークを使わずに、依存のライセンス、禁止するクレート、取得元を cargo-deny で検査する（既知の脆弱性は mise run deny で見る）"
+tools = { "github:EmbarkStudios/cargo-deny" = "0.20.2" }
+run = "cargo deny --offline --locked check licenses bans sources"
+
 [tasks.mutants-diff]
 description = "差分に当たる変異だけで cargo-mutants を流す（TAKT の検査ゲートが使う。差分のファイルは --in-diff で渡す）"
 tools = { "cargo:cargo-mutants" = "27.1.0" }
