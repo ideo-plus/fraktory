@@ -479,7 +479,7 @@ Ruleset `28901583` は変更せず、既存の必須チェック `Fraktory CI Ga
 | `lean-cache-keepalive.yml`（`Lean Cache Keepalive`） | `schedule`（5日ごと 03:23 JST、`cron: "23 18 */5 * *"`）、`workflow_dispatch` | 非必須 | `ci.yml` を `lean-only: true` で呼び出し、`main` の Lean（mathlib・Aeneas）依存キャッシュが 7 日失効するのを防ぐ |
 | `verification-weekly.yml`（`Verification Weekly`） | `schedule`（毎週月曜 02:41 JST、`cron: "41 17 * * 0"` / UTC 日曜 17:41）、`workflow_dispatch` | 非必須 | `schedule` では前回実行から `main` が進んだ場合のみランダム種 MBT・Veil 全状態検査・変異検査・キャッシュなし Lean 検証を実行。`workflow_dispatch` 手動実行では `main` の更新有無にかかわらず深い検査（`required` ジョブ経由の必須 CI と変異検査を含む）を実行する。自動 issue 起票（`report` ジョブ）は `schedule` 実行限定で、`workflow_dispatch` 手動実行の失敗では issue を作成しないため実行結果で直接確認する |
 | `cargo-deny.yml`（`Cargo Deny`、#175） | `pull_request`（`**/Cargo.toml`・`Cargo.lock`・`deny.toml`・ワークフロー自身を変えたときだけ）、`schedule`（毎日 05:47 JST、`cron: "47 20 * * *"`）、`workflow_dispatch` | 非必須 | `mise run deny`（cargo-deny 0.20.2）で依存のライセンス・既知の脆弱性・禁止するクレート・取得元を検査する。判断のロジックは持たず、設定は `deny.toml` にある。`merge_group` と `push` では起動しない（[license-policy.md](license-policy.md)） |
-| `scanoss.yml`（`SCANOSS`、#175、#178） | `workflow_dispatch` だけ。外部（公開の OSSKB）への送信なので、オーナーか元帥が指示したときだけ起動する。`schedule` と `pull_request` は、オーナーの決定（2026-12-13）で入れていない | 非必須 | `scanoss/gha-code-scan`（`policies: copyleft`）でソースの指紋を公開の OSSKB と突き合わせ、コピーレフトに当たる一致を見つける（[license-policy.md](license-policy.md)） |
+| `scanoss.yml`（`SCANOSS`、#175、#178） | `workflow_dispatch` だけ。外部（公開の OSSKB）への送信なので、メンテナが指示したときだけ起動する。`schedule` と `pull_request` は、オーナーの決定（2026-12-13）で入れていない | 非必須 | `scanoss/gha-code-scan`（`policies: copyleft`）でソースの指紋を公開の OSSKB と突き合わせ、コピーレフトに当たる一致を見つける（[license-policy.md](license-policy.md)） |
 
 ### `ci.yml` の追加検査・並列分離と手動実行（Wave 6〜7 / Issue #154）
 
