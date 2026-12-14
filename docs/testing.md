@@ -219,7 +219,7 @@ workflow 系の全 62 不変条件は、Apalache の SMT 負荷を削減する�
 
 - `models/tooling/workflow.qnt`（`workflowInvariant`・14 不変条件）: トリガ式評価と Review Thread Resolution 購読
 - `models/tooling/workflow_ops.qnt`（`workflowOpsInvariant`・15 不変条件）: マージキュー PR 番号・state、`merge-group-sweep`、`ignored-tests`、`requirements-trace-daily`
-- `models/tooling/workflow_ci.qnt`（`workflowCiInvariant`・22 不変条件）: CI checkout（`pull_request` のテストマージ検証と `merge_group` 第 1 親検証を含む）、`lean_changes`、Wave 6 concurrency 分離・`syn-check-guard`・80% 時間枠マージン
+- `models/tooling/workflow_ci.qnt`（`workflowCiInvariant`・25 不変条件）: CI checkout（`pull_request` のテストマージ検証と `merge_group` 第 1 親検証を含む）、`lean_changes`、Wave 6 concurrency 分離・`syn-check-guard`・80% 時間枠マージン
 - `models/tooling/workflow_gate_veil.qnt`（`workflowGateVeilInvariant`・8 不変条件）: `veil_changes`（標本の定数と到達状態の範囲の全状態検査である Veil の変更判定）・`Fraktory CI Gate`・`ci.yml` ジョブ実行条件（`models/tooling/workflow.mutants.json` の対象）
 
 - 購読していないイベントは run を作らない（`unsubscribedNeverRuns`）。購読するのは、`on:` に名前があり、`types:` と `branches:` が書いていないか action と base を含むときだけで、そのときは必ず購読する（`subscribedNeedsFilters`）、どちらも書いていなければどの action でも購読する（`listedWithoutFiltersSubscribes`）。`types:` を書いていないイベントでは、GitHub がそのイベントに決めている既定の action（`pull_request` なら `opened`、`synchronize`、`reopened`）に絞らず、どの action でも購読するとみなします。移す前の mjs と同じ扱いで、`types:` を書かない購読は Review Thread Resolution の `schedule` と `workflow_dispatch` だけなので、今の検査の結果には関わりません

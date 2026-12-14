@@ -3,7 +3,7 @@
 /// How `syn-check-guard` resolves the base commit for a GitHub Actions event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SynCheckBasePlan {
-  /// `pull_request`: compare against `github.event.pull_request.base.sha`.
+  /// `pull_request`: compare against the base that `ci-checkout pull-request` wrote (`pull_request_base`).
   ComparePullRequest,
   /// `merge_group`: compare against `github.event.merge_group.base_sha`.
   CompareMergeGroup,
