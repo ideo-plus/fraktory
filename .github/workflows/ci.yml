@@ -280,7 +280,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ steps.pr_checkout.outputs.base }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: cargo xtask veil-changes "$EVENT_NAME" "$PR_BASE" "$MERGE_GROUP_BASE" "$PUSH_BEFORE"
@@ -378,7 +378,7 @@ jobs:
         id: changes
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ steps.pr_checkout.outputs.base }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           changed=$(scripts/mutate-model-changes.sh "$EVENT_NAME" "${PR_BASE:-$MERGE_GROUP_BASE}")
@@ -477,7 +477,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ steps.pr_checkout.outputs.base }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: cargo xtask lean-changes "$EVENT_NAME" "$PR_BASE" "$MERGE_GROUP_BASE" "$PUSH_BEFORE"

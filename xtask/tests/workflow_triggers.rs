@@ -1078,4 +1078,7 @@ fn pull_request_checks_compare_with_the_base_that_ci_checkout_verified() {
     assert!(step.contains("PR_BASE: ${{ steps.pr_checkout.outputs.base }}\n"), "{name}: {step}");
     assert!(!step.contains("github.event.pull_request.base.sha"), "{name}: {step}");
   }
+  // Only the steps of the job `check` see `steps.pr_checkout`; in another job the expression is empty.
+  let check = &ci[ci.find("\n  check:\n").expect("job check")..ci.find("\n  quint:\n").expect("job quint")];
+  assert_eq!(ci.matches("steps.pr_checkout.").count(), check.matches("steps.pr_checkout.").count());
 }
