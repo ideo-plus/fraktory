@@ -4,13 +4,14 @@
 use fraktory_tool_decision::workflow::{
   ci_check::{self, ConcurrencyGroupKind, PushMainQueueState, SynCheckBasePlan, SynCheckGuardVerdict},
   lean_changes::{self, any_relevant, BaseSource, Need, Observations, Reason, Step},
-  merge_group_first_parent, merge_group_head, test_merge,
+  merge_group_first_parent, merge_group_head, pull_request_base, test_merge, PullRequestBase,
 };
 use quint_connect::{quint_run, switch, Driver, Result, State, Step as QuintStep};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct WorkflowCiState {
+  checkout_written_base: String,
   test_merge_ok: bool,
   group_head_ok: bool,
   group_first_parent_ok: bool,
@@ -33,6 +34,7 @@ struct WorkflowCiState {
 
 #[derive(Default)]
 struct WorkflowCiDriver {
+  checkout_written_base: String,
   test_merge_ok: bool,
   group_head_ok: bool,
   group_first_parent_ok: bool,
@@ -56,6 +58,7 @@ struct WorkflowCiDriver {
 impl State<WorkflowCiDriver> for WorkflowCiState {
   fn from_driver(driver: &WorkflowCiDriver) -> Result<Self> {
     Ok(Self {
+      checkout_written_base: driver.checkout_written_base.clone(),
       test_merge_ok: driver.test_merge_ok,
       group_head_ok: driver.group_head_ok,
       group_first_parent_ok: driver.group_first_parent_ok,
@@ -141,6 +144,7 @@ impl WorkflowCiDriver {
     head: &str,
     actual_base: &str,
     commit: &str,
+    base_ref: &str,
   ) {
     let header = header.join("\n");
     let first_parents = first_parents.join("\n");
@@ -153,6 +157,12 @@ impl WorkflowCiDriver {
       first_parents.as_bytes(),
       main_first_parents.as_bytes(),
     );
+    // What ci-checkout pull-request writes to `base`: nothing when the test merge into main fails.
+    self.checkout_written_base = match pull_request_base(base_ref.as_bytes()) {
+      | PullRequestBase::EventBase => base.to_owned(),
+      | PullRequestBase::TestMergeFirstParent if self.test_merge_ok => actual_base.to_owned(),
+      | PullRequestBase::TestMergeFirstParent => String::new(),
+    };
     self.group_head_ok = merge_group_head(commit.as_bytes(), head.as_bytes());
     self.group_first_parent_ok =
       merge_group_first_parent(commit.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.as_bytes());
@@ -251,9 +261,19 @@ impl Driver for WorkflowCiDriver {
         base: String,
         head_sha: String,
         actual_base: String,
-        commit: String
+        commit: String,
+        base_ref: String
       ) => {
-        self.check_checkout(&header, &first_parents, &main_first_parents, &base, &head_sha, &actual_base, &commit);
+        self.check_checkout(
+          &header,
+          &first_parents,
+          &main_first_parents,
+          &base,
+          &head_sha,
+          &actual_base,
+          &commit,
+          &base_ref,
+        );
       },
       checkTestMerge(
         header: Vec<String>,
@@ -262,9 +282,19 @@ impl Driver for WorkflowCiDriver {
         base: String,
         head_sha: String,
         actual_base: String,
-        commit: String
+        commit: String,
+        base_ref: String
       ) => {
-        self.check_checkout(&header, &first_parents, &main_first_parents, &base, &head_sha, &actual_base, &commit);
+        self.check_checkout(
+          &header,
+          &first_parents,
+          &main_first_parents,
+          &base,
+          &head_sha,
+          &actual_base,
+          &commit,
+          &base_ref,
+        );
       },
       decideLean(event: String, base: String, base_is_commit: bool, changed: Vec<String>) => {
         self.decide_lean(&event, &base, base_is_commit, &changed)?;

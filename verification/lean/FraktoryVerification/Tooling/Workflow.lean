@@ -18,6 +18,7 @@ GitHub Actions の workflow の判断（`fraktory_tool_decision::workflow`）の
 | `undefinedIsNotNull` | `undefinedIsNotNull` |
 | `testMergeNeedsActualBaseThenHead`、`testMergeNeedsEventBaseInFirstParentChain`、`testMergeNeedsActualBaseOnMain`、`matchingTestMergePasses` | `testMergeNeedsActualBaseOnMain`（親の数え上げの結果を仮定に置いた同値。親の行の読み方は証明しない） |
 | `groupHeadNeedsSameCommit` | `groupHeadNeedsSameCommit` |
+| `writtenBaseIntoMainIsVerifiedFirstParent`、`verifiedTestMergeWritesItsFirstParent`、`otherBranchWritesEventBase` | `pullRequestBaseIntoMainUsesTheTestMerge`（どちらのコミットと比べるかまで。書く値を選ぶのは xtask で、`xtask/tests/ci.rs` が確かめる） |
 | `leanNoBaseRuns`、`leanOtherEventsRun` | `leanNoBaseRuns` |
 | `leanSkipNeedsNoRelevantChange` | `leanSkipNeedsNoRelevantChange` |
 | `leanUnchangedSkips` | `leanUnchangedSkips` |
@@ -317,6 +318,28 @@ theorem groupHeadNeedsSameCommit (checkout head : Slice Std.U8) :
     merge_group_head checkout head ⦃ b => b = true ↔ head.length ≠ 0 ∧ checkout.val = head.val ⦄ := by
   unfold merge_group_head
   step*
+
+/-- `main` の 4 バイト（ASCII）。Rust の定数を参照せずに書く。 -/
+def MainBytes : List Std.U8 := [109#u8, 97#u8, 105#u8, 110#u8]
+
+theorem main_bytes : workflow.checkout.MAIN.val = MainBytes := by
+  unfold workflow.checkout.MAIN MainBytes
+  rfl
+
+/-- `pull_request_base` は panic せず、PR の検査がテストマージの第 1 親と比べるのは、base の ref がちょうど `main` の
+ときだけ。ほかの枝への PR ではテストマージを確かめないので、イベントの base と比べる。main が進んだ直後は
+イベントの base が古く、比べると main の前進分を PR の変更と取り違える（#173）。
+
+Quint: `models/tooling/workflow_ci.qnt` の `writtenBaseIntoMainIsVerifiedFirstParent`、
+`verifiedTestMergeWritesItsFirstParent`、`otherBranchWritesEventBase` -/
+theorem pullRequestBaseIntoMainUsesTheTestMerge (base_ref : Slice Std.U8) :
+    pull_request_base base_ref ⦃ p =>
+      (p = workflow.pull_request_base.PullRequestBase.TestMergeFirstParent ↔ base_ref.val = MainBytes) ∧
+      (p = workflow.pull_request_base.PullRequestBase.EventBase ↔ base_ref.val ≠ MainBytes) ⦄ := by
+  unfold pull_request_base
+  step with (equal_spec base_ref workflow.checkout.MAIN) as ⟨ b, hb ⟩
+  rw [main_bytes] at hb
+  split <;> simp_all
 
 /-! ### マージキューの PR -/
 

@@ -899,7 +899,7 @@ fn collect_qnt_invariants(src: &str, root_invariant: &str) -> Result<Vec<String>
   Err(format!("unterminated root invariant `{header}`"))
 }
 
-const EXPECTED_WORKFLOW_INVARIANTS: [&str; 59] = [
+const EXPECTED_WORKFLOW_INVARIANTS: [&str; 62] = [
   "unsubscribedNeverRuns",
   "subscribedNeedsFilters",
   "listedWithoutFiltersSubscribes",
@@ -929,6 +929,9 @@ const EXPECTED_WORKFLOW_INVARIANTS: [&str; 59] = [
   "dailyFailureAvoidsDuplicateIssue",
   "dailyRecoveryClosesExisting",
   "dailyUnrelatedIssueNeverManaged",
+  "writtenBaseIntoMainIsVerifiedFirstParent",
+  "verifiedTestMergeWritesItsFirstParent",
+  "otherBranchWritesEventBase",
   "testMergeNeedsActualBaseThenHead",
   "testMergeNeedsEventBaseInFirstParentChain",
   "testMergeNeedsActualBaseOnMain",
@@ -1007,7 +1010,7 @@ fn workflow_split_models_partition_invariants_without_duplication() {
     ],
     &EXPECTED_WORKFLOW_INVARIANTS,
   )
-  .expect("split workflow models must partition all 59 expected invariants cleanly");
+  .expect("split workflow models must partition all 62 expected invariants cleanly");
 
   // Negative control 1: duplicating an invariant across two split models must fail.
   let duplicated = format!("{workflow_qnt}\n// duplicate test\n").replace(
@@ -1028,7 +1031,7 @@ fn workflow_split_models_partition_invariants_without_duplication() {
     "duplicate invariant across split models must fail partition check"
   );
 
-  // Negative control 2: swapping one expected invariant for another declared predicate (keeping count at 59) must fail.
+  // Negative control 2: swapping one expected invariant for another declared predicate (keeping count at 62) must fail.
   let swapped = workflow_qnt.replace(
     "    mergeGroupScheduleAndDispatchEvaluated,\n  }",
     "    swappedPlaceholderInvariant,\n  }\n  val swappedPlaceholderInvariant = true",
@@ -1042,9 +1045,37 @@ fn workflow_split_models_partition_invariants_without_duplication() {
     ],
     &EXPECTED_WORKFLOW_INVARIANTS,
   )
-  .expect_err("swapping an invariant while preserving count 59 must fail exact set check");
+  .expect_err("swapping an invariant while preserving count 62 must fail exact set check");
   assert!(
     swap_err.contains("mergeGroupScheduleAndDispatchEvaluated") && swap_err.contains("swappedPlaceholderInvariant"),
     "expected missing and unexpected invariant names in error, got: {swap_err}"
   );
+}
+
+/// The `run:` step of the job `check` in `ci.yml` named `name`, from its `- name:` line up to the next step.
+fn check_step<'a>(yaml: &'a str, name: &str) -> &'a str {
+  let start = yaml.find(&format!("      - name: {name}\n")).unwrap_or_else(|| panic!("ci.yml has no step {name}"));
+  let rest = &yaml[start + 1..];
+  let end = rest.find("\n      - ").map_or(rest.len(), |end| end + 1);
+  &yaml[start..start + 1 + end]
+}
+
+/// Issue #173: on a pull request, the checks that diff against a base compare with the base that
+/// `ci-checkout pull-request` verified and wrote, not with the base of the event, which can predate main.
+#[test]
+fn pull_request_checks_compare_with_the_base_that_ci_checkout_verified() {
+  let ci = fs::read_to_string(root().join(".github/workflows/ci.yml")).expect("ci.yml");
+  let checkout = check_step(&ci, "Verify pull request test merge parents");
+  assert!(checkout.contains("id: pr_checkout\n"), "{checkout}");
+  assert!(checkout.contains("if: ${{ github.event_name == 'pull_request' }}\n"), "{checkout}");
+  assert!(checkout.contains("BASE_REF: ${{ github.base_ref }}\n"), "{checkout}");
+  assert!(
+    checkout.contains(r#"cargo xtask ci-checkout pull-request "$BASE_SHA" "$HEAD_SHA" "$BASE_REF""#),
+    "{checkout}"
+  );
+  for name in ["Syn-check suppression and base guard", "Check formal verification evidence (pull_request)"] {
+    let step = check_step(&ci, name);
+    assert!(step.contains("PR_BASE: ${{ steps.pr_checkout.outputs.base }}\n"), "{name}: {step}");
+    assert!(!step.contains("github.event.pull_request.base.sha"), "{name}: {step}");
+  }
 }

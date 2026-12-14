@@ -68,6 +68,7 @@ tool_decision_start_from=(
   "fraktory_tool_decision::workflow::checkout::test_merge"
   "fraktory_tool_decision::workflow::checkout::merge_group_head"
   "fraktory_tool_decision::workflow::checkout::merge_group_first_parent"
+  "fraktory_tool_decision::workflow::checkout::pull_request_base"
   "fraktory_tool_decision::workflow::ci_check::concurrency_decision::ConcurrencyDecision::new"
   "fraktory_tool_decision::workflow::ci_check::dispatch_job_filter::DispatchJobFilter::parse"
   "fraktory_tool_decision::workflow::ci_check::push_main_queue_state::PushMainQueueState::new"
