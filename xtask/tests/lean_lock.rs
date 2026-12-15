@@ -2,9 +2,13 @@
 
 use std::{
   env, fs,
+  io::{BufRead, BufReader},
   path::{Path, PathBuf},
-  process::{Command, Output, Stdio},
-  sync::atomic::{AtomicUsize, Ordering},
+  process::{Child, Command, Output, Stdio},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+  },
   thread,
   time::Duration,
 };
@@ -52,6 +56,24 @@ fn combined(output: &Output) -> String {
   format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
 }
 
+/// Waits until the child reports on stderr that it is waiting for the lock, so the test releases the lock only after
+/// the child has met it.
+fn wait_until_blocked(child: &mut Child) {
+  let stderr = child.stderr.take().expect("stderr is piped");
+  let (sender, receiver) = mpsc::channel();
+  thread::spawn(move || {
+    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+      let _ = sender.send(line);
+    }
+  });
+  loop {
+    let line = receiver.recv_timeout(Duration::from_secs(30)).expect("the child reports that it waits for the lock");
+    if line.contains("Lean のロック") {
+      return;
+    }
+  }
+}
+
 fn hold(path: &Path) -> fs::File {
   fs::create_dir_all(path.parent().expect("lock dir")).expect("create lock dir");
   let file = fs::File::create(path).expect("create lock file");
@@ -88,15 +110,14 @@ fn waits_while_another_process_holds_the_lock() {
   let mut cmd = sandbox.cmd(&["sh", "-c", "touch ran.txt"]);
   cmd.env("FRAKTORY_LEAN_LOCK_FILE", &lock);
   let mut child = cmd.spawn().expect("xtask starts");
-  thread::sleep(Duration::from_millis(500));
+  wait_until_blocked(&mut child);
   assert!(child.try_wait().expect("poll").is_none(), "lean-lock must wait while the lock is held");
   assert!(!sandbox.dir.join("ran.txt").exists(), "the command must not run before the lock is free");
 
   drop(holder);
-  let out = child.wait_with_output().expect("xtask finishes");
-  assert!(out.status.success(), "{}", combined(&out));
+  let status = child.wait().expect("xtask finishes");
+  assert!(status.success(), "lean-lock must succeed once the lock is free");
   assert!(sandbox.dir.join("ran.txt").exists(), "the command runs once the lock is free");
-  assert!(combined(&out).contains("Lean のロック"), "expected the waiting message:\n{}", combined(&out));
 }
 
 #[test]

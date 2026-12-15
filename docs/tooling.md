@@ -429,6 +429,7 @@ Charon・Aeneas の抽出と `lake` のビルドは、ほかのリポジトリ�
 - ロックのファイルは `$HOME/.cache/lean/lean.lock` です。`FRAKTORY_LEAN_LOCK_FILE` で別の場所にでき、ディレクトリが無ければ作ります。ほかのリポジトリと同じファイルを `flock(2)` で取るので、`lockf` や `fcntl` の POSIX ロックは使いません。
 - `scripts/verify-lean.sh`（`mise run verify-lean`・`mise run lean-build`）、`cargo xtask quint-lean` の `itf`・`controls`・`mutants`、`cargo xtask lean-audit`、`cargo xtask veil-check` は、入口で自分でロックを取ります（`xtask/src/lean_lock.rs`）。ほかが持っていれば、空くまで待ちます。
 - ロックは一番外の xtask だけが持ち、子のプロセスには渡しません。子には `FRAKTORY_LEAN_LOCK_HELD=1` を渡し、入れ子の入口は取り直さずに走ります。
+- 外側の xtask だけを止めると、子の Charon・Aeneas・`lake` が走ったままロックが外れ、次の Lean が重なって始まります。途中で止めるときは、子まで止めます（端末の Ctrl-C はプロセスグループ全体に届きます。PID で止めるときは `pgrep -P <xtask の PID>` で子も確かめて止めます）。
 - `lake` などを直接呼ぶときは、`cargo xtask lean-lock <コマンド> [<引数>...]` で包みます。ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）も同じです。
 - GitHub Actions ではジョブごとにランナーが別なので、ロックを取りません。
 

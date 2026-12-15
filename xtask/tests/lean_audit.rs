@@ -5,10 +5,14 @@
 
 use std::{
   env, fs,
+  io::{BufRead, BufReader},
   os::unix::fs::PermissionsExt,
   path::PathBuf,
   process::{Command, Output, Stdio},
-  sync::atomic::{AtomicUsize, Ordering},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+  },
   thread,
   time::Duration,
 };
@@ -177,11 +181,26 @@ fn lean_audit_waits_for_the_lean_lock_locally() {
     .stderr(Stdio::piped())
     .spawn()
     .expect("xtask lean-audit starts");
-  thread::sleep(Duration::from_millis(500));
+  let stderr = child.stderr.take().expect("stderr is piped");
+  let (sender, receiver) = mpsc::channel();
+  let reader = thread::spawn(move || {
+    let mut seen = String::new();
+    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+      seen.push_str(&line);
+      seen.push('\n');
+      let _ = sender.send(line);
+    }
+    seen
+  });
+  while !receiver
+    .recv_timeout(Duration::from_secs(30))
+    .expect("lean-audit reports that it waits for the lock")
+    .contains("Lean のロック")
+  {}
   assert!(child.try_wait().expect("poll lean-audit").is_none(), "lean-audit must wait while the lock is held");
 
   drop(holder);
-  let out = child.wait_with_output().expect("lean-audit finishes");
-  assert!(out.status.success(), "expected pass after the lock is released:\n{}", combined(&out));
-  assert!(combined(&out).contains("Lean のロック"), "expected the waiting message:\n{}", combined(&out));
+  let status = child.wait().expect("lean-audit finishes");
+  let stderr = reader.join().expect("stderr is read");
+  assert!(status.success(), "expected pass after the lock is released:\n{stderr}");
 }
