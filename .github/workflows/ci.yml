@@ -460,6 +460,10 @@ jobs:
     timeout-minutes: 30
     env:
       LEAN_TIMEOUT_MINUTES: 30
+      # このジョブは node と Quint だけを入れる。mise exec と mise run が mise.toml の残りの道具
+      # （非公開の fraktor-rs から入れる syn-check）を入れにいくと、認証がなく落ちる。
+      MISE_EXEC_AUTO_INSTALL: "false"
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
     outputs:
       check-result: ${{ steps.lean_gate.outcome }}
     steps:
