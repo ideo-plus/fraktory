@@ -1,30 +1,11 @@
 # エージェント向けの規則
 
-## 重い処理は heavy-queue で順番に流す
+## 手元では軽い検査だけを流す
 
-この Mac では、重い処理を `heavy-queue` に渡し、マシン全体の順番待ちに並べて動かします。
-
-- 重い処理は、すべて `/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>` で包みます。cargo のビルドと試験、clippy を動かす aislop、Quint（`quint run` など）、Docker のビルドなどがこれに当たります（`quint verify`・Lean・計測とベンチは下の専用の札を使います）。
-- PR 前の Rust の検査（fmt、clippy、Quint 以外のワークスペーステスト、要求の追跡、Attractor 仕様の節の照合、ツールとスクリプトの試験）は、`mise run check`（`cargo xtask check`）から流します。手元の Mac では `heavy-queue-remote-check` を通じて DGX Spark の `fraktor-rs` コンテナへ送ります（外側から `heavy-queue run` で包まないでください）。`heavy-queue-remote-check`（`c3c74e92` 以降）は、`ssh://git@j5ik2o.github.com/...` のような SSH の Host 別名でも `ssh -G` で接続先が `github.com` と分かれば Spark で流します。作業ツリーに未コミット・未追跡のファイルがあるとき、GitHub でない `origin` や `ssh -G` が接続先を返さないときは、自動で Mac の `heavy-queue` に戻って通常の札で流れます。`fraktor-rs` イメージに無い道具が要る検査（`syn-check`、Quint の MBT・`verify-model`・`mutate-model`、Lean、Aislop、`test-takt-gate-base`）は引き続き Mac の `heavy-queue` で流します。詳しくは [docs/tooling.md](docs/tooling.md) にあります。
-- `quint verify`（Apalache）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...` で包みます。`mise run verify-model` と `mise run mutate-model` は、手元の Mac では `cargo xtask verify-model`・`cargo xtask mutate-model` を通じて、実行全体で `--kind apalache` の札を1枚だけ取って流します。
-- Lean の実行（`lake build`・`lake env lean`・Charon・Aeneas・`mise run verify-lean`・`mise run lean-build`・`mise run lean-audit`・`mise run quint-lean itf` 等）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind lean -- <コマンド>` で包みます（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの種類の札や通常の札とは上限まで並んで走ります）。`scripts/verify-lean.sh`、`cargo xtask lean-audit`、`cargo xtask quint-lean`（`itf`・`controls`・`mutants`）は、手元の Mac では入口で実行全体に対して `--kind lean` の札を1枚だけ取って流します。
-- 同じ種類の札（`--kind lean`・`--kind apalache`）は Mac 全体で同時1本になり、ほかの種類の札や通常の札とは上限まで並んで走ります。`--kind` と `--priority`、および `--kind` と `--exclusive` は併用できません。
-- 計測とベンチには `--exclusive` を付けます。ほかに何も走っていないときに単独で動きます。
-- 重い処理を列の外で、裏で流しっぱなしにしません。
-- 列の状態は `/Users/j5ik2o/.local/bin/heavy-queue status` で見ます。同時数の上限の設定ファイルには触りません。
-- `heavy-queue run`（特に `--kind lean`・`--kind apalache` 等の順番待ち込みの実行）を呼ぶ側のタイムアウトは、待機込みで 2 時間以上（7200 秒以上）にします。`heavy-queue` の 60 分超え昇格段（`AGED_TICKS = 3600s`）の直前に呼び出し側の 60 分（`3600000ms`）タイムアウトや短い既定タイムアウトで打ち切られると、昇格の瞬間にプロセスが終了し、並び直しで `enqueued` の時計が 0 に戻るためです。`quint verify` のコマンド内側に付ける `timeout 300` は実実行の暴走を防ぐための上限であり、外側の `heavy-queue run` の待機込みタイムアウト（2 時間以上）とは別です。
-- 順番待ちの途中でプロセスを止めて同じ札を並び直しません。並び直すと `enqueued` の時計が 0 に戻り、昇格までの待ち時間がやり直しになります。
-- `heavy-queue run` の中から `heavy-queue run` を呼ぶと、新しく並ばずに親の枠で動きます。ただし、通常の枠の中から `--exclusive` を付けて呼ぶとエラーで終わります。`--kind <種類>` も、親が同じ種類か `--exclusive` の枠でない限り終了コード 2 で終わります。そのため、`--exclusive`・`--kind apalache`・`--kind lean` が要る処理（`mise run verify-model`、`mise run mutate-model`、`mise run verify-lean`、`mise run lean-build`、`scripts/takt/gate.sh quint`、`scripts/takt/gate.sh qnt-mutants`、`scripts/takt/gate.sh lean` など）を外側で包むときは、外側の `heavy-queue run` に同じ札を付けます。`env -i` などで環境変数 `HEAVY_QUEUE_HELD` が引き継がれないと、親の枠で動けずに並び直し、枠が埋まっていれば自分の枠が空くのを待って止まります。
+- PR を出す前に手元で流すのは `mise run check`（fmt、clippy、Attractor 仕様の節の照合、TAKT の生成物の照合）と、変えたところの試験（`cargo test -p <crate> --test <name>`）だけです。
+- ワークスペース全体のテスト、Quint の検証（`quint verify`・MBT）、変異検査、Lean のビルドと証明、Aislop は PR の CI で確かめます。Draft の PR を開いて CI の結果を見ます。
+- 重い検査を手元で流すと、同じ台で動くほかの作業を止めてしまい、台ごとに道具の揃い方も違うためです。詳しくは [docs/tooling.md](docs/tooling.md) の「手元の検査」にあります。
 - 自分で起こした処理は、PID を指定して止めます。パターンで止めると、ほかのエージェントの処理まで止めてしまいます。
-- CI（GitHub Actions）の中では heavy-queue を使いません。
-
-### 担当の依頼文に写せる共通の文
-
-> 手元の Mac で重い処理を流すときは `/Users/j5ik2o/.local/bin/heavy-queue` の列を通します。cargo・aislop・`quint run` は `/Users/j5ik2o/.local/bin/heavy-queue run -- <コマンド>`、`quint verify`（Apalache）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind apalache -- timeout 300 quint verify ...`、Lean（`lake build`・`lake env lean`・Charon・Aeneas・`mise run verify-lean`・`mise run lean-build`・`mise run quint-lean itf` 等）は `/Users/j5ik2o/.local/bin/heavy-queue run --kind lean -- <コマンド>`（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの札とは上限まで並んで走る）、計測とベンチは `--exclusive` で包みます。`--kind` と `--priority`・`--exclusive` は併用できません。`mise run verify-model`・`mutate-model`・`verify-lean`・`lean-build`・`quint-lean itf` は入口で全体1枚の種類の札を取るため、外側から包むときも同じ `--kind` を付けてください（通常の枠の中からは終了コード 2 で止まります）。`heavy-queue run` の呼び出し側タイムアウトは待機込みで 2 時間以上（7200 秒以上）にし、60 分（`3600000ms`）や短い既定タイムアウトでの打ち切り（`AGED_TICKS = 3600s` 昇格直前の終了と `enqueued` リセット）および順番待ち途中の停止・並び直しを避けてください（`quint verify` 内側の `timeout 300` は実実行の暴走防止であり、外側の待機込みタイムアウトとは別です）。CI（GitHub Actions）では heavy-queue を使わず、自分で起こした処理は PID で止めます。
-
-Lean は、ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）も含めて、heavy-queue の外では流しません。
-
-例外は、`mise run check`（`cargo xtask check`）、`scripts/takt/merge-pr.sh`、`scripts/takt/gate.sh`、`scripts/mutate-model-changes.sh` の入口で xtask をビルドする部分です。ここは heavy-queue で包みません。`gate.sh` 自身は cargo を包まないので、手元で流すときは入口ごと包みます（`quint` と `qnt-mutants` のゲートは `heavy-queue run --kind apalache -- scripts/takt/gate.sh <ゲート>`、`lean` は `heavy-queue run --kind lean -- scripts/takt/gate.sh lean`、そのほかは `heavy-queue run -- scripts/takt/gate.sh <ゲート>`）。理由は [docs/tooling.md](docs/tooling.md) にあります。
 
 ## ロジックは Rust に寄せる
 

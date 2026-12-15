@@ -4,8 +4,8 @@
 //! A `.qnt` committed before the chosen base stays outside the diff (`SKIPPED`), whereas a `.qnt` added in the task
 //! enters the diff and fails because the temporary repository defines no `mutate-model` task (`FAIL`).
 //!
-//! All tests are marked `#[ignore = "requires mise"]` because `gate.sh` invokes `mise`, which is not installed in the
-//! Spark check container. Run them via `scripts/takt/test-gate-base.sh` (`cargo test -p xtask --test gate_base -- --ignored`).
+//! All tests are marked `#[ignore = "requires mise"]` because `gate.sh` invokes `mise`, which `cargo test --workspace` does
+//! not assume. Run them via `scripts/takt/test-gate-base.sh` (`cargo test -p xtask --test gate_base -- --ignored`).
 
 use std::{
   env, fs,

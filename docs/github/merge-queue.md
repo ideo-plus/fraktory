@@ -38,7 +38,7 @@ CI は「PR 段を重く、`merge_group` 段を軽くする」方針で役割を
 
 ## PR の投入と待機しない運用
 
-PR を出す作業は、実装、手元または Spark での検証、`push`、PR の整備、そして `gh pr merge <N> --auto --squash` の設定（独立レビューを通した後に有効化する場合はその有効化）までで区切る。CI やマージキューの完了を待って実行枠を占有しない。
+PR を出す作業は、実装、手元での軽い検査（`mise run check`）、`push`、PR の整備、そして `gh pr merge <N> --auto --squash` の設定（独立レビューを通した後に有効化する場合はその有効化）までで区切る。CI やマージキューの完了を待って実行枠を占有しない。
 
 キューに入っている PR では、GitHub GraphQL API の `autoMergeRequest` が `null`、`mergeable` が `UNKNOWN` になることがある。競合やキュー内の状態を確認するときは、これらを見ずに `isInMergeQueue` と `mergeQueueEntry.state`（`UNMERGEABLE` 等）を直接参照する。
 

@@ -25,7 +25,7 @@ mod trivy;
 mod weekly;
 mod workflow_triggers;
 
-const USAGE: &str = "usage: cargo xtask <check [--priority <kind>:#<issue>] [--pre-push | --phase1 | --all] | \
+const USAGE: &str = "usage: cargo xtask <check | \
                      formal-evidence [--base <ref>] [--pr-body-file <path>] [--since <ts> --created-at <ts>] | \
                      formal-evidence --merge-group-base <sha> | check-qnt-reserved [<dir>] | \
                      lean-audit [--file <path> | --controls] | \
