@@ -55,6 +55,16 @@ module workflow_ci {
     base != "" and headSha != "" and commit == headSha and
       firstParents.indices().exists(i => firstParents[i] == base)
 
+  // ci.yml の Verify pull request test merge parents が outputs.base に書くコミット（#173）。
+  // syn-check-guard と formal-evidence はこれと比べる。main への PR ではテストマージの第 1 親で、イベントの base は
+  // main が進んだ直後に古いことがある。ほかの枝への PR ではテストマージを確かめず、イベントの base を書く。
+  pure val BASE_REFS: Set[str] = Set("main", "release")
+  pure def pullRequestBase(baseRef: str): str = if (baseRef == "main") "TestMergeFirstParent" else "EventBase"
+  pure def writtenBase(baseRef: str, base: str, actualBase: str, testMergeOk: bool): str =
+    if (pullRequestBase(baseRef) == "EventBase") base else if (testMergeOk) actualBase else ""
+
+  var checkout_base_ref: str
+  var checkout_written_base: str
   var checkout_parents: List[str]
   var checkout_first_parents: List[str]
   var checkout_main_first_parents: List[str]
@@ -298,6 +308,8 @@ module workflow_ci {
     checkout_base' = "",
     checkout_head' = "",
     checkout_commit' = "",
+    checkout_base_ref' = "",
+    checkout_written_base' = "",
     test_merge_ok' = false,
     group_head_ok' = false,
     group_first_parent_ok' = false,
@@ -341,6 +353,8 @@ module workflow_ci {
     checkout_base' = checkout_base,
     checkout_head' = checkout_head,
     checkout_commit' = checkout_commit,
+    checkout_base_ref' = checkout_base_ref,
+    checkout_written_base' = checkout_written_base,
     test_merge_ok' = test_merge_ok,
     group_head_ok' = group_head_ok,
     group_first_parent_ok' = group_first_parent_ok,
@@ -390,6 +404,8 @@ module workflow_ci {
     nondet head_sha = SHAS.oneOf()
     nondet actual_base = SHAS.oneOf()
     nondet commit = SHAS.oneOf()
+    nondet base_ref = BASE_REFS.oneOf()
+    val ok = testMerge(HEADERS.get(header), base, head_sha, actual_base, first_parents, main_first_parents)
     all {
       checkout_parents' = HEADERS.get(header),
       checkout_first_parents' = first_parents,
@@ -398,8 +414,9 @@ module workflow_ci {
       checkout_base' = base,
       checkout_head' = head_sha,
       checkout_commit' = commit,
-      test_merge_ok' =
-        testMerge(HEADERS.get(header), base, head_sha, actual_base, first_parents, main_first_parents),
+      checkout_base_ref' = base_ref,
+      checkout_written_base' = writtenBase(base_ref, base, actual_base, ok),
+      test_merge_ok' = ok,
       group_head_ok' = (head_sha != "" and commit == head_sha),
       group_first_parent_ok' = groupFirstParent(commit, base, head_sha, first_parents),
       keepLean,
@@ -418,6 +435,8 @@ module workflow_ci {
     nondet base = Set("B", "N").oneOf()
     nondet head_sha = Set("H", "X").oneOf()
     nondet commit = SHAS.oneOf()
+    nondet base_ref = BASE_REFS.oneOf()
+    val ok = testMerge(HEADERS.get(header), base, head_sha, actual_base, first_parents, main_first_parents)
     all {
       checkout_parents' = HEADERS.get(header),
       checkout_first_parents' = first_parents,
@@ -426,8 +445,9 @@ module workflow_ci {
       checkout_base' = base,
       checkout_head' = head_sha,
       checkout_commit' = commit,
-      test_merge_ok' =
-        testMerge(HEADERS.get(header), base, head_sha, actual_base, first_parents, main_first_parents),
+      checkout_base_ref' = base_ref,
+      checkout_written_base' = writtenBase(base_ref, base, actual_base, ok),
+      test_merge_ok' = ok,
       group_head_ok' = (head_sha != "" and commit == head_sha),
       group_first_parent_ok' = groupFirstParent(commit, base, head_sha, first_parents),
       keepLean,
@@ -509,6 +529,22 @@ module workflow_ci {
   action step = any { checkCheckout, checkTestMerge, decideLean, decideCiCheck }
 
   // ---------- 不変条件 ----------
+
+  // main への PR で書く base は、test_merge が確かめたテストマージの第 1 親だけ。main の上にあり、イベントの base 以降にある。
+  // イベントの base より前の main と比べて、main の前進分をこの PR の変更と取り違えることがない（#173）。
+  val writtenBaseIntoMainIsVerifiedFirstParent =
+    (checkout_base_ref == "main" and checkout_written_base != "") implies
+      (test_merge_ok and checkout_written_base == checkout_actual_base and
+        containsSha(checkout_main_first_parents, checkout_written_base) and
+        containsSha(checkout_first_parents, checkout_base))
+
+  // 確かめたテストマージでは必ず第 1 親を書く。書かないことに退化していない。
+  val verifiedTestMergeWritesItsFirstParent =
+    (checkout_base_ref == "main" and test_merge_ok) implies checkout_written_base == checkout_actual_base
+
+  // ほかの枝への PR では、テストマージを確かめずにイベントの base を書く。
+  val otherBranchWritesEventBase =
+    (checkout_base_ref != "" and checkout_base_ref != "main") implies checkout_written_base == checkout_base
 
   // CI の checkout を PR のテストマージと認めるのは、head と第 1 親が空でなく、親がちょうど第 1 親、head の順のときだけ。
   // head が違うもの、親が 1 つや 3 つのものを認めない。
@@ -615,6 +651,9 @@ module workflow_ci {
       (if (ci_syn_base_named) ci_syn_base_plan == "CompareDispatchBase" else ci_syn_base_plan == "SkipBaseDiff")
 
   val workflowCiInvariant = and {
+    writtenBaseIntoMainIsVerifiedFirstParent,
+    verifiedTestMergeWritesItsFirstParent,
+    otherBranchWritesEventBase,
     testMergeNeedsActualBaseThenHead,
     testMergeNeedsEventBaseInFirstParentChain,
     testMergeNeedsActualBaseOnMain,

@@ -3,8 +3,9 @@
 //! Each keeps what the step printed, wrote to `$GITHUB_OUTPUT`, and exited with before #83. `fraktory-tool-decision`
 //! makes the decisions (`workflow`); these functions only read git and the arguments, and render.
 //!
-//! - `ci-checkout pull-request <base> <head>` and `ci-checkout merge-group <base> <head>`: whether the checkout is
-//!   the commit that the event names (`ci.yml`, job `Rust checks`).
+//! - `ci-checkout pull-request <base> <head> <base ref>` and `ci-checkout merge-group <base> <head>`: whether the
+//!   checkout is the commit that the event names (`ci.yml`, job `Rust checks`). A pull request writes `base=<sha>`,
+//!   the commit that `syn-check-guard` and `formal-evidence` compare it with.
 //! - `lean-changes <event> <PR base> <merge group base> <commit before the push>`: whether the job `Lean proofs`
 //!   runs the Lean checks; writes `changed=true` or `changed=false` (`ci.yml`).
 //! - `veil-changes <event> <PR base> <merge group base> <commit before the push>`: whether the job
@@ -35,14 +36,16 @@ use fraktory_tool_decision::workflow::{
     SynCheckBasePlan, SynCheckGuardVerdict,
   },
   lean_changes::{any_relevant, decide, relevant, BaseSource, Need, Observations, Reason, Step},
-  merge_group_first_parent, merge_group_head, queue_pr_number, test_merge,
+  merge_group_first_parent, merge_group_head, pull_request_base, queue_pr_number, test_merge,
   thread_fix_commits::{decide_merge_group_status, MergeGroupStatusVerdict},
   veil_changes::{any_relevant as veil_any_relevant, decide as veil_decide, relevant as veil_relevant, VeilBaseSource},
+  PullRequestBase,
 };
 
 use crate::command;
 
-const CHECKOUT_USAGE: &str = "使い方: cargo xtask ci-checkout <pull-request|merge-group> <base> <head>";
+const CHECKOUT_USAGE: &str =
+  "使い方: cargo xtask ci-checkout pull-request <base> <head> <base ref> | merge-group <base> <head>";
 const LEAN_USAGE: &str =
   "使い方: cargo xtask lean-changes <イベント名> <PR の base> <マージキューの base> <push の前のコミット>";
 const VEIL_CHANGES_USAGE: &str =
@@ -113,18 +116,18 @@ fn or_missing(value: &str) -> &str {
 
 /// `ci-checkout`.
 pub(crate) fn run_checkout(args: &[String]) -> ExitCode {
-  let [kind, base, head] = args else {
-    eprintln!("{CHECKOUT_USAGE}");
-    return ExitCode::from(2);
-  };
-  if kind != "pull-request" && kind != "merge-group" {
-    eprintln!("{CHECKOUT_USAGE}");
-    return ExitCode::from(2);
+  match args {
+    | [kind, base, head, base_ref] if kind == "pull-request" => exit(pull_request_checkout(base, head, base_ref)),
+    | [kind, base, head] if kind == "merge-group" => exit(merge_group_checkout(base, head)),
+    | _ => {
+      eprintln!("{CHECKOUT_USAGE}");
+      ExitCode::from(2)
+    },
   }
-  exit(checkout(kind == "pull-request", base, head))
 }
 
-fn checkout(pull_request: bool, base: &str, head: &str) -> Result<bool, String> {
+/// The checkout and its header, after printing them with the event base and head.
+fn checkout_header(base: &str, head: &str) -> Result<(String, String), String> {
   let sha = command::stdout("git", &["rev-parse", "--verify", "HEAD"]);
   if !sha.success {
     return Err("git rev-parse --verify HEAD が失敗した".to_owned());
@@ -136,39 +139,52 @@ fn checkout(pull_request: bool, base: &str, head: &str) -> Result<bool, String> 
   // The commit header still contains both parent IDs in a shallow checkout.
   let parents = parents(&header.text);
   println!("Checkout SHA: {}\nCheckout parents:\n{parents}\nEvent base SHA: {base}\nEvent head SHA: {head}", sha.text);
-  if pull_request {
-    let first_parents = first_parents(&sha.text)?;
-    let main_first_parents = command::stdout("git", &["rev-list", "--first-parent", MAIN_REF]);
-    if !main_first_parents.success {
-      return Err(format!(
-        "git rev-list --first-parent {MAIN_REF} が失敗した。main の第 1 親鎖が無いと、テストマージを確かめられない"
-      ));
-    }
-    let actual_base = first_parents.first_line();
-    println!("Actual base SHA: {actual_base}\nMain SHA: {}", main_first_parents.first_line());
-    if test_merge(
-      header.text.as_bytes(),
-      base.as_bytes(),
-      head.as_bytes(),
-      actual_base.as_bytes(),
-      first_parents.text.as_bytes(),
-      main_first_parents.text.as_bytes(),
-    ) {
-      return Ok(true);
-    }
-    println!("::error::The checkout is not a test merge of the event head onto main at or after the event base.");
-  } else {
-    if !merge_group_head(sha.text.as_bytes(), head.as_bytes()) {
-      println!("::error::The checkout is not the merge group head.");
-      return Ok(false);
-    }
-    let first_parents = first_parents(&sha.text)?;
-    println!("First parent: {}", first_parents.first_line());
-    if merge_group_first_parent(sha.text.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.text.as_bytes()) {
-      return Ok(true);
-    }
-    println!("::error::The merge group base is not on the first-parent chain of the merge group head.");
+  Ok((sha.text, header.text))
+}
+
+fn pull_request_checkout(base: &str, head: &str, base_ref: &str) -> Result<bool, String> {
+  if pull_request_base(base_ref.as_bytes()) == PullRequestBase::EventBase {
+    println!("Base ref {base_ref} is not main: the test merge is not checked, and the checks compare with the event base {base}.");
+    output("base", base)?;
+    return Ok(true);
   }
+  let (sha, header) = checkout_header(base, head)?;
+  let first_parents = first_parents(&sha)?;
+  let main_first_parents = command::stdout("git", &["rev-list", "--first-parent", MAIN_REF]);
+  if !main_first_parents.success {
+    return Err(format!(
+      "git rev-list --first-parent {MAIN_REF} が失敗した。main の第 1 親鎖が無いと、テストマージを確かめられない"
+    ));
+  }
+  let actual_base = first_parents.first_line();
+  println!("Actual base SHA: {actual_base}\nMain SHA: {}", main_first_parents.first_line());
+  if !test_merge(
+    header.as_bytes(),
+    base.as_bytes(),
+    head.as_bytes(),
+    actual_base.as_bytes(),
+    first_parents.text.as_bytes(),
+    main_first_parents.text.as_bytes(),
+  ) {
+    println!("::error::The checkout is not a test merge of the event head onto main at or after the event base.");
+    return Ok(false);
+  }
+  output("base", actual_base)?;
+  Ok(true)
+}
+
+fn merge_group_checkout(base: &str, head: &str) -> Result<bool, String> {
+  let (sha, _) = checkout_header(base, head)?;
+  if !merge_group_head(sha.as_bytes(), head.as_bytes()) {
+    println!("::error::The checkout is not the merge group head.");
+    return Ok(false);
+  }
+  let first_parents = first_parents(&sha)?;
+  println!("First parent: {}", first_parents.first_line());
+  if merge_group_first_parent(sha.as_bytes(), base.as_bytes(), head.as_bytes(), first_parents.text.as_bytes()) {
+    return Ok(true);
+  }
+  println!("::error::The merge group base is not on the first-parent chain of the merge group head.");
   Ok(false)
 }
 

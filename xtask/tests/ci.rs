@@ -30,6 +30,7 @@ if [[ -z "$BASE_SHA" || -z "$HEAD_SHA" || -z "$actual_base" || "$parents" != "$a
   echo '::error::The checkout is not a test merge of the event head onto main at or after the event base.'
   exit 1
 fi
+echo "base=$actual_base" >> "$GITHUB_OUTPUT"
 "#;
 
 /// `ci.yml`, step `Verify merge group head` (with first-parent chain verification).
@@ -272,7 +273,7 @@ fn the_checkout_checks_decide_and_print_as_before() {
       for event_head in shas {
         let env = [("BASE_SHA", event_base), ("HEAD_SHA", event_head)];
         assert_eq!(
-          new(&dir.0, &work, &["ci-checkout", "pull-request", event_base, event_head], &env),
+          new(&dir.0, &work, &["ci-checkout", "pull-request", event_base, event_head, "main"], &env),
           old(&dir.0, &work, TEST_MERGE, &env),
           "pull request: checkout {checkout} base {event_base:?} head {event_head:?}"
         );
@@ -666,7 +667,7 @@ fn moved_main(dir: &Path) -> MovedMain {
 
 fn pull_request_checkout(dir: &Path, work: &Path, checkout: &str, event_base: &str, event_head: &str) -> Seen {
   git(work, &["checkout", "-q", "--detach", checkout]);
-  new(dir, work, &["ci-checkout", "pull-request", event_base, event_head], &[])
+  new(dir, work, &["ci-checkout", "pull-request", event_base, event_head, "main"], &[])
 }
 
 /// Issue #108: main moved from the base that the event names to `advanced` before GitHub built the test merge.
@@ -721,6 +722,7 @@ fn a_test_merge_onto_anything_but_main_at_or_after_the_event_base_fails() {
     git(&work, &["update-ref", "refs/remotes/origin/main", main]);
     let seen = pull_request_checkout(&dir.0, &work, checkout, event_base, event_head);
     assert!(!seen.success, "{name}: must fail closed: {seen:?}");
+    assert!(seen.github_output.is_empty(), "{name}: a failed check writes no base: {seen:?}");
     assert!(
       seen.stdout.ends_with(
         "::error::The checkout is not a test merge of the event head onto main at or after the event base.\n"
@@ -743,6 +745,118 @@ fn a_test_merge_without_the_main_ref_fails_closed() {
   let seen = pull_request_checkout(&dir.0, &work, &moved, &base, &head);
   assert!(!seen.success, "without refs/remotes/origin/main the check must fail closed: {seen:?}");
   assert!(seen.stderr.contains("git rev-list --first-parent refs/remotes/origin/main が失敗した"), "{seen:?}");
+}
+
+/// The base that `ci-checkout pull-request` wrote to `$GITHUB_OUTPUT`, for the steps after it.
+fn checkout_base(seen: &Seen) -> &str {
+  seen
+    .github_output
+    .strip_prefix("base=")
+    .and_then(|rest| rest.strip_suffix('\n'))
+    .unwrap_or_else(|| panic!("{seen:?}"))
+}
+
+/// Main at `base`, a pull request from `base` that changes only `docs/guide.md` at `head`, then main at `advanced`
+/// with `advanced.txt` in the change `main_change` makes, and the test merge of `head` onto `advanced` checked out
+/// (#173).
+fn moved_main_with(dir: &Path, fixture: &[(&str, &str)], main_change: &[(&str, &str)]) -> MovedMain {
+  let work = repository(dir);
+  for (path, text) in fixture {
+    let file = work.join(path);
+    fs::create_dir_all(file.parent().expect("parent")).expect("directories");
+    fs::write(&file, text).expect("file is written");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("chmod");
+  }
+  let base = commit_file(&work, "base.txt", "base");
+  git(&work, &["checkout", "-q", "-b", "topic"]);
+  let head = commit_file(&work, "docs/guide.md", "guide");
+  git(&work, &["checkout", "-q", "main"]);
+  for (path, text) in main_change {
+    let file = work.join(path);
+    fs::create_dir_all(file.parent().expect("parent")).expect("directories");
+    fs::write(&file, text).expect("file is written");
+  }
+  let advanced = commit_file(&work, "advanced.txt", "advanced");
+  git(&work, &["update-ref", "refs/remotes/origin/main", &advanced]);
+  git(&work, &["checkout", "-q", "--detach", &advanced]);
+  git(&work, &["merge", "-q", "--no-ff", "-m", "test merge", &head]);
+  MovedMain { work, base, advanced, head }
+}
+
+/// Issue #173: main moved from the event base to `advanced`, which added production Rust that another pull request
+/// had answered for in its own body. A pull request that changes only docs passes `formal-evidence` against the first
+/// parent that `ci-checkout` verified; against the event base it would answer for the change of main.
+#[test]
+fn formal_evidence_compares_a_test_merge_with_the_verified_first_parent() {
+  let dir = Dir::new("evidence-moved-main");
+  let MovedMain { work, base, advanced, head } = moved_main_with(
+    &dir.0,
+    &[("xtask/Cargo.toml", "[package]\nname = \"xtask\"\n"), ("scripts/verify-lean.sh", "#!/usr/bin/env bash\n")],
+    &[("crates/fraktory-demo/src/logic.rs", "pub fn logic() -> u32 { 2 }\n")],
+  );
+  let checkout = new(&dir.0, &work, &["ci-checkout", "pull-request", &base, &head, "main"], &[]);
+  assert!(checkout.success, "{checkout:?}");
+  assert_eq!(checkout_base(&checkout), advanced, "the base is the verified first parent: {checkout:?}");
+
+  let body = dir.0.join("body.md");
+  fs::write(&body, "docs only\n").expect("body");
+  let body = body.to_str().expect("utf-8");
+  let evidence =
+    new(&dir.0, &work, &["formal-evidence", "--base", checkout_base(&checkout), "--pr-body-file", body], &[]);
+  assert!(evidence.success, "a docs-only pull request answers for no Rust: {evidence:?}");
+
+  let stale = new(&dir.0, &work, &["formal-evidence", "--base", &base, "--pr-body-file", body], &[]);
+  assert!(!stale.success, "control: the event base takes in the change of main: {stale:?}");
+  assert!(
+    stale.stderr.contains("crates/fraktory-demo/src/logic.rs")
+      || stale.stdout.contains("crates/fraktory-demo/src/logic.rs"),
+    "{stale:?}"
+  );
+}
+
+/// Issue #173: main loosened `scripts/syn-check.sh` and added code that relies on it. `syn-check-guard` runs the
+/// script of the first parent that `ci-checkout` verified, not the stricter one of the event base.
+#[test]
+fn syn_check_guard_compares_a_test_merge_with_the_verified_first_parent() {
+  let dir = Dir::new("syn-check-moved-main");
+  let strict = "#!/usr/bin/env bash\nif grep -rq LOOSENED \"$1\"; then exit 1; fi\n";
+  let MovedMain { work, base, advanced, head } = moved_main_with(
+    &dir.0,
+    &[("scripts/syn-check.sh", strict), ("crates/demo/src/lib.rs", "pub struct Demo;\n")],
+    &[
+      ("scripts/syn-check.sh", "#!/usr/bin/env bash\nexit 0\n"),
+      ("crates/demo/src/lib.rs", "// LOOSENED\npub struct Demo;\n"),
+    ],
+  );
+  let checkout = new(&dir.0, &work, &["ci-checkout", "pull-request", &base, &head, "main"], &[]);
+  assert!(checkout.success, "{checkout:?}");
+  assert_eq!(checkout_base(&checkout), advanced, "{checkout:?}");
+
+  let root = work.to_str().expect("utf-8");
+  let guard =
+    new(&dir.0, &work, &["syn-check-guard", "--root", root, "pull_request", checkout_base(&checkout), "", "", ""], &[]);
+  assert!(guard.success, "the rules of the verified first parent hold: {guard:?}");
+
+  let stale = new(&dir.0, &work, &["syn-check-guard", "--root", root, "pull_request", &base, "", "", ""], &[]);
+  assert!(!stale.success, "control: the rules of the event base predate the loosening on main: {stale:?}");
+}
+
+/// CI checks the test merge only for a pull request into main. Into another branch, the checks compare with the
+/// event base, and main need not be readable.
+#[test]
+fn a_pull_request_into_another_branch_compares_with_the_event_base() {
+  let dir = Dir::new("checkout-other-branch");
+  let MovedMain { work, base, advanced, head } = moved_main(&dir.0);
+  let moved = commit_with(&work, &[&advanced, &head]);
+  git(&work, &["update-ref", "-d", "refs/remotes/origin/main"]);
+  git(&work, &["checkout", "-q", "--detach", &moved]);
+  let seen = new(&dir.0, &work, &["ci-checkout", "pull-request", &base, &head, "release"], &[]);
+  assert!(seen.success, "{seen:?}");
+  assert_eq!(checkout_base(&seen), base, "{seen:?}");
+
+  let seen = new(&dir.0, &work, &["ci-checkout", "pull-request", &base, &head, "main"], &[]);
+  assert!(!seen.success, "control: into main, the test merge is checked: {seen:?}");
+  assert!(seen.github_output.is_empty(), "a failed check writes no base: {seen:?}");
 }
 
 #[test]

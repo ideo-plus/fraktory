@@ -383,6 +383,41 @@ fn path() -> impl Strategy<Value = String> {
   proptest::collection::vec(part, 1..5).prop_map(|parts| parts.join("/"))
 }
 
+/// The parents of the header, the event base, the event head, the first parent, and the first-parent chains of the
+/// checkout and of main.
+type TestMergeInput =
+  (Vec<&'static str>, &'static str, &'static str, &'static str, Vec<&'static str>, Vec<&'static str>);
+
+/// Inputs to `test_merge`: half drawn field by field, which rarely makes a test merge, and half drawn as GitHub builds
+/// one, onto main at or after the event base, so that both outcomes are common.
+fn test_merge_inputs() -> impl Strategy<Value = TestMergeInput> {
+  let drawn = (
+    proptest::collection::vec(proptest::sample::select(vec!["B", "N", "H", "X", ""]), 0..4),
+    proptest::sample::select(vec!["B", "N", "H", ""]),
+    proptest::sample::select(vec!["B", "H", ""]),
+    proptest::sample::select(vec!["B", "N", "X", ""]),
+    proptest::collection::vec(proptest::sample::select(vec!["B", "N", "X", "NB"]), 0..4),
+    proptest::collection::vec(proptest::sample::select(vec!["B", "N", "X", "NB"]), 0..4),
+  );
+  let built = (
+    any::<bool>(),
+    proptest::collection::vec(proptest::sample::select(vec!["B", "X", "NB"]), 0..3),
+    proptest::collection::vec(proptest::sample::select(vec!["B", "N", "X", "NB"]), 0..3),
+    any::<prop::sample::Index>(),
+  )
+    .prop_map(|(moved, older, mut main_first_parents, at)| {
+      let actual_base = if moved { "N" } else { "B" };
+      let mut first_parents = vec![actual_base];
+      if moved {
+        first_parents.push("B");
+      }
+      first_parents.extend(older);
+      main_first_parents.insert(at.index(main_first_parents.len() + 1), actual_base);
+      (vec![actual_base, "H"], "B", "H", actual_base, first_parents, main_first_parents)
+    });
+  prop_oneof![drawn, built]
+}
+
 proptest! {
   #![proptest_config(ProptestConfig { cases: 2000, ..ProptestConfig::default() })]
 
@@ -467,12 +502,7 @@ proptest! {
   /// testMergeNeedsActualBaseOnMain, matchingTestMergePasses.
   #[test]
   fn a_test_merge_joins_the_head_to_main_at_or_after_the_base(
-    parents in proptest::collection::vec(proptest::sample::select(vec!["B", "N", "H", "X", ""]), 0..4),
-    base in proptest::sample::select(vec!["B", "N", "H", ""]),
-    head in proptest::sample::select(vec!["B", "H", ""]),
-    actual_base in proptest::sample::select(vec!["B", "N", "X", ""]),
-    first_parents in proptest::collection::vec(proptest::sample::select(vec!["B", "N", "X", "NB"]), 0..4),
-    main_first_parents in proptest::collection::vec(proptest::sample::select(vec!["B", "N", "X", "NB"]), 0..4),
+    (parents, base, head, actual_base, first_parents, main_first_parents) in test_merge_inputs(),
     before in proptest::sample::select(vec!["tree T\n", "", "tree T\nauthor A\n"]),
     after in proptest::sample::select(vec!["", "author A\n", "\nparent X\n", "committer C\n\nmessage\n"]),
   ) {

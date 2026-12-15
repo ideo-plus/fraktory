@@ -101,13 +101,17 @@ jobs:
         with:
           prefix-key: "v1-check"
       # 判断は cargo xtask ci-checkout にある（docs/tooling.md の「移行の記録（workflow）」）。
+      # main への PR では確かめたテストマージの第 1 親を、ほかの枝への PR ではイベントの base を outputs.base に書く。
+      # main が進んだ直後はイベントの base が古いので、base と比べる後ろの手順はこれを読む（#173）。
       - name: Verify pull request test merge parents
-        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+        id: pr_checkout
+        if: ${{ github.event_name == 'pull_request' }}
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: cargo xtask ci-checkout pull-request "$BASE_SHA" "$HEAD_SHA"
+          BASE_REF: ${{ github.base_ref }}
+        run: cargo xtask ci-checkout pull-request "$BASE_SHA" "$HEAD_SHA" "$BASE_REF"
       - name: Verify merge group head
         if: ${{ github.event_name == 'merge_group' }}
         shell: bash
@@ -146,7 +150,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ steps.pr_checkout.outputs.base }}
           MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           DISPATCH_BASE: ${{ inputs.syn-check-base }}
@@ -162,7 +166,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' }}
         shell: bash
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ steps.pr_checkout.outputs.base }}
           PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
@@ -456,6 +460,9 @@ jobs:
     timeout-minutes: 30
     env:
       LEAN_TIMEOUT_MINUTES: 30
+      # このジョブは syn-check を使わない。mise exec と mise run が非公開の fraktor-rs から
+      # syn-check を入れにいくと、認証がなく落ちる。タスクの tools（Aeneas と Lean）はこれまでどおり入れる。
+      MISE_DISABLE_TOOLS: "cargo:https://github.com/ideo-plus/fraktor-rs"
     outputs:
       check-result: ${{ steps.lean_gate.outcome }}
     steps:

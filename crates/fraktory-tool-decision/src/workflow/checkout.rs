@@ -1,9 +1,11 @@
 //! Whether the checkout of CI is the commit that the event names.
 
-use super::equal;
+use super::{equal, PullRequestBase};
 use crate::gate::{holds_at, line_end};
 
 const PARENT: &[u8] = b"parent ";
+/// The branch whose pull requests CI checks the test merge of.
+const MAIN: &[u8] = b"main";
 /// The length of [`PARENT`]. The loop reads this number instead of the constant slice, which Aeneas cannot borrow in
 /// a loop.
 const PARENT_LEN: usize = 7;
@@ -39,6 +41,19 @@ pub const fn test_merge(
     return false;
   }
   contains_line(first_parents, base) && contains_line(main_first_parents, actual_base)
+}
+
+/// Which commit the checks of a pull request into `base_ref` (`github.base_ref`) compare with.
+///
+/// Into main, CI checks the test merge with [`test_merge`] and compares with its first parent. Into another branch, it
+/// does not check the test merge and compares with the base that the event names.
+#[must_use]
+pub const fn pull_request_base(base_ref: &[u8]) -> PullRequestBase {
+  if equal(base_ref, MAIN) {
+    PullRequestBase::TestMergeFirstParent
+  } else {
+    PullRequestBase::EventBase
+  }
 }
 
 /// How many parents the header names, as long as they are `first` and then `second`; 3 once a parent does not match

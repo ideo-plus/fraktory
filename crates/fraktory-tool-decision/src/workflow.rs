@@ -2,7 +2,8 @@
 //!
 //! - [`trigger`]: whether an event makes a run of a workflow and a job (`cargo xtask workflow-triggers`).
 //! - [`test_merge`], [`merge_group_head`], and [`merge_group_first_parent`]: whether the checkout of CI is the commit
-//!   that the event names (`cargo xtask ci-checkout`).
+//!   that the event names, and [`pull_request_base`]: which commit the checks of a pull request compare with
+//!   (`cargo xtask ci-checkout`).
 //! - [`ci_check`]: CI concurrency policy, `workflow_dispatch` job selection, `syn-check` suppression/base guard, and
 //!   80% time-margin warning (`cargo xtask syn-check-guard` and `cargo xtask ci-time-margin`).
 //! - [`lean_changes`]: whether CI runs the Lean checks (`cargo xtask lean-changes`).
@@ -43,13 +44,16 @@ pub mod weekly;
 
 mod bytes;
 mod checkout;
+mod pull_request_base;
 mod queue_ref;
 mod required;
 
 pub use bytes::equal;
 pub use checkout::merge_group_first_parent;
 pub use checkout::merge_group_head;
+pub use checkout::pull_request_base;
 pub use checkout::test_merge;
+pub use pull_request_base::PullRequestBase;
 pub use queue_ref::queue_pr_number;
 pub use required::all_succeeded;
 pub use required::succeeded;
