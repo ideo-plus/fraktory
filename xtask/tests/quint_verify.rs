@@ -1,5 +1,4 @@
-//! Integration tests of `xtask quint-verify` and `xtask verify-model` with `heavy-queue`, `timeout`, and `quint`
-//! replaced by stubs.
+//! Integration tests of `xtask quint-verify` and `xtask verify-model` with `timeout` and `quint` replaced by stubs.
 
 use std::{
   collections::HashSet,
@@ -8,26 +7,6 @@ use std::{
   path::{Path, PathBuf},
   process::{Command, Output},
 };
-
-const HEAVY_QUEUE_STUB: &str = r#"#!/bin/sh
-if [ -n "${HEAVY_QUEUE_HELD:-}" ]; then
-  printf 'heavy-queue(held):%s\n' "$*" >> "$LOG_FILE"
-else
-  printf 'heavy-queue(new):%s\n' "$*" >> "$LOG_FILE"
-  export HEAVY_QUEUE_HELD="stub-apalache-ticket"
-fi
-if [ "${STUB_HQ_EXIT:-}" != "" ]; then
-  exit "$STUB_HQ_EXIT"
-fi
-while [ $# -gt 0 ]; do
-  if [ "$1" = "--" ]; then
-    shift
-    break
-  fi
-  shift
-done
-exec "$@"
-"#;
 
 const TIMEOUT_STUB: &str = r#"#!/bin/sh
 printf 'timeout:%s\n' "$*" >> "$LOG_FILE"
@@ -53,7 +32,7 @@ impl Sandbox {
     let _ = fs::remove_dir_all(&dir);
     let bin = dir.join("bin");
     fs::create_dir_all(&bin).expect("bin dir is created");
-    for (file, body) in [("heavy-queue", HEAVY_QUEUE_STUB), ("timeout", TIMEOUT_STUB), ("quint", QUINT_STUB)] {
+    for (file, body) in [("timeout", TIMEOUT_STUB), ("quint", QUINT_STUB)] {
       let path = bin.join(file);
       fs::write(&path, body).expect("stub is written");
       fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("stub is executable");
@@ -65,10 +44,6 @@ impl Sandbox {
     self.dir.join("calls.log")
   }
 
-  fn heavy_queue(&self) -> PathBuf {
-    self.dir.join("bin/heavy-queue")
-  }
-
   fn cmd(&self, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_xtask"));
     cmd
@@ -78,8 +53,6 @@ impl Sandbox {
       .env("LOG_FILE", self.log_file())
       .env_remove("CI")
       .env_remove("GITHUB_ACTIONS")
-      .env_remove("HEAVY_QUEUE_HELD")
-      .env_remove("FRAKTORY_APALACHE_SLOT")
       .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
       .env_remove("QUINT_VERIFY_MAX_STEPS")
       .env_remove("QUINT_VERIFY_JOBS")
@@ -119,52 +92,44 @@ fn run(mut cmd: Command) -> Output {
 }
 
 #[test]
-fn local_run_wraps_with_heavy_queue_kind_apalache_and_timeout() {
+fn local_run_is_bounded_by_timeout() {
   let box_ = Sandbox::new("local");
-  let mut cmd = box_.cmd(&["quint-verify", "--max-steps", "5", "--invariant", "inv", "m.qnt"]);
-  cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue());
-  let out = run(cmd);
-  assert_eq!(out.status.code(), Some(0));
-  let log = box_.read_log();
-  let timeout_path = box_.dir.join("bin/timeout");
+  let out = run(box_.cmd(&["quint-verify", "--max-steps", "5", "--invariant", "inv", "m.qnt"]));
+  assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
   assert_eq!(
-    log,
-    format!(
-      "heavy-queue(new):run --kind apalache -- {} 300 quint verify --max-steps 5 --invariant inv m.qnt\n\
-       timeout:300 quint verify --max-steps 5 --invariant inv m.qnt\n\
-       quint:verify --max-steps 5 --invariant inv m.qnt\n",
-      timeout_path.display()
-    )
+    box_.read_log(),
+    "timeout:300 quint verify --max-steps 5 --invariant inv m.qnt\n\
+     quint:verify --max-steps 5 --invariant inv m.qnt\n"
   );
 }
 
 #[test]
-fn ci_skips_heavy_queue_and_runs_quint_directly() {
+fn github_actions_runs_quint_directly() {
   let box_ = Sandbox::new("ci");
   let mut cmd = box_.cmd(&["quint-verify", "--inductive-invariant", "inv", "m.qnt"]);
-  cmd.env("CI", "true").env("GITHUB_ACTIONS", "true").env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue());
+  cmd.env("CI", "true").env("GITHUB_ACTIONS", "true");
   let out = run(cmd);
   assert_eq!(out.status.code(), Some(0));
   assert_eq!(box_.read_log(), "quint:verify --inductive-invariant inv m.qnt\n");
 }
 
 #[test]
-fn forwards_exit_codes_from_heavy_queue_and_quint() {
+fn forwards_exit_codes_from_quint() {
   let box_ = Sandbox::new("exit");
-  let mut hq_fail = box_.cmd(&["quint-verify", "m.qnt"]);
-  hq_fail.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue()).env("STUB_HQ_EXIT", "2");
-  assert_eq!(run(hq_fail).status.code(), Some(2));
+  let mut local_fail = box_.cmd(&["quint-verify", "m.qnt"]);
+  local_fail.env("STUB_QUINT_EXIT", "1");
+  assert_eq!(run(local_fail).status.code(), Some(1));
 
-  let mut quint_fail = box_.cmd(&["quint-verify", "m.qnt"]);
-  quint_fail.env("GITHUB_ACTIONS", "true").env("STUB_QUINT_EXIT", "1");
-  assert_eq!(run(quint_fail).status.code(), Some(1));
+  let mut ci_fail = box_.cmd(&["quint-verify", "m.qnt"]);
+  ci_fail.env("GITHUB_ACTIONS", "true").env("STUB_QUINT_EXIT", "3");
+  assert_eq!(run(ci_fail).status.code(), Some(3));
 }
 
 #[test]
 fn timeout_exit_code_124_prints_reason_to_stderr() {
   let box_ = Sandbox::new("timeout");
   let mut cmd = box_.cmd(&["quint-verify", "m.qnt"]);
-  cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue()).env("STUB_TIMEOUT_EXIT", "124");
+  cmd.env("STUB_TIMEOUT_EXIT", "124");
   let out = run(cmd);
   assert_eq!(out.status.code(), Some(124));
   let stderr = String::from_utf8_lossy(&out.stderr);
@@ -172,55 +137,41 @@ fn timeout_exit_code_124_prints_reason_to_stderr() {
 }
 
 #[test]
-fn verify_model_acquires_a_single_apalache_ticket_for_all_checks() {
+fn verify_model_runs_every_check_serially_on_a_local_machine() {
   let box_ = Sandbox::new("verify-model");
   let mut cmd = box_.cmd(&["verify-model"]);
-  cmd.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue()).env("FRAKTORY_QUINT_VERIFY_REMOTE", "");
+  cmd.env("CI", "1").env("QUINT_VERIFY_JOBS", "3");
   let out = run(cmd);
   assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
   let log = box_.read_log();
-  let new_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(new):")).count();
-  let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
+  let bounded_calls = log.lines().filter(|line| line.starts_with("timeout:300 quint verify ")).count();
   let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
-  assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
-  assert_eq!(held_tickets, 15, "expected 15 nested in-slot calls:\n{log}");
+  assert_eq!(bounded_calls, 15, "expected 15 bounded calls:\n{log}");
   assert_eq!(quint_calls, 15, "expected 15 quint verify calls:\n{log}");
-  assert!(
-    log.contains("--max-steps 1 --invariant workflowInvariant models/tooling/workflow.qnt"),
-    "expected the check of workflow.qnt:\n{log}"
-  );
-  assert!(
-    log.contains("--max-steps 1 --invariant workflowOpsInvariant models/tooling/workflow_ops.qnt"),
-    "expected the check of workflow_ops.qnt:\n{log}"
-  );
-  assert!(
-    log.contains("--max-steps 1 --invariant workflowCiInvariant models/tooling/workflow_ci.qnt"),
-    "expected the check of workflow_ci.qnt:\n{log}"
-  );
-  assert!(
-    log.contains("--max-steps 1 --invariant workflowGateVeilInvariant models/tooling/workflow_gate_veil.qnt"),
-    "expected the check of workflow_gate_veil.qnt:\n{log}"
-  );
-  assert!(
-    log.contains("--max-steps 1 --invariant securityWeeklyInvariant models/tooling/security_weekly.qnt"),
-    "expected the check of security_weekly.qnt:\n{log}"
-  );
-  assert!(
-    log.contains("--max-steps 1 --invariant localGateInvariant models/tooling/local_gate.qnt"),
-    "expected the check of local_gate.qnt:\n{log}"
-  );
+  assert!(!log.contains("--server-endpoint"), "local runs must not use parallel worker endpoints:\n{log}");
+  for (invariant, spec) in [
+    ("workflowInvariant", "models/tooling/workflow.qnt"),
+    ("workflowOpsInvariant", "models/tooling/workflow_ops.qnt"),
+    ("workflowCiInvariant", "models/tooling/workflow_ci.qnt"),
+    ("workflowGateVeilInvariant", "models/tooling/workflow_gate_veil.qnt"),
+    ("securityWeeklyInvariant", "models/tooling/security_weekly.qnt"),
+    ("localGateInvariant", "models/tooling/local_gate.qnt"),
+  ] {
+    assert!(
+      log.contains(&format!("--max-steps 1 --invariant {invariant} {spec}")),
+      "expected the check of {spec}:\n{log}"
+    );
+  }
 }
 
 #[test]
-fn relative_path_and_heavy_queue_override_resolve_to_absolute_paths() {
+fn relative_path_entries_resolve_to_absolute_paths() {
   let box_ = Sandbox::new("relative");
   let mut cmd = box_.cmd(&["quint-verify", "m.qnt"]);
-  cmd.env("PATH", "bin").env("FRAKTORY_HEAVY_QUEUE", "bin/heavy-queue");
+  cmd.env("PATH", "bin");
   let out = run(cmd);
   assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
-  let log = box_.read_log();
-  let abs_timeout = box_.dir.join("bin/timeout");
-  assert!(log.contains(&abs_timeout.display().to_string()), "expected absolute timeout path in:\n{log}");
+  assert_eq!(box_.read_log(), "timeout:300 quint verify m.qnt\nquint:verify m.qnt\n");
 }
 
 #[test]
@@ -231,78 +182,11 @@ fn empty_args_returns_usage_exit_code_2() {
 }
 
 #[test]
-fn quint_lean_itf_acquires_lean_slot_when_local_and_skips_in_ci() {
-  let box_ = Sandbox::new("quint-lean-slot");
-  fs::create_dir_all(box_.dir.join("xtask")).expect("xtask marker dir");
-  fs::write(box_.dir.join("xtask/Cargo.toml"), "").expect("xtask marker");
-
-  // Local run: enters `--kind lean` before running `itf`.
-  let mut local = box_.cmd(&["quint-lean", "itf"]);
-  local.env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue()).env("STUB_HQ_EXIT", "42").env_remove("FRAKTORY_LEAN_SLOT");
-  let out = run(local);
-  assert_eq!(out.status.code(), Some(42));
-  let log = box_.read_log();
-  assert!(log.starts_with("heavy-queue(new):run --kind lean -- "), "expected --kind lean:\n{log}");
-  assert!(log.contains(" quint-lean itf\n"), "expected quint-lean itf:\n{log}");
-
-  // CI run: skips heavy-queue completely (does not hit STUB_HQ_EXIT=42).
-  let _ = fs::remove_file(box_.log_file());
-  let mut ci = box_.cmd(&["quint-lean", "itf"]);
-  ci.env("CI", "true")
-    .env("GITHUB_ACTIONS", "true")
-    .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
-    .env("STUB_HQ_EXIT", "42")
-    .env_remove("FRAKTORY_LEAN_SLOT");
-  let out_ci = run(ci);
-  assert_ne!(out_ci.status.code(), Some(42));
-  let ci_log = box_.read_log();
-  assert!(!ci_log.contains("heavy-queue"), "CI should skip heavy-queue:\n{ci_log}");
-  assert!(ci_log.contains("quint:--version\n"), "CI should proceed directly to quint:\n{ci_log}");
-}
-
-#[test]
-fn local_spoofed_ci_with_jobs_is_rejected_with_exit_code_2() {
-  let box_ = Sandbox::new("spoofed-ci-jobs");
-  let mut cmd = box_.cmd(&["verify-model"]);
-  cmd
-    .env("CI", "1")
-    .env("QUINT_VERIFY_JOBS", "3")
-    .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
-    .env("FRAKTORY_QUINT_VERIFY_REMOTE", "");
-  let out = run(cmd);
-  assert_eq!(out.status.code(), Some(2), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-  assert!(box_.read_log().is_empty(), "spoofed CI must not invoke heavy-queue or quint");
-}
-
-#[test]
-fn local_with_heavy_queue_and_jobs_3_stays_serial_under_single_apalache_slot() {
-  let box_ = Sandbox::new("local-jobs-3-serial");
-  let mut cmd = box_.cmd(&["verify-model"]);
-  cmd
-    .env("QUINT_VERIFY_JOBS", "3")
-    .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
-    .env("FRAKTORY_QUINT_VERIFY_REMOTE", "");
-  let out = run(cmd);
-  assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-  let log = box_.read_log();
-  let new_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(new):")).count();
-  let held_tickets = log.lines().filter(|line| line.starts_with("heavy-queue(held):")).count();
-  let quint_calls = log.lines().filter(|line| line.starts_with("quint:verify ")).count();
-  assert_eq!(new_tickets, 1, "expected 1 outer ticket:\n{log}");
-  assert_eq!(held_tickets, 15, "expected 15 nested in-slot calls:\n{log}");
-  assert_eq!(quint_calls, 15, "expected 15 serial quint calls:\n{log}");
-  assert!(!log.contains("--server-endpoint"), "local serial path must not run parallel worker endpoints:\n{log}");
-}
-
-#[test]
 fn invalid_quint_verify_jobs_fails_closed_with_exit_code_2() {
   for bad in ["abc", "0", "-1", "99999999999999999999999999999"] {
-    let box_ = Sandbox::new(&format!("bad-jobs-local-{bad}"));
+    let box_ = Sandbox::new(&format!("bad-jobs-{bad}"));
     let mut local_cmd = box_.cmd(&["verify-model"]);
-    local_cmd
-      .env("QUINT_VERIFY_JOBS", bad)
-      .env("FRAKTORY_HEAVY_QUEUE", box_.heavy_queue())
-      .env("FRAKTORY_QUINT_VERIFY_REMOTE", "");
+    local_cmd.env("QUINT_VERIFY_JOBS", bad);
     let local_out = run(local_cmd);
     assert_eq!(
       local_out.status.code(),

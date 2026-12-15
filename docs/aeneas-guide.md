@@ -7,16 +7,16 @@ Rust のコードを Charon と Aeneas で Lean に変換し、証明を書く�
 ## まず覚えること
 
 1. ドメインモデル・型・モジュール構成はドメイン本来の概念と DDD の責務境界を一次基準に設計し、Aeneas の抽出容易性や証明の書きやすさ、CI ビルド時間短縮のために本来の型・責務境界を歪めない（ビルド時間や CI 負荷は `lake` キャッシュ・差分実行・計算資源などツール・CI 運用側で吸収する）
-2. `heavy-queue` を使う環境では、`lake build`、Charon、Aeneas、`mise run verify-lean` を `heavy-queue` で包んで実行する
+2. `lake build`、Charon、Aeneas は、マシン全体で同時に1本だけ流す。`mise run verify-lean` などの入口は Lean のロックを自分で取り、`lake` を直接呼ぶときは `cargo xtask lean-lock` で包む
 3. Lean の定理の文は、Quint Verify が通った `.qnt` から翻訳して書く
 4. 判定の関数は、ドメイン本来の設計を保った上で Aeneas が変換できる書き方に限り、文字列の組み立てや入出力は外側の殻に置く
 5. 証明では `omega` と `simp_all` を避け、60秒を超える証明は補助補題に分ける
 
 ## コマンドの流し方
 
-複数の作業を並行して動かす開発環境など `heavy-queue` を入れているマシンでは、`lake build`、Charon、Aeneas、`mise run verify-lean` を実行するときに `heavy-queue run --kind lean -- <コマンド>`（`PATH` にない場合は `~/.local/bin/heavy-queue run --kind lean -- <コマンド>`）で包みます（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの種類の札や通常の札とは上限まで並んで走ります）。`scripts/verify-lean.sh` は入口で全体1枚の `--kind lean` 札を取ります。通常の枠の中から入れ子にすると終了コード 2 で止まるため、外側から包むときも `--kind lean`（または `--exclusive`）を付けます。`heavy-queue` を使わない環境や CI では、そのままコマンドを実行します。
+Lean の証明とビルドは PR の CI で確かめます。手元で流すときは、`lake build`、Charon、Aeneas をマシン全体で同時に1本だけにするため、Lean のロック（`$HOME/.cache/lean/lean.lock`）を取ります。`mise run verify-lean`・`mise run lean-build` などの入口は自分でロックを取るので、そのまま流します。`lake` などを直接呼ぶときは `cargo xtask lean-lock <コマンド>` で包みます。ロックの決まりは [tooling.md](tooling.md) の「Lean のロック」にあります。
 
-ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）も、`heavy-queue` を使う環境では `--kind lean` で包みます。以前は条件つきで列の外で流せましたが、2026年12月7日のカーネルパニックの後に、この例外は取り消しました。
+ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）も、`cargo xtask lean-lock lake env lean <ファイル>` としてロックの中で流します。2026年12月7日に、Lean が重なってカーネルパニックが起きたためです。
 
 ## 定理の文の出どころ
 

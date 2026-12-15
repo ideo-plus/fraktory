@@ -301,49 +301,19 @@ build() {
   env -u CI lake build "$cache_mode" --wfail
 }
 
-find_heavy_queue() {
-  if [[ -n "${FRAKTORY_HEAVY_QUEUE+x}" ]]; then
-    [[ -n "$FRAKTORY_HEAVY_QUEUE" && -x "$FRAKTORY_HEAVY_QUEUE" ]] && printf '%s\n' "$FRAKTORY_HEAVY_QUEUE"
+# Charon・Aeneas・lake は、マシン全体で同時に1本だけ流す（xtask/src/lean_lock.rs）。ロックは xtask が持ち、この
+# スクリプトには環境変数 FRAKTORY_LEAN_LOCK_HELD だけを渡す。GitHub Actions のランナーはジョブごとに別なので取らない。
+take_lean_lock() {
+  if [[ -n "${FRAKTORY_LEAN_LOCK_HELD:-}" || "${GITHUB_ACTIONS:-}" == "true" ]]; then
     return 0
   fi
-  if [[ -n "${HOME:-}" && -x "$HOME/.local/bin/heavy-queue" ]]; then
-    printf '%s\n' "$HOME/.local/bin/heavy-queue"
-    return 0
-  fi
-  command -v heavy-queue 2>/dev/null || true
-}
-
-enter_lean_slot() {
-  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
-    return 0
-  fi
-  if [[ -n "${CI:-}" && "${CI:-}" != "false" && "${CI:-}" != "0" ]]; then
-    printf 'verify-lean.sh: GITHUB_ACTIONS=true が未設定のまま CI=%s が指定されています。ローカルで CI 迂回はできません。\n' "$CI" >&2
-    exit 2
-  fi
-  if [[ -n "${FRAKTORY_HEAVY_QUEUE+x}" && -z "${FRAKTORY_HEAVY_QUEUE}" ]]; then
-    printf 'verify-lean.sh: FRAKTORY_HEAVY_QUEUE が空に設定されています。heavy-queue を迂回できません。\n' >&2
-    exit 2
-  fi
-  if [[ -n "${FRAKTORY_LEAN_SLOT:-}" ]]; then
-    if [[ -z "${HEAVY_QUEUE_HELD:-}" ]]; then
-      printf 'verify-lean.sh: HEAVY_QUEUE_HELD が無い状態で FRAKTORY_LEAN_SLOT が設定されています。札の外で迂回はできません。\n' >&2
-      exit 2
-    fi
-    return 0
-  fi
-  local hq
-  hq=$(find_heavy_queue)
-  if [[ -z "$hq" ]]; then
-    printf 'verify-lean.sh: heavy-queue が見つかりません。ローカル実行では heavy-queue --kind lean が必須です。\n' >&2
-    exit 2
-  fi
-  FRAKTORY_LEAN_SLOT=1 exec "$hq" run --kind lean -- "$0" "$@"
+  (cd "$repo_root" && CARGO_TARGET_DIR="$repo_root/target" cargo build --quiet --locked --package xtask)
+  exec "$repo_root/target/debug/xtask" lean-lock "$0" "$@"
 }
 
 case "${1:-all}" in
   all|generate|check-generated|build)
-    enter_lean_slot "$@"
+    take_lean_lock "$@"
     ;;
   *)
     printf '使い方: %s [all|generate|check-generated|build [--no-cache]]\n' "$0" >&2
