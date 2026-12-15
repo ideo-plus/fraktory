@@ -460,9 +460,6 @@ jobs:
     timeout-minutes: 30
     env:
       LEAN_TIMEOUT_MINUTES: 30
-      # このジョブは syn-check を使わない。mise exec と mise run が非公開の fraktor-rs から
-      # syn-check を入れにいくと、認証がなく落ちる。タスクの tools（Aeneas と Lean）はこれまでどおり入れる。
-      MISE_DISABLE_TOOLS: "cargo:https://github.com/ideo-plus/fraktor-rs"
     outputs:
       check-result: ${{ steps.lean_gate.outcome }}
     steps:

@@ -28,9 +28,9 @@ pub use parse_node_id_error::ParseNodeIdError;
 
 | 項目 | 値 |
 |------|----|
-| リポジトリ | [ideo-plus/fraktor-rs](https://github.com/ideo-plus/fraktor-rs) の `tools/syn-check`（crate 名 `syn-check`） |
-| 版 | `c762e0e6f37d7f2a7d624d51e90bd1ae6374ec12`（main に入った PR #1349 の版。lock-callback が入った版） |
-| 固定している場所 | `mise.toml` の `[tools]` の `"cargo:https://github.com/ideo-plus/fraktor-rs"` |
+| リポジトリ | [fraktor-io/fraktor-rs](https://github.com/fraktor-io/fraktor-rs) の `tools/syn-check`（crate 名 `syn-check`）。公開のリポジトリなので、CI は認証なしで取得できる |
+| 版 | `ace47f4b052553973ab216e01943d18b63c5aae1`（main の版。`tools/syn-check` を最後に変えたのは fraktor-io/fraktor-rs#227） |
+| 固定している場所 | `mise.toml` の `[tools]` の `"cargo:https://github.com/fraktor-io/fraktor-rs"` |
 
 この版の module-wiring には、許す一覧（取り込み元の旧 `port_reexport.rs`）も、prelude の例外の分岐もありません。fraktory でも、規則を弱める設定や除外するパスを足しません。
 
