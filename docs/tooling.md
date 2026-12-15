@@ -429,7 +429,10 @@ Charon・Aeneas の抽出と `lake` のビルドは、ほかのリポジトリ�
 - ロックのファイルは `$HOME/.cache/lean/lean.lock` です。`FRAKTORY_LEAN_LOCK_FILE` で別の場所にでき、ディレクトリが無ければ作ります。ほかのリポジトリと同じファイルを `flock(2)` で取るので、`lockf` や `fcntl` の POSIX ロックは使いません。
 - `scripts/verify-lean.sh`（`mise run verify-lean`・`mise run lean-build`）、`cargo xtask quint-lean` の `itf`・`controls`・`mutants`、`cargo xtask lean-audit`、`cargo xtask veil-check` は、入口で自分でロックを取ります（`xtask/src/lean_lock.rs`）。ほかが持っていれば、空くまで待ちます。
 - ロックは一番外の xtask だけが持ち、子のプロセスには渡しません。子には `FRAKTORY_LEAN_LOCK_HELD=1` を渡し、入れ子の入口は取り直さずに走ります。
-- 外側の xtask だけを止めると、子の Charon・Aeneas・`lake` が走ったままロックが外れ、次の Lean が重なって始まります。途中で止めるときは、子孫まで止めます。端末の Ctrl-C はプロセスグループ全体に届くので、そのままで足ります。PID で止めるときは、子孫を1つずつ止めると、その間にシェルが次の `lake` を起動します。そのため、xtask のプロセスグループ（`ps -o pgid= -p <xtask の PID>`）を `kill -TERM -- -<PGID>` で一度に止め、`pgrep -g <PGID>` で何も残っていないことを確かめます。
+- 外側の xtask だけを終了すると、子の Charon・Aeneas・`lake` が走ったままロックが外れ、次の Lean が重なって始まります。途中で止めるときは、子孫まで止めます。
+  1. `ps -axo pid,ppid,pgid,stat,command` で外側の xtask から親子関係をたどり、子孫の PID とグループの全員を確認します。`xtask lean-lock` は専用のプロセスグループを作りません。ジョブ制御のないシェルでは、呼び出し元や別の作業と PGID を共有することがあります。
+  2. 対象のジョブだけでグループを占め、子孫も全て同じグループにいる場合に限り、前景なら Ctrl-C、別の端末からなら `kill -TERM -- -<PGID>` でまとめて止めます。`pgrep -g <PGID>` で何も残っていないことを確かめます。
+  3. それ以外はグループにシグナルを送りません。強制終了が必要なら、外側の xtask から子、孫の順に、対象の PID ごとに `kill -STOP <PID>` で一時停止します。親が停止状態（`STAT` が `T`）になってから再び `ps` で子を調べると、途中でシェルが次の `lake` を起動しても見落とさずに済みます。対象を全て一時停止したら、子孫の末端から順に `kill -KILL <PID>` で終了し、ロックを持つ xtask は最後に終了します。`ps` と `pgrep -g <PGID>` で対象の PID が残っていないことを確かめます。別の作業の PID は残っていて構いません。
 - `lake` などを直接呼ぶときは、`cargo xtask lean-lock <コマンド> [<引数>...]` で包みます。ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）も同じです。
 - GitHub Actions ではジョブごとにランナーが別なので、ロックを取りません。
 
