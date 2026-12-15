@@ -159,7 +159,7 @@ I-3 / I-5 でアーキテクチャの 3 層境界（Aeneas 対象コア / 薄い
 
 - **サーキットブレーカー**: 各 Unit（C-1 および C-3）に「Fast/Mid/Heavy の最大反復回数」「単一 Unit 時間上限」「総コスト上限」を設定する。
 - **部分完走（Partial Completion）**: ある Unit が C-1 または C-3 で上限到達・解決不能なエスカレーションにより `UnitBlocked` になっても、工場全体を即座に廃棄せず、その Unit と下流依存だけを隔離し、独立した他 Unit は完走させて C-4・Review Package まで届ける。未着手の待機状態（`UnitPending`）にある下流依存 Unit は、上流 Unit が `UnitBlocked` になった時点で直接 `UnitBlocked`（理由: 上流依存ブロック）へ遷移して終端する。未達 Unit の反例・失敗ログは次スプリントの軌道修正入力として構造化保存する。
-- **重い検証の直列調停**: Lean / Apalache / TLC / Charon-Aeneas の実行は `VerifierActor` 経由の資源キュー（`heavy-queue` 相当）で同時実行数を制限し、ホスト破綻を防ぐ。
+- **重い検証の直列調停**: Lean / Apalache / TLC / Charon-Aeneas の実行は `VerifierActor` 経由の資源キューで同時実行数を制限し、ホスト破綻を防ぐ。
 
 ---
 

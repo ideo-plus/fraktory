@@ -5,7 +5,7 @@
 //! `(rule, path, line)` violations, and `0 parse failures`.
 //!
 //! All tests are marked `#[ignore = "requires syn-check"]` so `cargo test --workspace` succeeds
-//! in environments without `syn-check` (such as the Spark check container), while
+//! in environments without `syn-check`, while
 //! `scripts/test-syn-check.sh` runs them explicitly via `-- --ignored`.
 
 use std::{

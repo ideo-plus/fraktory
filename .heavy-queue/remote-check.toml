@@ -1,3 +1,0 @@
-# PR 前の Rust の検査（Phase 1）を DGX Spark のコンテナで流す設定（docs/tooling.md）
-command = "cargo xtask check --phase1"
-image = "fraktor-rs"

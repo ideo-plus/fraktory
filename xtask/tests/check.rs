@@ -1,26 +1,27 @@
-//! Integration tests of `xtask check` with `heavy-queue-remote-check` and `heavy-queue` replaced by stubs.
+//! Integration tests of `xtask check` with `cargo`, `bash`, and `node` replaced by stubs on `PATH`.
 
 use std::{
   env, fs,
   os::unix::fs::PermissionsExt,
-  path::PathBuf,
+  path::{Path, PathBuf},
   process::{Command, Output},
 };
 
-const REMOTE_CHECK_STUB: &str = r#"#!/bin/sh
-printf 'remote-check:%s\n' "$*" >> "$LOG_FILE"
-exit "${STUB_REMOTE_EXIT:-0}"
-"#;
+const HOOK: &str = "#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\nexit 0\n";
 
-const HEAVY_QUEUE_STUB: &str = r#"#!/bin/sh
-printf 'heavy-queue:%s\n' "$*" >> "$LOG_FILE"
-exit "${STUB_HQ_EXIT:-0}"
+const STUB: &str = r#"#!/bin/sh
+name=$(basename "$0")
+printf '%s %s\n' "$name" "$*" >> "$LOG_FILE"
+if [ "$name $1" = "$FAIL_STEP" ]; then
+  exit 17
+fi
+exit 0
 "#;
 
 struct Sandbox {
   dir: PathBuf,
-  remote_stub: PathBuf,
-  hq_stub: PathBuf,
+  repo: PathBuf,
+  bin: PathBuf,
   log: PathBuf,
 }
 
@@ -30,136 +31,118 @@ impl Drop for Sandbox {
   }
 }
 
+fn write_executable(path: &Path, body: &str) {
+  fs::write(path, body).expect("write executable");
+  fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod executable");
+}
+
+fn git(repo: &Path, args: &[&str]) {
+  let status = Command::new("git")
+    .args(args)
+    .current_dir(repo)
+    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+    .env("GIT_CONFIG_NOSYSTEM", "1")
+    .status()
+    .expect("git runs");
+  assert!(status.success(), "git {args:?} failed");
+}
+
 impl Sandbox {
   fn new(name: &str) -> Self {
     let dir = env::temp_dir().join(format!("xtask-check-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create sandbox");
-    let remote_stub = dir.join("heavy-queue-remote-check");
-    fs::write(&remote_stub, REMOTE_CHECK_STUB).expect("write remote stub");
-    fs::set_permissions(&remote_stub, fs::Permissions::from_mode(0o755)).expect("chmod remote stub");
-    let hq_stub = dir.join("heavy-queue");
-    fs::write(&hq_stub, HEAVY_QUEUE_STUB).expect("write hq stub");
-    fs::set_permissions(&hq_stub, fs::Permissions::from_mode(0o755)).expect("chmod hq stub");
+    let repo = dir.join("repo");
+    let bin = dir.join("bin");
+    fs::create_dir_all(repo.join("xtask")).expect("mkdir xtask");
+    fs::create_dir_all(repo.join(".githooks")).expect("mkdir .githooks");
+    fs::create_dir_all(&bin).expect("mkdir bin");
+    fs::write(repo.join("xtask/Cargo.toml"), "[package]\nname = \"xtask\"\n").expect("write xtask/Cargo.toml");
+    write_executable(&repo.join(".githooks/pre-push"), HOOK);
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for stub in ["cargo", "bash", "node"] {
+      write_executable(&bin.join(stub), STUB);
+    }
     let log = dir.join("calls.log");
-    Self { dir, remote_stub, hq_stub, log }
+    Self { dir, repo, bin, log }
   }
 
-  fn cmd(&self, args: &[&str]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_xtask"));
-    cmd.arg("check");
-    cmd.args(args);
-    cmd.env("FRAKTORY_REMOTE_CHECK", &self.remote_stub);
-    cmd.env("FRAKTORY_HEAVY_QUEUE", &self.hq_stub);
-    cmd.env("LOG_FILE", &self.log);
-    cmd.env_remove("CI");
-    cmd.env_remove("GITHUB_ACTIONS");
-    cmd.env_remove("HQRC_LOCAL");
-    cmd.env_remove("FRAKTORY_CHECK_QUEUED");
-    cmd.env_remove("FRAKTORY_APALACHE_SLOT");
-    cmd.env_remove("FRAKTORY_LEAN_SLOT");
-    cmd.env_remove("HEAVY_QUEUE_HELD");
-    cmd
+  fn install_hook(&self, body: &str) {
+    write_executable(&self.repo.join(".git/hooks/pre-push"), body);
   }
 
-  fn read_log(&self) -> String {
+  fn run(&self, args: &[&str], fail_step: &str) -> Output {
+    let path = format!("{}:{}", self.bin.display(), env::var("PATH").unwrap_or_default());
+    Command::new(env!("CARGO_BIN_EXE_xtask"))
+      .arg("check")
+      .args(args)
+      .current_dir(&self.repo)
+      .env("PATH", path)
+      .env("LOG_FILE", &self.log)
+      .env("FAIL_STEP", fail_step)
+      .env("GIT_CONFIG_GLOBAL", "/dev/null")
+      .env("GIT_CONFIG_NOSYSTEM", "1")
+      .output()
+      .expect("xtask runs")
+  }
+
+  fn calls(&self) -> String {
     fs::read_to_string(&self.log).unwrap_or_default()
   }
 }
 
-fn run(mut cmd: Command) -> Output {
-  cmd.output().expect("xtask runs")
+fn stderr(output: &Output) -> String {
+  String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 #[test]
-fn delegates_phase1_to_remote_check_and_forwards_priority_and_exit_code() {
-  let box_ = Sandbox::new("delegate");
-  let repo = box_.dir.join("repo");
-  fs::create_dir_all(repo.join("xtask")).expect("mkdir xtask");
-  fs::write(repo.join("xtask/Cargo.toml"), "[package]\nname = \"xtask\"\n").expect("write xtask/Cargo.toml");
-  assert!(Command::new("git")
-    .args(["init", "-q", "-b", "main"])
-    .current_dir(&repo)
-    .status()
-    .expect("git init")
-    .success());
-  assert!(Command::new("git")
-    .args(["config", "user.email", "test@example.com"])
-    .current_dir(&repo)
-    .status()
-    .expect("git config email")
-    .success());
-  assert!(Command::new("git")
-    .args(["config", "user.name", "test"])
-    .current_dir(&repo)
-    .status()
-    .expect("git config name")
-    .success());
-  assert!(Command::new("git")
-    .args(["add", "xtask/Cargo.toml"])
-    .current_dir(&repo)
-    .status()
-    .expect("git add")
-    .success());
-  assert!(Command::new("git")
-    .args(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"])
-    .current_dir(&repo)
-    .status()
-    .expect("git commit")
-    .success());
-  let hook = repo.join(".git/hooks/pre-push");
-  fs::write(&hook, "#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\n# cargo xtask check --pre-push\nexit 0\n")
-    .expect("write hook");
-  fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("chmod hook");
-
-  let mut cmd = box_.cmd(&["--priority", "bug:#123", "--base", "HEAD"]);
-  cmd.current_dir(&repo).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
-  cmd.env("STUB_REMOTE_EXIT", "17");
-  let fail_out = run(cmd);
-  assert_eq!(fail_out.status.code(), Some(17), "stderr: {}", String::from_utf8_lossy(&fail_out.stderr));
-  assert_eq!(box_.read_log(), "remote-check:--priority bug:#123\n");
+fn runs_the_light_checks_directly_in_order() {
+  let sandbox = Sandbox::new("order");
+  sandbox.install_hook(HOOK);
+  let out = sandbox.run(&[], "");
+  assert!(out.status.success(), "stderr: {}", stderr(&out));
+  assert_eq!(
+    sandbox.calls(),
+    "cargo fmt --all --check\n\
+     cargo clippy --workspace --all-targets --locked -- -D warnings\n\
+     bash scripts/attractor-spec-sections.sh\n\
+     node scripts/takt-generate.mjs --check\n"
+  );
 }
 
 #[test]
-fn rejects_unknown_args_even_in_remote_mode() {
-  let box_ = Sandbox::new("unknown-remote");
-  let out = run(box_.cmd(&["--unknown"]));
-  assert_eq!(out.status.code(), Some(2));
-  assert!(box_.read_log().is_empty(), "unknown args must fail before invoking remote-check");
+fn stops_at_the_first_failing_check_and_forwards_its_exit_code() {
+  let sandbox = Sandbox::new("fail");
+  sandbox.install_hook(HOOK);
+  let out = sandbox.run(&[], "cargo clippy");
+  assert_eq!(out.status.code(), Some(17), "stderr: {}", stderr(&out));
+  assert!(stderr(&out).contains("検査が失敗した（Clippy）"), "stderr: {}", stderr(&out));
+  assert_eq!(
+    sandbox.calls(),
+    "cargo fmt --all --check\ncargo clippy --workspace --all-targets --locked -- -D warnings\n"
+  );
 }
 
 #[test]
-fn hqrc_local_wraps_phase1_in_heavy_queue_and_forwards_priority() {
-  let box_ = Sandbox::new("hqrc-local-hq");
-  let mut cmd = box_.cmd(&["--priority", "bug:#42", "--phase1"]);
-  cmd.env("HQRC_LOCAL", "1");
-  let out = run(cmd);
-  assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-  let log = box_.read_log();
-  assert!(log.starts_with("heavy-queue:run --priority bug:#42 -- "), "unexpected log: {log}");
-  assert!(log.ends_with(" check --phase1\n"), "unexpected log: {log}");
-  assert!(!log.contains("remote-check:"), "remote-check must not be called when HQRC_LOCAL=1");
+fn rejects_any_argument_before_running_checks() {
+  let sandbox = Sandbox::new("args");
+  sandbox.install_hook(HOOK);
+  for args in [&["--pre-push"][..], &["--phase1"], &["--all"], &["--base", "main"], &["--priority", "bug:#1"]] {
+    let out = sandbox.run(args, "");
+    assert_eq!(out.status.code(), Some(2), "{args:?} stderr: {}", stderr(&out));
+  }
+  assert!(sandbox.calls().is_empty(), "no check may run with rejected arguments");
 }
 
 #[test]
-fn missing_remote_check_wraps_phase1_in_heavy_queue() {
-  let box_ = Sandbox::new("missing-remote-hq");
-  let mut cmd = box_.cmd(&["--phase1"]);
-  cmd.env("FRAKTORY_REMOTE_CHECK", "");
-  let out = run(cmd);
-  assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
-  let log = box_.read_log();
-  assert!(log.starts_with("heavy-queue:run -- "), "unexpected log: {log}");
-  assert!(log.ends_with(" check --phase1\n"), "unexpected log: {log}");
-}
+fn rejects_a_missing_or_outdated_pre_push_hook() {
+  let sandbox = Sandbox::new("hook");
+  let missing = sandbox.run(&[], "");
+  assert_eq!(missing.status.code(), Some(2), "stderr: {}", stderr(&missing));
+  assert!(stderr(&missing).contains("mise run install-hooks"), "stderr: {}", stderr(&missing));
 
-#[test]
-fn genuine_github_actions_rejects_unknown_args_and_never_invokes_remote_or_heavy_queue() {
-  let box_ = Sandbox::new("ci");
-  let mut cmd = box_.cmd(&["--unknown"]);
-  cmd.env("CI", "true");
-  cmd.env("GITHUB_ACTIONS", "true");
-  let out = run(cmd);
-  assert_eq!(out.status.code(), Some(2));
-  assert!(box_.read_log().is_empty(), "remote-check and heavy-queue must not be called in CI");
+  sandbox.install_hook("#!/bin/sh\n# FRAKTORY_ALLOW_PUSH_TO_MAIN\ncargo xtask check --pre-push\n");
+  let outdated = sandbox.run(&[], "");
+  assert_eq!(outdated.status.code(), Some(2), "stderr: {}", stderr(&outdated));
+  assert!(stderr(&outdated).contains("mise run install-hooks"), "stderr: {}", stderr(&outdated));
+  assert!(sandbox.calls().is_empty(), "no check may run without the current hook");
 }

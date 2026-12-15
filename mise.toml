@@ -9,7 +9,7 @@ node = "24.22.3"
 "cargo:https://github.com/fraktor-io/fraktor-rs" = { version = "rev:ace47f4b052553973ab216e01943d18b63c5aae1", crate = "syn-check", locked = true }
 
 [tasks.check]
-description = "PR 前の Rust の検査（fmt、clippy、Quint 以外のテスト、要求の追跡、ツールとスクリプトの試験）を流す。手元の Mac では heavy-queue-remote-check で Spark のコンテナへ送り、HQRC_LOCAL=1 か CI ではその場で流す"
+description = "PR 前の手元の軽い検査（fmt、clippy、Attractor 仕様の節、TAKT の生成物）を流す。重い検査は PR の CI に任せる"
 run = "cargo xtask check"
 
 [tasks.install-hooks]
