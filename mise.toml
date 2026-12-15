@@ -6,7 +6,7 @@ _.path = ["/Users/j5ik2o/local/takt-custom/bin"]
 node = "24.22.3"
 "npm:@informalsystems/quint" = "0.35.0"
 # syn-check は fraktor-rs の版を固定して参照し、ビルドする。写さない理由と使う規則は docs/syn-check.md にある。
-"cargo:https://github.com/ideo-plus/fraktor-rs" = { version = "rev:c762e0e6f37d7f2a7d624d51e90bd1ae6374ec12", crate = "syn-check", locked = true }
+"cargo:https://github.com/fraktor-io/fraktor-rs" = { version = "rev:ace47f4b052553973ab216e01943d18b63c5aae1", crate = "syn-check", locked = true }
 
 [tasks.check]
 description = "PR 前の Rust の検査（fmt、clippy、Quint 以外のテスト、要求の追跡、ツールとスクリプトの試験）を流す。手元の Mac では heavy-queue-remote-check で Spark のコンテナへ送り、HQRC_LOCAL=1 か CI ではその場で流す"
@@ -29,7 +29,7 @@ description = "PR のイベントを流し、Review Thread Resolution が PR の
 run = "cargo xtask workflow-triggers"
 
 [tasks.syn-check]
-description = "syn-check の全 11 規則（再エクスポートの規則、英語の rustdoc、1ファイル1型など）で crates を検査する。規則の一覧は scripts/syn-check.sh にある"
+description = "syn-check の 11 規則（再エクスポートの規則、英語の rustdoc、1ファイル1型など）で crates を検査する。規則の一覧は scripts/syn-check.sh にある"
 run = "scripts/syn-check.sh"
 
 [tasks.trace-requirements]

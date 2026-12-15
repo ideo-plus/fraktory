@@ -1,6 +1,6 @@
 # syn-check による Rust のコードの検査
 
-`crates` の Rust のファイルを syn-check の全 11 規則で検査し、再エクスポートの規則（module-wiring）、英語の rustdoc、1ファイル1型などを CI で守らせます。syn-check は対象のコードをコンパイルせず、構文だけを見ます。
+`crates` の Rust のファイルを syn-check の 11 規則で検査し、再エクスポートの規則（module-wiring）、英語の rustdoc、1ファイル1型などを CI で守らせます。syn-check は対象のコードをコンパイルせず、構文だけを見ます。
 
 ## 再エクスポートの規則
 
@@ -28,9 +28,9 @@ pub use parse_node_id_error::ParseNodeIdError;
 
 | 項目 | 値 |
 |------|----|
-| リポジトリ | [ideo-plus/fraktor-rs](https://github.com/ideo-plus/fraktor-rs) の `tools/syn-check`（crate 名 `syn-check`） |
-| 版 | `c762e0e6f37d7f2a7d624d51e90bd1ae6374ec12`（main に入った PR #1349 の版。lock-callback が入った版） |
-| 固定している場所 | `mise.toml` の `[tools]` の `"cargo:https://github.com/ideo-plus/fraktor-rs"` |
+| リポジトリ | [fraktor-io/fraktor-rs](https://github.com/fraktor-io/fraktor-rs) の `tools/syn-check`（crate 名 `syn-check`）。公開のリポジトリなので、CI は認証なしで取得できる |
+| 版 | `ace47f4b052553973ab216e01943d18b63c5aae1`（main の版。`tools/syn-check` を最後に変えたのは fraktor-io/fraktor-rs#227） |
+| 固定している場所 | `mise.toml` の `[tools]` の `"cargo:https://github.com/fraktor-io/fraktor-rs"` |
 
 この版の module-wiring には、許す一覧（取り込み元の旧 `port_reexport.rs`）も、prelude の例外の分岐もありません。fraktory でも、規則を弱める設定や除外するパスを足しません。
 
@@ -47,7 +47,7 @@ CI の時間に大きな差はないので、保守の手間が小さい方を�
 
 ## 使う規則
 
-syn-check の全 11 規則を使います。使わない規則はありません。規則の一覧は `scripts/syn-check.sh` にだけ置きます。
+syn-check の 14 規則のうち、下の 11 規則を使います。新しい版で増えた 3 規則（`inline-qualified-path`、`internal-pub-fn`、`tell-self-sender`）は、まだ使いません。この 3 規則は #186 で入れます。規則の一覧は `scripts/syn-check.sh` にだけ置きます。
 
 | 規則 | 禁じること | 今の fraktory での当たり方 |
 |------|------------|----------------------------|
@@ -61,7 +61,7 @@ syn-check の全 11 規則を使います。使わない規則はありません
 | `module-examples` | `crates/<crate>/examples/` の下の実行できる例 | `examples/` を作ったときに当たる。今はない |
 | `port-adaptor-boundary` | `src/adaptor.rs` と `src/adaptor/` の公開の構造体が、kernel の具体の API（`crate::kernel::…` か `fraktor_*::kernel::…` の名前が `Api` で終わる型）を持つこと | `src/adaptor` を作ったときに当たる。今はない |
 | `cfg-std-forbid` | `src/kernel.rs` と `src/kernel/` の `#[cfg(feature = "std")]` と `use std::…` | `src/kernel` を作ったときに当たる。今はない。`fraktory-domain` の `no_std` は、`#![no_std]` でもコンパイルの段階で守っている |
-| `lock-callback` | ロックのガードを持ったまま、ジェネリックの `T` のメソッド、クロージャー、関数の値、`Waker::wake` を呼ぶこと | テスト、ベンチ、例を除くすべてのファイルに当たる。今のコードにはロックがない。syn-check の既定では無効の規則なので、`--rules` で名指しして動かす |
+| `lock-callback` | ロックのガードを持ったまま、ジェネリックの `T` のメソッド、クロージャー、関数の値、`Waker::wake` を呼ぶこと。ガードを持ったまま `dyn` かクロージャーの型のフィールドを代入で置き換えて古い値を落とすことと、`with` の区間の中で引数のクロージャーを呼ぶことも禁じる | テスト、ベンチ、例を除くすべてのファイルに当たる。今のコードにはロックがない。syn-check の既定でも有効な規則で、`--rules` でも名指ししている |
 
 `module-examples`、`port-adaptor-boundary`、`cfg-std-forbid`、`lock-callback` は、今の `crates` では違反の対象になるコードがないので、何も検出しません。fraktor-rs のアクター基盤の上に `kernel` と `adaptor` を作ったときや、ロックを使うコードを書いたときから効きます。今の配置でも規則が動くことは、`mise run test-syn-check` の負の対照で確かめています。
 
