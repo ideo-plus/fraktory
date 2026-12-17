@@ -6,7 +6,7 @@ use fraktory_tool_decision::local_gate::{
     ExemptionParse, ExemptionRecord,
   },
   mode::{decide_apalache_jobs, DEFAULT_CI_APALACHE_JOBS, MAX_CI_APALACHE_JOBS},
-  plan::{self, is_prod_rust},
+  plan::is_prod_rust,
 };
 use proptest::prelude::*;
 
@@ -93,16 +93,6 @@ fn detects_reserved_val_invariant_and_ignores_comments_and_other_names() {
 }
 
 proptest! {
-  #[test]
-  fn pre_push_never_enables_heavy_phases(changed in prop::collection::vec("[a-z0-9_./-]{1,40}", 0..8), run_all in any::<bool>()) {
-    let listing: Vec<u8> = changed.iter().flat_map(|p| p.bytes().chain([0])).collect();
-    let planned = plan::decide(&listing, run_all, true);
-    prop_assert!(!planned.rust_fast);
-    prop_assert!(!planned.quint_verify);
-    prop_assert!(!planned.lean_build);
-    prop_assert!(!planned.veil);
-  }
-
   #[test]
   fn invalid_exemption_always_rejects_evidence(
     prod_rust_changed in any::<bool>(),

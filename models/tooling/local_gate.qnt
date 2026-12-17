@@ -1,13 +1,13 @@
-// 形式検証の実行計画、証拠、Lean の公理監査、Apalache の並列数の参照モデル。
+// 形式検証の証拠、Lean の公理監査、Apalache の並列数の参照モデル。
 // 判断の Rust は crates/fraktory-tool-decision/src/local_gate、MBT の driver は
 // crates/fraktory-tool-decision/tests/local_gate_mbt.rs、Lean の証明は
 // verification/lean/FraktoryVerification/Tooling/LocalGate.lean にある。
 //
-// - 変更ファイルの一覧とモード（通常 / --pre-push / --all）から、実行するフェーズを決める（local_gate::plan）
+// - 変更パスから本番 Rust の変更を判定する（local_gate::plan）
 // - GitHub Actions かどうかと指定値から Apalache の並列数を決める（local_gate::mode）
 // - 本番 Rust 変更時の形式検証証拠と Lean 対象外の厳格 4 類（aeneas-unsupported は自己申告拒否）を判定する（local_gate::evidence）
 module local_gate {
-  // ---------- フェーズ選択（local_gate::plan） ----------
+  // ---------- 本番 Rust のパス判定（local_gate::plan） ----------
 
   pure val PATHS: str -> List[str] = Map(
     "crates/fraktory-domain/src/attractor.rs" -> ["crates", "fraktory-domain", "src", "attractor.rs"],
@@ -28,41 +28,9 @@ module local_gate {
     "docs/tooling.md" -> ["docs", "tooling.md"],
   )
 
-  pure def isPrefix(prefix: List[str], l: List[str]): bool =
-    prefix.length() <= l.length() and prefix.indices().forall(i => prefix[i] == l[i])
-
   pure def isProdRust(path: str): bool = {
     val segs = PATHS.get(path)
     segs.length() >= 3 and (segs[0] == "crates" or segs[0] == "tools") and segs[2] == "src"
-  }
-
-  pure def isQuintRelevant(path: str): bool = {
-    val segs = PATHS.get(path)
-    isPrefix(["models"], segs)
-      or isProdRust(path)
-      or isPrefix(["crates", "fraktory-domain", "tests"], segs)
-      or isPrefix(["crates", "fraktory-tool-decision", "tests"], segs)
-      or isPrefix(["mise.toml"], segs)
-  }
-
-  pure def isLeanRelevant(path: str): bool = {
-    val segs = PATHS.get(path)
-    isProdRust(path)
-      or isPrefix(["crates", "fraktory-domain", "Cargo.toml"], segs)
-      or isPrefix(["crates", "fraktory-tool-decision", "Cargo.toml"], segs)
-      or isPrefix(["verification", "lean"], segs)
-      or isPrefix(["models"], segs)
-      or isPrefix(["crates", "quint-lean"], segs)
-      or isPrefix(["xtask"], segs)
-      or isPrefix(["scripts", "verify-lean.sh"], segs)
-      or isPrefix(["mise.toml"], segs)
-  }
-
-  pure def isVeilRelevant(path: str): bool = {
-    val segs = PATHS.get(path)
-    isPrefix(["models"], segs)
-      or isPrefix(["verification", "lean-veil"], segs)
-      or isPrefix(["mise.toml"], segs)
   }
 
   pure val CHANGE_SETS: Set[Set[str]] = Set(
@@ -81,22 +49,6 @@ module local_gate {
     Set("mise.toml"),
     Set("docs/tooling.md", "models/tooling/local_gate.qnt"),
   )
-
-  var plan_checked: bool
-  var plan_run_all: bool
-  var plan_pre_push: bool
-  var plan_quint_relevant: bool
-  var plan_lean_relevant: bool
-  var plan_veil_relevant: bool
-  var plan_prod_rust: bool
-  var plan_rust_fast: bool
-  var plan_quint_check: bool
-  var plan_mbt: bool
-  var plan_quint_verify: bool
-  var plan_lean_check_generated: bool
-  var plan_lean_build: bool
-  var plan_veil: bool
-  var plan_formal_evidence: bool
 
   // ---------- Lean 対象外の厳格 4 類と証拠判定（local_gate::evidence） ----------
 
@@ -221,21 +173,6 @@ module local_gate {
   // ---------- 手 ----------
 
   action init = all {
-    plan_checked' = false,
-    plan_run_all' = false,
-    plan_pre_push' = false,
-    plan_quint_relevant' = false,
-    plan_lean_relevant' = false,
-    plan_veil_relevant' = false,
-    plan_prod_rust' = false,
-    plan_rust_fast' = false,
-    plan_quint_check' = false,
-    plan_mbt' = false,
-    plan_quint_verify' = false,
-    plan_lean_check_generated' = false,
-    plan_lean_build' = false,
-    plan_veil' = false,
-    plan_formal_evidence' = false,
     exemption_checked' = false,
     exemption_category' = "",
     exemption_loc_ok' = false,
@@ -263,24 +200,6 @@ module local_gate {
     parallel_github_actions' = false,
     parallel_requested' = 0,
     parallel_jobs' = 0,
-  }
-
-  action keepPlan = all {
-    plan_checked' = plan_checked,
-    plan_run_all' = plan_run_all,
-    plan_pre_push' = plan_pre_push,
-    plan_quint_relevant' = plan_quint_relevant,
-    plan_lean_relevant' = plan_lean_relevant,
-    plan_veil_relevant' = plan_veil_relevant,
-    plan_prod_rust' = plan_prod_rust,
-    plan_rust_fast' = plan_rust_fast,
-    plan_quint_check' = plan_quint_check,
-    plan_mbt' = plan_mbt,
-    plan_quint_verify' = plan_quint_verify,
-    plan_lean_check_generated' = plan_lean_check_generated,
-    plan_lean_build' = plan_lean_build,
-    plan_veil' = plan_veil,
-    plan_formal_evidence' = plan_formal_evidence,
   }
 
   action keepExemption = all {
@@ -322,37 +241,6 @@ module local_gate {
     parallel_jobs' = parallel_jobs,
   }
 
-  action decidePlan = {
-    nondet changed = CHANGE_SETS.oneOf()
-    nondet run_all = Set(true, false).oneOf()
-    nondet pre_push = Set(true, false).oneOf()
-    val qr = changed.exists(p => isQuintRelevant(p))
-    val lr = changed.exists(p => isLeanRelevant(p))
-    val vr = changed.exists(p => isVeilRelevant(p))
-    val pr = changed.exists(p => isProdRust(p))
-    all {
-      plan_checked' = true,
-      plan_run_all' = run_all,
-      plan_pre_push' = pre_push,
-      plan_quint_relevant' = qr,
-      plan_lean_relevant' = lr,
-      plan_veil_relevant' = vr,
-      plan_prod_rust' = pr,
-      plan_rust_fast' = not(pre_push),
-      plan_quint_check' = (run_all or qr),
-      plan_mbt' = (run_all or qr),
-      plan_quint_verify' = (not(pre_push) and (run_all or qr)),
-      plan_lean_check_generated' = (run_all or lr),
-      plan_lean_build' = (not(pre_push) and (run_all or lr)),
-      plan_veil' = (not(pre_push) and (run_all or vr)),
-      plan_formal_evidence' = (run_all or pr),
-      keepExemption,
-      keepEvidence,
-      keepAudit,
-      keepParallel,
-    }
-  }
-
   action checkExemption = {
     nondet category = CATEGORIES.oneOf()
     nondet loc_ok = Set(true, false).oneOf()
@@ -365,7 +253,6 @@ module local_gate {
       exemption_reason_ok' = reason_ok,
       exemption_alt_ok' = alt_ok,
       exemption_parse' = parseExemption(category, loc_ok, reason_ok, alt_ok),
-      keepPlan,
       keepEvidence,
       keepAudit,
       keepParallel,
@@ -373,10 +260,11 @@ module local_gate {
   }
 
   action checkEvidence = {
-    nondet prod_rust_changed = Set(true, false).oneOf()
+    nondet changed = CHANGE_SETS.oneOf()
     nondet covered_by_verification = Set(true, false).oneOf()
     nondet has_valid_exemption = Set(true, false).oneOf()
     nondet has_invalid_exemption = Set(true, false).oneOf()
+    val prod_rust_changed = changed.exists(p => isProdRust(p))
     all {
       evidence_checked' = true,
       evidence_prod_rust' = prod_rust_changed,
@@ -386,7 +274,6 @@ module local_gate {
       evidence_outcome' = decideEvidence(
         prod_rust_changed, covered_by_verification, has_valid_exemption, has_invalid_exemption
       ),
-      keepPlan,
       keepExemption,
       keepAudit,
       keepParallel,
@@ -416,7 +303,6 @@ module local_gate {
       audit_outcome' = decideLeanAudit(
         checked_theorems, sorry_count, compiler_trust_count, custom_count, parse_error
       ),
-      keepPlan,
       keepExemption,
       keepEvidence,
       keepParallel,
@@ -431,42 +317,19 @@ module local_gate {
       parallel_github_actions' = github_actions,
       parallel_requested' = requested_jobs,
       parallel_jobs' = decideApalacheJobsCount(github_actions, requested_jobs),
-      keepPlan,
       keepExemption,
       keepEvidence,
       keepAudit,
     }
   }
 
-  action step = any { decidePlan, checkExemption, checkEvidence, checkLeanAudit, checkApalacheParallelism }
+  action step = any { checkExemption, checkEvidence, checkLeanAudit, checkApalacheParallelism }
 
   // ---------- 不変条件 ----------
 
-  // --pre-push では重いフェーズ（rust_fast・Apalache verify-model・lean-build・Veil）を走らせない。
-  val prePushSkipsHeavyPhases =
-    (plan_checked and plan_pre_push) implies
-      (not(plan_rust_fast) and not(plan_quint_verify) and not(plan_lean_build) and not(plan_veil))
-
-  // 通常モード（not pre_push）では Phase 1（Rust/fast）を必ず走らせる。
-  val fullModeAlwaysRunsRustFast = (plan_checked and not(plan_pre_push)) implies plan_rust_fast
-
-  // Quint 関係の変更があれば check-model と MBT を走らせ、通常モードなら Apalache も走らせる。
-  val quintChangeEnablesQuintAndMbt =
-    (plan_checked and plan_quint_relevant) implies
-      (plan_quint_check and plan_mbt and (plan_pre_push or plan_quint_verify))
-
-  // Lean 関係の変更があれば check-generated を走らせ、通常モードなら lean-build も走らせる。
-  val leanChangeEnablesLean =
-    (plan_checked and plan_lean_relevant) implies
-      (plan_lean_check_generated and (plan_pre_push or plan_lean_build))
-
-  // Veil 関係の変更があれば通常モードで Veil を走らせる。
-  val veilChangeEnablesVeil =
-    (plan_checked and plan_veil_relevant and not(plan_pre_push)) implies plan_veil
-
   // 本番 Rust の変更があれば形式検証証拠を必ず検査する。
   val prodRustChangeEnablesEvidence =
-    (plan_checked and plan_prod_rust) implies plan_formal_evidence
+    (evidence_checked and evidence_prod_rust) implies evidence_outcome != "NotRequired"
 
   // aeneas-unsupported は PR 本文・コミットでの自己申告を必ず拒否する（allowlist のみで管理）。
   val aeneasUnsupportedSelfDeclarationRejected =
@@ -522,11 +385,6 @@ module local_gate {
       (parallel_jobs >= 1 and parallel_jobs <= MAX_CI_APALACHE_JOBS)
 
   val localGateInvariant = and {
-    prePushSkipsHeavyPhases,
-    fullModeAlwaysRunsRustFast,
-    quintChangeEnablesQuintAndMbt,
-    leanChangeEnablesLean,
-    veilChangeEnablesVeil,
     prodRustChangeEnablesEvidence,
     aeneasUnsupportedSelfDeclarationRejected,
     validExemptionRequiresStrictFourCategories,

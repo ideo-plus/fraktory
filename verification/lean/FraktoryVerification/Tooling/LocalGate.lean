@@ -10,8 +10,6 @@ open Aeneas Aeneas.Std Result
 
 | Quint の不変条件 | 定理 |
 | --- | --- |
-| `prePushSkipsHeavyPhases` | `prePushSkipsHeavyPhases` |
-| `fullModeAlwaysRunsRustFast` | `fullModeAlwaysRunsRustFast` |
 | `invalidExemptionAlwaysRejected` | `invalidExemptionAlwaysRejected` |
 | `uncoveredProdRustRejected` | `uncoveredProdRustRejected` |
 | `coveredOrValidExemptionPasses` | `coveredOrValidExemptionPasses` |
@@ -23,7 +21,6 @@ namespace fraktory_tool_decision.LocalGate
 
 open local_gate.evidence.input local_gate.evidence.outcome local_gate.evidence.decide
 open local_gate.evidence.exemption_kind local_gate.evidence.exemption_record local_gate.evidence.exemption_parse
-open local_gate.plan.flags
 
 /-! ### 形式検証証拠（`local_gate::evidence::decide`） -/
 
@@ -96,7 +93,7 @@ theorem ciParallelismBounded (requested_jobs : Std.U8) :
     · simp only [WP.spec_ok]
       exact ⟨by scalar_tac, by scalar_tac⟩
 
-/-! ### フェーズ選択（`local_gate::plan`） -/
+/-! ### 本番 Rust のパス判定（`local_gate::plan`） -/
 
 @[step]
 theorem starts_with_loop_spec (path : Slice Std.U8) (start : Std.Usize) (prefix_ : Slice Std.U8) (i : Std.Usize)
@@ -146,65 +143,6 @@ theorem is_prod_rust_spec (path : Slice Std.U8) (start «end» : Std.Usize) :
     local_gate.plan.decide.is_prod_rust path start «end» ⦃ _ => True ⦄ := by
   unfold local_gate.plan.decide.is_prod_rust
   step*
-
-@[step]
-theorem is_quint_relevant_spec (path : Slice Std.U8) (start «end» : Std.Usize) :
-    local_gate.plan.decide.is_quint_relevant path start «end» ⦃ _ => True ⦄ := by
-  unfold local_gate.plan.decide.is_quint_relevant
-  step*
-
-@[step]
-theorem is_lean_relevant_spec (path : Slice Std.U8) (start «end» : Std.Usize) :
-    local_gate.plan.decide.is_lean_relevant path start «end» ⦃ _ => True ⦄ := by
-  unfold local_gate.plan.decide.is_lean_relevant
-  step*
-
-@[step]
-theorem is_veil_relevant_spec (path : Slice Std.U8) (start «end» : Std.Usize) :
-    local_gate.plan.decide.is_veil_relevant path start «end» ⦃ _ => True ⦄ := by
-  unfold local_gate.plan.decide.is_veil_relevant
-  step*
-
-@[step]
-theorem plan_decide_loop_spec (changed : Slice Std.U8) (qr lr vr pr : Bool) (start : Std.Usize)
-    (hs : start.val ≤ changed.length) :
-    local_gate.plan.decide.decide_loop changed qr lr vr pr start ⦃ _ => True ⦄ := by
-  unfold local_gate.plan.decide.decide_loop
-  apply loop.spec_decr_nat (fun (p : Bool × Bool × Bool × Bool × Std.Usize) => changed.length - p.2.2.2.2.val)
-    (fun (p : Bool × Bool × Bool × Bool × Std.Usize) => p.2.2.2.2.val ≤ changed.length)
-  · rintro ⟨q, l, v, pr', s⟩ hs'
-    unfold local_gate.plan.decide.decide_loop.body
-    step*
-    repeat (first | step | split | exact ⟨by scalar_tac, by scalar_tac⟩ | simp)
-  · exact hs
-
-/-- `--pre-push` では重いフェーズ（`rust_fast`・`quint_verify`・`lean_build`・`veil`）を走らせない。
-
-Quint: `models/tooling/local_gate.qnt` の `prePushSkipsHeavyPhases` -/
-theorem prePushSkipsHeavyPhases (changed : Slice Std.U8) (run_all : Bool) :
-    local_gate.plan.decide.decide changed run_all true ⦃ p =>
-      p.rust_fast = false ∧ p.quint_verify = false ∧ p.lean_build = false ∧ p.veil = false ⦄ := by
-  unfold local_gate.plan.decide.decide
-  step as ⟨ qr, lr, vr, pr ⟩
-  cases run_all <;> simp
-
-/-- 通常モード（`pre_push = false`）では `rust_fast` を必ず走らせる。
-
-Quint: `models/tooling/local_gate.qnt` の `fullModeAlwaysRunsRustFast` -/
-theorem fullModeAlwaysRunsRustFast (changed : Slice Std.U8) (run_all : Bool) :
-    local_gate.plan.decide.decide changed run_all false ⦃ p => p.rust_fast = true ⦄ := by
-  unfold local_gate.plan.decide.decide
-  step as ⟨ qr, lr, vr, pr ⟩
-  cases run_all <;> simp
-
-/-- `Plan::needs_formal_tools` は panic せず、形式検証フェーズのどれかが有効なときだけ `true` を返す。 -/
-theorem needs_formal_tools_spec (p : Plan) :
-    Plan.needs_formal_tools p ⦃ b =>
-      b = true ↔ (p.quint_check = true ∨ p.mbt = true ∨ p.quint_verify = true ∨
-        p.lean_check_generated = true ∨ p.lean_build = true ∨ p.veil = true) ⦄ := by
-  unfold Plan.needs_formal_tools
-  obtain ⟨rf, qc, mbt, qv, lcg, lb, v, fe⟩ := p
-  cases qc <;> cases mbt <;> cases qv <;> cases lcg <;> cases lb <;> cases v <;> simp
 
 /-! ### `Lean 対象外` パーサと `val invariant` 予約語検査の無 panic 証明 -/
 
