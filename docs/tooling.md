@@ -451,10 +451,10 @@ Ruleset `28901583` は変更せず、既存の必須チェック `Fraktory CI Ga
 
 ## Apalache 実行の並列化方針（PR #132・#142）
 
-`cargo xtask verify-model` と `cargo xtask mutate-model` の Apalache 並列数は、`crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs` の `decide_apalache_jobs` で Fail Closed に決定します。
+`cargo xtask verify-model` と `cargo xtask mutate-model` の Apalache 並列数は、`crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs` の `decide_apalache_jobs` で決めます。
 
 - **GitHub Actions CI 限定（`GITHUB_ACTIONS=true`）**: 既定 3 並列（`DEFAULT_CI_APALACHE_JOBS = 3`、上限 `MAX_CI_APALACHE_JOBS = 3`）で実行します。環境変数 `QUINT_VERIFY_JOBS` で 1〜3 に調整できます。並列実行時は、既存のヒープ指定（`-Xmx` または `-XX:MaxRAMPercentage`）が無い場合に限って既定値 `-Xmx2560m` を付与し、`JVM_ARGS=-Xmx4096m` や `-XX:MaxRAMPercentage` 等の既存設定がある場合はそのまま維持します。
-- **手元（`GITHUB_ACTIONS != true`）**: 常に 1 並列（`Jobs(1)`）で、直列に流します。手で流したモデル検査が、同じ台のほかの作業を止めないためです。
+- **手元（`GITHUB_ACTIONS != true`）**: 並列数の指定にかかわらず、直列で実行します。手で流したモデル検査が、同じ台のほかの作業を止めないためです。
 
 ## 現行 CI ワークフロー構成と Wave 1〜7 の強化
 

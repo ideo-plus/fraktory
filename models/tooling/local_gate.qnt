@@ -1,10 +1,10 @@
-// ローカル形式検証ゲート（cargo xtask check / .githooks/pre-push / Lean 対象外検査）の参照モデル。
+// 形式検証の実行計画、証拠、Lean の公理監査、Apalache の並列数の参照モデル。
 // 判断の Rust は crates/fraktory-tool-decision/src/local_gate、MBT の driver は
 // crates/fraktory-tool-decision/tests/local_gate_mbt.rs、Lean の証明は
 // verification/lean/FraktoryVerification/Tooling/LocalGate.lean にある。
 //
 // - 変更ファイルの一覧とモード（通常 / --pre-push / --all）から、実行するフェーズを決める（local_gate::plan）
-// - 実行環境と道具の有無から、Fail Closed に実行モードを決める（local_gate::mode）
+// - GitHub Actions かどうかと指定値から Apalache の並列数を決める（local_gate::mode）
 // - 本番 Rust 変更時の形式検証証拠と Lean 対象外の厳格 4 類（aeneas-unsupported は自己申告拒否）を判定する（local_gate::evidence）
 module local_gate {
   // ---------- フェーズ選択（local_gate::plan） ----------
@@ -97,57 +97,6 @@ module local_gate {
   var plan_lean_build: bool
   var plan_veil: bool
   var plan_formal_evidence: bool
-
-  // ---------- Fail Closed 実行モード判定（local_gate::mode） ----------
-
-  pure def decideMode(
-    github_actions: bool,
-    ci_env_set: bool,
-    guard_env_spoofed: bool,
-    hqrc_local: bool,
-    phase1_only: bool,
-    heavy_queue_held: bool,
-    has_remote_check: bool,
-    has_heavy_queue: bool,
-    needs_formal_tools: bool,
-    has_required_tools: bool
-  ): str =
-    if (github_actions) {
-      if (not(phase1_only) and needs_formal_tools and not(has_required_tools)) "Reject:MissingFormalTools"
-      else "DirectCi"
-    } else if (ci_env_set) {
-      "Reject:SpoofedCi"
-    } else if (guard_env_spoofed) {
-      "Reject:SpoofedGuardEnv"
-    } else if (phase1_only) {
-      if (heavy_queue_held) "Phase1Direct"
-      else if (hqrc_local and not(has_heavy_queue)) "Phase1Direct"
-      else if (has_heavy_queue) "Phase1HeavyQueue"
-      else "Reject:MissingHeavyQueue"
-    } else if (heavy_queue_held) {
-      "Reject:NestedHeavyQueue"
-    } else if (not(has_heavy_queue)) {
-      "Reject:MissingHeavyQueue"
-    } else if (needs_formal_tools and not(has_required_tools)) {
-      "Reject:MissingFormalTools"
-    } else if (not(hqrc_local) and has_remote_check) {
-      "HostOrchestrateSpark"
-    } else {
-      "HostOrchestrateLocal"
-    }
-
-  var mode_checked: bool
-  var mode_github_actions: bool
-  var mode_ci_env_set: bool
-  var mode_guard_env_spoofed: bool
-  var mode_hqrc_local: bool
-  var mode_phase1_only: bool
-  var mode_heavy_queue_held: bool
-  var mode_has_remote_check: bool
-  var mode_has_heavy_queue: bool
-  var mode_needs_formal_tools: bool
-  var mode_has_required_tools: bool
-  var mode_result: str
 
   // ---------- Lean 対象外の厳格 4 類と証拠判定（local_gate::evidence） ----------
 
@@ -245,34 +194,17 @@ module local_gate {
   var audit_parse_error: bool
   var audit_outcome: str
 
-  // ---------- 6. Apalache 並列数判定（local_gate::mode::parallelism） ----------
+  // ---------- Apalache 並列数判定（local_gate::mode::parallelism） ----------
 
   pure val DEFAULT_CI_APALACHE_JOBS: int = 3
   pure val MAX_CI_APALACHE_JOBS: int = 3
 
-  pure def decideApalacheJobsResult(
-    github_actions: bool,
-    ci_env_set: bool,
-    guard_env_spoofed: bool,
-    requested_jobs: int
-  ): str =
-    if (not(github_actions)) {
-      if (ci_env_set) "Reject:SpoofedCi"
-      else if (guard_env_spoofed) "Reject:SpoofedGuardEnv"
-      else "Jobs"
-    } else {
-      "Jobs"
-    }
-
   pure def decideApalacheJobsCount(
     github_actions: bool,
-    ci_env_set: bool,
-    guard_env_spoofed: bool,
     requested_jobs: int
   ): int =
     if (not(github_actions)) {
-      if (ci_env_set or guard_env_spoofed) 0
-      else 1
+      1
     } else if (requested_jobs == 0) {
       DEFAULT_CI_APALACHE_JOBS
     } else if (requested_jobs > MAX_CI_APALACHE_JOBS) {
@@ -283,10 +215,7 @@ module local_gate {
 
   var parallel_checked: bool
   var parallel_github_actions: bool
-  var parallel_ci_env_set: bool
-  var parallel_guard_env_spoofed: bool
   var parallel_requested: int
-  var parallel_result: str
   var parallel_jobs: int
 
   // ---------- 手 ----------
@@ -307,18 +236,6 @@ module local_gate {
     plan_lean_build' = false,
     plan_veil' = false,
     plan_formal_evidence' = false,
-    mode_checked' = false,
-    mode_github_actions' = false,
-    mode_ci_env_set' = false,
-    mode_guard_env_spoofed' = false,
-    mode_hqrc_local' = false,
-    mode_phase1_only' = false,
-    mode_heavy_queue_held' = false,
-    mode_has_remote_check' = false,
-    mode_has_heavy_queue' = false,
-    mode_needs_formal_tools' = false,
-    mode_has_required_tools' = false,
-    mode_result' = "",
     exemption_checked' = false,
     exemption_category' = "",
     exemption_loc_ok' = false,
@@ -344,10 +261,7 @@ module local_gate {
     audit_outcome' = "",
     parallel_checked' = false,
     parallel_github_actions' = false,
-    parallel_ci_env_set' = false,
-    parallel_guard_env_spoofed' = false,
     parallel_requested' = 0,
-    parallel_result' = "",
     parallel_jobs' = 0,
   }
 
@@ -367,21 +281,6 @@ module local_gate {
     plan_lean_build' = plan_lean_build,
     plan_veil' = plan_veil,
     plan_formal_evidence' = plan_formal_evidence,
-  }
-
-  action keepMode = all {
-    mode_checked' = mode_checked,
-    mode_github_actions' = mode_github_actions,
-    mode_ci_env_set' = mode_ci_env_set,
-    mode_guard_env_spoofed' = mode_guard_env_spoofed,
-    mode_hqrc_local' = mode_hqrc_local,
-    mode_phase1_only' = mode_phase1_only,
-    mode_heavy_queue_held' = mode_heavy_queue_held,
-    mode_has_remote_check' = mode_has_remote_check,
-    mode_has_heavy_queue' = mode_has_heavy_queue,
-    mode_needs_formal_tools' = mode_needs_formal_tools,
-    mode_has_required_tools' = mode_has_required_tools,
-    mode_result' = mode_result,
   }
 
   action keepExemption = all {
@@ -419,10 +318,7 @@ module local_gate {
   action keepParallel = all {
     parallel_checked' = parallel_checked,
     parallel_github_actions' = parallel_github_actions,
-    parallel_ci_env_set' = parallel_ci_env_set,
-    parallel_guard_env_spoofed' = parallel_guard_env_spoofed,
     parallel_requested' = parallel_requested,
-    parallel_result' = parallel_result,
     parallel_jobs' = parallel_jobs,
   }
 
@@ -450,42 +346,6 @@ module local_gate {
       plan_lean_build' = (not(pre_push) and (run_all or lr)),
       plan_veil' = (not(pre_push) and (run_all or vr)),
       plan_formal_evidence' = (run_all or pr),
-      keepMode,
-      keepExemption,
-      keepEvidence,
-      keepAudit,
-      keepParallel,
-    }
-  }
-
-  action checkMode = {
-    nondet github_actions = Set(true, false).oneOf()
-    nondet ci_env_set = Set(true, false).oneOf()
-    nondet guard_env_spoofed = Set(true, false).oneOf()
-    nondet hqrc_local = Set(true, false).oneOf()
-    nondet phase1_only = Set(true, false).oneOf()
-    nondet heavy_queue_held = Set(true, false).oneOf()
-    nondet has_remote_check = Set(true, false).oneOf()
-    nondet has_heavy_queue = Set(true, false).oneOf()
-    nondet needs_formal_tools = Set(true, false).oneOf()
-    nondet has_required_tools = Set(true, false).oneOf()
-    all {
-      mode_checked' = true,
-      mode_github_actions' = github_actions,
-      mode_ci_env_set' = ci_env_set,
-      mode_guard_env_spoofed' = guard_env_spoofed,
-      mode_hqrc_local' = hqrc_local,
-      mode_phase1_only' = phase1_only,
-      mode_heavy_queue_held' = heavy_queue_held,
-      mode_has_remote_check' = has_remote_check,
-      mode_has_heavy_queue' = has_heavy_queue,
-      mode_needs_formal_tools' = needs_formal_tools,
-      mode_has_required_tools' = has_required_tools,
-      mode_result' = decideMode(
-        github_actions, ci_env_set, guard_env_spoofed, hqrc_local, phase1_only,
-        heavy_queue_held, has_remote_check, has_heavy_queue, needs_formal_tools, has_required_tools
-      ),
-      keepPlan,
       keepExemption,
       keepEvidence,
       keepAudit,
@@ -506,7 +366,6 @@ module local_gate {
       exemption_alt_ok' = alt_ok,
       exemption_parse' = parseExemption(category, loc_ok, reason_ok, alt_ok),
       keepPlan,
-      keepMode,
       keepEvidence,
       keepAudit,
       keepParallel,
@@ -528,7 +387,6 @@ module local_gate {
         prod_rust_changed, covered_by_verification, has_valid_exemption, has_invalid_exemption
       ),
       keepPlan,
-      keepMode,
       keepExemption,
       keepAudit,
       keepParallel,
@@ -559,7 +417,6 @@ module local_gate {
         checked_theorems, sorry_count, compiler_trust_count, custom_count, parse_error
       ),
       keepPlan,
-      keepMode,
       keepExemption,
       keepEvidence,
       keepParallel,
@@ -568,30 +425,20 @@ module local_gate {
 
   action checkApalacheParallelism = {
     nondet github_actions = Set(true, false).oneOf()
-    nondet ci_env_set = Set(true, false).oneOf()
-    nondet guard_env_spoofed = Set(true, false).oneOf()
     nondet requested_jobs = Set(0, 1, 2, 3, 4, 8).oneOf()
     all {
       parallel_checked' = true,
       parallel_github_actions' = github_actions,
-      parallel_ci_env_set' = ci_env_set,
-      parallel_guard_env_spoofed' = guard_env_spoofed,
       parallel_requested' = requested_jobs,
-      parallel_result' = decideApalacheJobsResult(
-        github_actions, ci_env_set, guard_env_spoofed, requested_jobs
-      ),
-      parallel_jobs' = decideApalacheJobsCount(
-        github_actions, ci_env_set, guard_env_spoofed, requested_jobs
-      ),
+      parallel_jobs' = decideApalacheJobsCount(github_actions, requested_jobs),
       keepPlan,
-      keepMode,
       keepExemption,
       keepEvidence,
       keepAudit,
     }
   }
 
-  action step = any { decidePlan, checkMode, checkExemption, checkEvidence, checkLeanAudit, checkApalacheParallelism }
+  action step = any { decidePlan, checkExemption, checkEvidence, checkLeanAudit, checkApalacheParallelism }
 
   // ---------- 不変条件 ----------
 
@@ -620,33 +467,6 @@ module local_gate {
   // 本番 Rust の変更があれば形式検証証拠を必ず検査する。
   val prodRustChangeEnablesEvidence =
     (plan_checked and plan_prod_rust) implies plan_formal_evidence
-
-  // GITHUB_ACTIONS 未設定で CI 環境変数を立てた場合は必ず拒否する。
-  val spoofedCiAlwaysRejected =
-    (mode_checked and not(mode_github_actions) and mode_ci_env_set) implies
-      mode_result == "Reject:SpoofedCi"
-
-  // 内部ガード環境変数の手打ち迂回は必ず拒否する。
-  val spoofedGuardEnvAlwaysRejected =
-    (mode_checked and not(mode_github_actions) and not(mode_ci_env_set) and mode_guard_env_spoofed) implies
-      mode_result == "Reject:SpoofedGuardEnv"
-
-  // ホスト側オーケストレーションが許可されるのは、非 CI・偽装なし・札外・heavy-queue あり・必要道具ありのときだけ。
-  val hostOrchestrationIsFailClosed =
-    (mode_result == "HostOrchestrateSpark" or mode_result == "HostOrchestrateLocal") implies and {
-      not(mode_github_actions),
-      not(mode_ci_env_set),
-      not(mode_guard_env_spoofed),
-      not(mode_phase1_only),
-      not(mode_heavy_queue_held),
-      mode_has_heavy_queue,
-      not(mode_needs_formal_tools) or mode_has_required_tools,
-    }
-
-  // 本物の GitHub Actions で必要道具が揃っていれば直接実行する。
-  val realCiWithToolsRunsDirectly =
-    (mode_checked and mode_github_actions and (mode_phase1_only or not(mode_needs_formal_tools) or mode_has_required_tools))
-      implies mode_result == "DirectCi"
 
   // aeneas-unsupported は PR 本文・コミットでの自己申告を必ず拒否する（allowlist のみで管理）。
   val aeneasUnsupportedSelfDeclarationRejected =
@@ -691,25 +511,15 @@ module local_gate {
       audit_custom == 0,
     }
 
-  // 非 GitHub Actions（ローカル Mac）では絶対に並列化しない（Jobs(1) または Reject）。
+  // GitHub Actions の外では常に直列で実行する。
   val localNeverParallelizes =
     (parallel_checked and not(parallel_github_actions)) implies
-      (parallel_jobs <= 1 and (parallel_result != "Jobs" or parallel_jobs == 1))
+      parallel_jobs == 1
 
-  // GITHUB_ACTIONS 未設定で CI 環境変数を立てた場合は並列数判定でも必ず SpoofedCi で拒否する。
-  val spoofedCiNeverParallelizes =
-    (parallel_checked and not(parallel_github_actions) and parallel_ci_env_set) implies
-      (parallel_result == "Reject:SpoofedCi" and parallel_jobs == 0)
-
-  // 内部ガード環境変数の手打ち迂回は並列数判定でも必ず SpoofedGuardEnv で拒否する。
-  val spoofedGuardEnvNeverParallelizes =
-    (parallel_checked and not(parallel_github_actions) and not(parallel_ci_env_set) and parallel_guard_env_spoofed) implies
-      (parallel_result == "Reject:SpoofedGuardEnv" and parallel_jobs == 0)
-
-  // 本物の GitHub Actions で返される並列数は常に 1 以上 MAX_CI_APALACHE_JOBS 以下。
+  // GitHub Actions で返される並列数は常に 1 以上 MAX_CI_APALACHE_JOBS 以下。
   val ciParallelismBounded =
     (parallel_checked and parallel_github_actions) implies
-      (parallel_result == "Jobs" and parallel_jobs >= 1 and parallel_jobs <= MAX_CI_APALACHE_JOBS)
+      (parallel_jobs >= 1 and parallel_jobs <= MAX_CI_APALACHE_JOBS)
 
   val localGateInvariant = and {
     prePushSkipsHeavyPhases,
@@ -718,10 +528,6 @@ module local_gate {
     leanChangeEnablesLean,
     veilChangeEnablesVeil,
     prodRustChangeEnablesEvidence,
-    spoofedCiAlwaysRejected,
-    spoofedGuardEnvAlwaysRejected,
-    hostOrchestrationIsFailClosed,
-    realCiWithToolsRunsDirectly,
     aeneasUnsupportedSelfDeclarationRejected,
     validExemptionRequiresStrictFourCategories,
     invalidExemptionAlwaysRejected,
@@ -730,8 +536,6 @@ module local_gate {
     sorryAndCompilerTrustNeverAllowed,
     leanAuditPassedRequiresCleanTheorems,
     localNeverParallelizes,
-    spoofedCiNeverParallelizes,
-    spoofedGuardEnvNeverParallelizes,
     ciParallelismBounded,
   }
 }

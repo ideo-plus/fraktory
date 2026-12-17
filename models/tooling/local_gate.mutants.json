@@ -2,7 +2,7 @@
   "spec": "models/tooling/local_gate.qnt",
   "package": "fraktory-tool-decision",
   "test": "local_gate_mbt",
-  "actions": ["init", "decidePlan", "checkMode", "checkExemption", "checkEvidence", "checkLeanAudit"],
+  "actions": ["init", "decidePlan", "checkExemption", "checkEvidence", "checkLeanAudit"],
   "state_fields": [
     "plan_quint_relevant",
     "plan_lean_relevant",
@@ -16,7 +16,6 @@
     "plan_lean_build",
     "plan_veil",
     "plan_formal_evidence",
-    "mode_result",
     "exemption_parse",
     "evidence_outcome",
     "audit_axiom_kind",

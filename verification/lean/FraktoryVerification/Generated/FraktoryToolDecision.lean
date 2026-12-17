@@ -3780,202 +3780,32 @@ def local_gate.lean_audit.decide.decide
               local_gate.lean_audit.outcome.LeanAuditOutcome.RejectedCustomAxiom
           else ok local_gate.lean_audit.outcome.LeanAuditOutcome.Passed
 
-/-- [fraktory_tool_decision::local_gate::mode::reject_reason::RejectReason]
-    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/reject_reason.rs', lines 5:0-16:1
-    Visibility: public -/
-@[discriminant isize]
-inductive local_gate.mode.reject_reason.RejectReason where
-| SpoofedCi : local_gate.mode.reject_reason.RejectReason
-| SpoofedGuardEnv : local_gate.mode.reject_reason.RejectReason
-| NestedHeavyQueue : local_gate.mode.reject_reason.RejectReason
-| MissingHeavyQueue : local_gate.mode.reject_reason.RejectReason
-| MissingFormalTools : local_gate.mode.reject_reason.RejectReason
-
-/-- [fraktory_tool_decision::local_gate::mode::input::ModeInput]
-    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/input.rs', lines 5:0-26:1
-    Visibility: public -/
-structure local_gate.mode.input.ModeInput where
-  github_actions : Bool
-  ci_env_set : Bool
-  guard_env_spoofed : Bool
-  hqrc_local : Bool
-  phase1_only : Bool
-  heavy_queue_held : Bool
-  has_remote_check : Bool
-  has_heavy_queue : Bool
-  needs_formal_tools : Bool
-  has_required_tools : Bool
-
-/-- [fraktory_tool_decision::local_gate::mode::execution_mode::ExecutionMode]
-    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/execution_mode.rs', lines 7:0-20:1
-    Visibility: public -/
-@[discriminant isize]
-inductive local_gate.mode.execution_mode.ExecutionMode where
-| DirectCi : local_gate.mode.execution_mode.ExecutionMode
-| Phase1Direct : local_gate.mode.execution_mode.ExecutionMode
-| Phase1HeavyQueue : local_gate.mode.execution_mode.ExecutionMode
-| HostOrchestrateSpark : local_gate.mode.execution_mode.ExecutionMode
-| HostOrchestrateLocal : local_gate.mode.execution_mode.ExecutionMode
-| Reject :
-  local_gate.mode.reject_reason.RejectReason →
-  local_gate.mode.execution_mode.ExecutionMode
-
-/-- [fraktory_tool_decision::local_gate::mode::decide::decide]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/decide.rs', lines 7:0-45:1
-    Visibility: public -/
-def local_gate.mode.decide.decide
-  (input : local_gate.mode.input.ModeInput) :
-  Result local_gate.mode.execution_mode.ExecutionMode
-  := do
-  if input.github_actions
-  then
-    if input.phase1_only
-    then ok local_gate.mode.execution_mode.ExecutionMode.DirectCi
-    else
-      if input.needs_formal_tools
-      then
-        if input.has_required_tools
-        then ok local_gate.mode.execution_mode.ExecutionMode.DirectCi
-        else
-          ok (local_gate.mode.execution_mode.ExecutionMode.Reject
-            local_gate.mode.reject_reason.RejectReason.MissingFormalTools)
-      else ok local_gate.mode.execution_mode.ExecutionMode.DirectCi
-  else
-    if input.ci_env_set
-    then
-      ok (local_gate.mode.execution_mode.ExecutionMode.Reject
-        local_gate.mode.reject_reason.RejectReason.SpoofedCi)
-    else
-      if input.guard_env_spoofed
-      then
-        ok (local_gate.mode.execution_mode.ExecutionMode.Reject
-          local_gate.mode.reject_reason.RejectReason.SpoofedGuardEnv)
-      else
-        if input.phase1_only
-        then
-          if input.heavy_queue_held
-          then ok local_gate.mode.execution_mode.ExecutionMode.Phase1Direct
-          else
-            if input.hqrc_local
-            then
-              if input.has_heavy_queue
-              then
-                if input.has_heavy_queue
-                then
-                  ok
-                    local_gate.mode.execution_mode.ExecutionMode.Phase1HeavyQueue
-                else
-                  ok (local_gate.mode.execution_mode.ExecutionMode.Reject
-                    local_gate.mode.reject_reason.RejectReason.MissingHeavyQueue)
-              else ok local_gate.mode.execution_mode.ExecutionMode.Phase1Direct
-            else
-              if input.has_heavy_queue
-              then
-                ok
-                  local_gate.mode.execution_mode.ExecutionMode.Phase1HeavyQueue
-              else
-                ok (local_gate.mode.execution_mode.ExecutionMode.Reject
-                  local_gate.mode.reject_reason.RejectReason.MissingHeavyQueue)
-        else
-          if input.heavy_queue_held
-          then
-            ok (local_gate.mode.execution_mode.ExecutionMode.Reject
-              local_gate.mode.reject_reason.RejectReason.NestedHeavyQueue)
-          else
-            if input.has_heavy_queue
-            then
-              if input.needs_formal_tools
-              then
-                if input.has_required_tools
-                then
-                  if input.hqrc_local
-                  then
-                    ok
-                      local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateLocal
-                  else
-                    if input.has_remote_check
-                    then
-                      ok
-                        local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateSpark
-                    else
-                      ok
-                        local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateLocal
-                else
-                  ok (local_gate.mode.execution_mode.ExecutionMode.Reject
-                    local_gate.mode.reject_reason.RejectReason.MissingFormalTools)
-              else
-                if input.hqrc_local
-                then
-                  ok
-                    local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateLocal
-                else
-                  if input.has_remote_check
-                  then
-                    ok
-                      local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateSpark
-                  else
-                    ok
-                      local_gate.mode.execution_mode.ExecutionMode.HostOrchestrateLocal
-            else
-              ok (local_gate.mode.execution_mode.ExecutionMode.Reject
-                local_gate.mode.reject_reason.RejectReason.MissingHeavyQueue)
-
 /-- [fraktory_tool_decision::local_gate::mode::parallelism::DEFAULT_CI_APALACHE_JOBS]
-    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 6:0-6:43
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 4:0-4:43
     Visibility: public -/
 @[global_simps, irreducible]
 def local_gate.mode.parallelism.DEFAULT_CI_APALACHE_JOBS : Std.U8 := 3#u8
 
 /-- [fraktory_tool_decision::local_gate::mode::parallelism::MAX_CI_APALACHE_JOBS]
-    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 9:0-9:39
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 7:0-7:39
     Visibility: public -/
 @[global_simps, irreducible]
 def local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS : Std.U8 := 3#u8
 
-/-- [fraktory_tool_decision::local_gate::mode::parallelism_decision::ParallelismDecision]
-    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism_decision.rs', lines 7:0-12:1
-    Visibility: public -/
-@[discriminant isize]
-inductive local_gate.mode.parallelism_decision.ParallelismDecision where
-| Jobs : Std.U8 → local_gate.mode.parallelism_decision.ParallelismDecision
-| Reject :
-  local_gate.mode.reject_reason.RejectReason →
-  local_gate.mode.parallelism_decision.ParallelismDecision
-
 /-- [fraktory_tool_decision::local_gate::mode::parallelism::decide_apalache_jobs]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 18:0-40:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs', lines 11:0-21:1
     Visibility: public -/
 def local_gate.mode.parallelism.decide_apalache_jobs
-  (github_actions : Bool) (ci_env_set : Bool) (guard_env_spoofed : Bool)
-  (requested_jobs : Std.U8) :
-  Result local_gate.mode.parallelism_decision.ParallelismDecision
-  := do
+  (github_actions : Bool) (requested_jobs : Std.U8) : Result Std.U8 := do
   if github_actions
   then
     if requested_jobs = 0#u8
-    then
-      ok (local_gate.mode.parallelism_decision.ParallelismDecision.Jobs
-        local_gate.mode.parallelism.DEFAULT_CI_APALACHE_JOBS)
+    then ok local_gate.mode.parallelism.DEFAULT_CI_APALACHE_JOBS
     else
       if requested_jobs > local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS
-      then
-        ok (local_gate.mode.parallelism_decision.ParallelismDecision.Jobs
-          local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS)
-      else
-        ok (local_gate.mode.parallelism_decision.ParallelismDecision.Jobs
-          requested_jobs)
-  else
-    if ci_env_set
-    then
-      ok (local_gate.mode.parallelism_decision.ParallelismDecision.Reject
-        local_gate.mode.reject_reason.RejectReason.SpoofedCi)
-    else
-      if guard_env_spoofed
-      then
-        ok (local_gate.mode.parallelism_decision.ParallelismDecision.Reject
-          local_gate.mode.reject_reason.RejectReason.SpoofedGuardEnv)
-      else
-        ok (local_gate.mode.parallelism_decision.ParallelismDecision.Jobs 1#u8)
+      then ok local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS
+      else ok requested_jobs
+  else ok 1#u8
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::starts_with]: loop body 0:
     Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 12:2-19:1 -/

@@ -12,16 +12,10 @@ open Aeneas Aeneas.Std Result
 | --- | --- |
 | `prePushSkipsHeavyPhases` | `prePushSkipsHeavyPhases` |
 | `fullModeAlwaysRunsRustFast` | `fullModeAlwaysRunsRustFast` |
-| `spoofedCiAlwaysRejected` | `spoofedCiAlwaysRejected` |
-| `spoofedGuardEnvAlwaysRejected` | `spoofedGuardEnvAlwaysRejected` |
-| `hostOrchestrationIsFailClosed` | `hostOrchestrationIsFailClosed` |
-| `realCiWithToolsRunsDirectly` | `realCiWithToolsRunsDirectly` |
 | `invalidExemptionAlwaysRejected` | `invalidExemptionAlwaysRejected` |
 | `uncoveredProdRustRejected` | `uncoveredProdRustRejected` |
 | `coveredOrValidExemptionPasses` | `coveredOrValidExemptionPasses` |
 | `localNeverParallelizes` | `localNeverParallelizes` |
-| `spoofedCiNeverParallelizes` | `spoofedCiNeverParallelizes` |
-| `spoofedGuardEnvNeverParallelizes` | `spoofedGuardEnvNeverParallelizes` |
 | `ciParallelismBounded` | `ciParallelismBounded` |
 -/
 
@@ -29,8 +23,6 @@ namespace fraktory_tool_decision.LocalGate
 
 open local_gate.evidence.input local_gate.evidence.outcome local_gate.evidence.decide
 open local_gate.evidence.exemption_kind local_gate.evidence.exemption_record local_gate.evidence.exemption_parse
-open local_gate.mode.input local_gate.mode.reject_reason local_gate.mode.execution_mode
-open local_gate.mode.parallelism_decision
 open local_gate.plan.flags
 
 /-! ### 形式検証証拠（`local_gate::evidence::decide`） -/
@@ -76,120 +68,33 @@ theorem evidenceNotRequiredWhenNoProdRust (input : EvidenceInput)
   unfold local_gate.evidence.decide.decide
   simp [hp, hi]
 
-/-! ### Fail Closed 実行モード判定（`local_gate::mode::decide`） -/
-
-/-- `GITHUB_ACTIONS` 未設定で `CI` 環境変数を立てた場合は必ず拒否する。
-
-Quint: `models/tooling/local_gate.qnt` の `spoofedCiAlwaysRejected` -/
-theorem spoofedCiAlwaysRejected (input : ModeInput)
-    (hga : input.github_actions = false)
-    (hci : input.ci_env_set = true) :
-    local_gate.mode.decide.decide input ⦃ r => r = .Reject .SpoofedCi ⦄ := by
-  unfold local_gate.mode.decide.decide
-  simp [hga, hci]
-
-/-- 内部ガード環境変数の手打ち迂回は必ず拒否する。
-
-Quint: `models/tooling/local_gate.qnt` の `spoofedGuardEnvAlwaysRejected` -/
-theorem spoofedGuardEnvAlwaysRejected (input : ModeInput)
-    (hga : input.github_actions = false)
-    (hci : input.ci_env_set = false)
-    (hg : input.guard_env_spoofed = true) :
-    local_gate.mode.decide.decide input ⦃ r => r = .Reject .SpoofedGuardEnv ⦄ := by
-  unfold local_gate.mode.decide.decide
-  simp [hga, hci, hg]
-
-/-- ホスト側オーケストレーションが許可されるのは、非 CI・偽装なし・札外・heavy-queue あり・必要道具ありのときだけ。
-
-Quint: `models/tooling/local_gate.qnt` の `hostOrchestrationIsFailClosed` -/
-theorem hostOrchestrationIsFailClosed (input : ModeInput) :
-    local_gate.mode.decide.decide input ⦃ r =>
-      (r = .HostOrchestrateSpark ∨ r = .HostOrchestrateLocal) →
-        input.github_actions = false ∧
-        input.ci_env_set = false ∧
-        input.guard_env_spoofed = false ∧
-        input.phase1_only = false ∧
-        input.heavy_queue_held = false ∧
-        input.has_heavy_queue = true ∧
-        (input.needs_formal_tools = false ∨ input.has_required_tools = true) ⦄ := by
-  unfold local_gate.mode.decide.decide
-  obtain ⟨ga, ci, gs, hq_loc, p1, held, rem, hq, need, tools⟩ := input
-  cases ga <;> cases ci <;> cases gs <;> cases p1 <;> cases held <;>
-    cases hq <;> cases need <;> cases tools <;> cases hq_loc <;> cases rem <;> simp
-
-/-- 本物の GitHub Actions で必要道具が揃っていれば直接実行する。
-
-Quint: `models/tooling/local_gate.qnt` の `realCiWithToolsRunsDirectly` -/
-theorem realCiWithToolsRunsDirectly (input : ModeInput)
-    (hga : input.github_actions = true)
-    (hok : input.phase1_only = true ∨ input.needs_formal_tools = false ∨ input.has_required_tools = true) :
-    local_gate.mode.decide.decide input ⦃ r => r = .DirectCi ⦄ := by
-  unfold local_gate.mode.decide.decide
-  obtain ⟨ga, ci, gs, hq_loc, p1, held, rem, hq, need, tools⟩ := input
-  simp only at hga hok
-  subst hga
-  cases p1 <;> cases need <;> cases tools <;> simp at hok ⊢
-
-/-- 必要な形式検証道具が欠けている場合、非 Phase1 モードでは必ず拒否する。 -/
-theorem missingFormalToolsRejected (input : ModeInput)
-    (hp1 : input.phase1_only = false)
-    (hneed : input.needs_formal_tools = true)
-    (htools : input.has_required_tools = false) :
-    local_gate.mode.decide.decide input ⦃ r => ∃ reason, r = .Reject reason ⦄ := by
-  unfold local_gate.mode.decide.decide
-  obtain ⟨ga, ci, gs, hq_loc, p1, held, rem, hq, need, tools⟩ := input
-  simp only at hp1 hneed htools
-  subst hp1 hneed htools
-  cases ga <;> cases ci <;> cases gs <;> cases held <;> cases hq <;> simp
-
 /-! ### Apalache 並列数判定（`local_gate::mode::parallelism`） -/
 
-/-- 非 GitHub Actions（ローカル Mac）では絶対に並列化しない（`Jobs 1` または `Reject`）。
+/-- GitHub Actions の外では、指定値にかかわらず直列で実行する。
 
 Quint: `models/tooling/local_gate.qnt` の `localNeverParallelizes` -/
-theorem localNeverParallelizes (ci_env_set guard_env_spoofed : Bool) (requested_jobs : Std.U8) :
-    local_gate.mode.parallelism.decide_apalache_jobs false ci_env_set guard_env_spoofed requested_jobs ⦃ r =>
-      match r with
-      | .Jobs j => j.val = 1 ∧ ci_env_set = false ∧ guard_env_spoofed = false
-      | .Reject _ => True ⦄ := by
-  unfold local_gate.mode.parallelism.decide_apalache_jobs
-  cases ci_env_set <;> cases guard_env_spoofed <;> simp
-
-/-- `GITHUB_ACTIONS` 未設定で `CI` 環境変数を立てた場合は並列数判定でも必ず `SpoofedCi` で拒否する。
-
-Quint: `models/tooling/local_gate.qnt` の `spoofedCiNeverParallelizes` -/
-theorem spoofedCiNeverParallelizes (guard_env_spoofed : Bool) (requested_jobs : Std.U8) :
-    local_gate.mode.parallelism.decide_apalache_jobs false true guard_env_spoofed requested_jobs ⦃ r =>
-      r = .Reject .SpoofedCi ⦄ := by
+theorem localNeverParallelizes (requested_jobs : Std.U8) :
+    local_gate.mode.parallelism.decide_apalache_jobs false requested_jobs ⦃ r => r.val = 1 ⦄ := by
   unfold local_gate.mode.parallelism.decide_apalache_jobs
   simp
 
-/-- 内部ガード環境変数の手打ち迂回は並列数判定でも必ず `SpoofedGuardEnv` で拒否する。
-
-Quint: `models/tooling/local_gate.qnt` の `spoofedGuardEnvNeverParallelizes` -/
-theorem spoofedGuardEnvNeverParallelizes (requested_jobs : Std.U8) :
-    local_gate.mode.parallelism.decide_apalache_jobs false false true requested_jobs ⦃ r =>
-      r = .Reject .SpoofedGuardEnv ⦄ := by
-  unfold local_gate.mode.parallelism.decide_apalache_jobs
-  simp
-
-/-- 本物の GitHub Actions で返される並列数は常に 1 以上 3 以下。
+/-- GitHub Actions で返される並列数は常に 1 以上 3 以下。
 
 Quint: `models/tooling/local_gate.qnt` の `ciParallelismBounded` -/
-theorem ciParallelismBounded (ci_env_set guard_env_spoofed : Bool) (requested_jobs : Std.U8) :
-    local_gate.mode.parallelism.decide_apalache_jobs true ci_env_set guard_env_spoofed requested_jobs ⦃ r =>
-      ∃ j, r = .Jobs j ∧ 1 ≤ j.val ∧ j.val ≤ 3 ⦄ := by
+theorem ciParallelismBounded (requested_jobs : Std.U8) :
+    local_gate.mode.parallelism.decide_apalache_jobs true requested_jobs ⦃ r =>
+      1 ≤ r.val ∧ r.val ≤ 3 ⦄ := by
   unfold local_gate.mode.parallelism.decide_apalache_jobs
   simp only [↓reduceIte, local_gate.mode.parallelism.DEFAULT_CI_APALACHE_JOBS,
     local_gate.mode.parallelism.MAX_CI_APALACHE_JOBS]
   split
   · simp only [WP.spec_ok]
-    exact ⟨3#u8, rfl, by scalar_tac, by scalar_tac⟩
+    exact ⟨by scalar_tac, by scalar_tac⟩
   · split
     · simp only [WP.spec_ok]
-      exact ⟨3#u8, rfl, by scalar_tac, by scalar_tac⟩
+      exact ⟨by scalar_tac, by scalar_tac⟩
     · simp only [WP.spec_ok]
-      exact ⟨requested_jobs, rfl, by scalar_tac, by scalar_tac⟩
+      exact ⟨by scalar_tac, by scalar_tac⟩
 
 /-! ### フェーズ選択（`local_gate::plan`） -/
 
