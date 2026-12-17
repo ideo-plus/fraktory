@@ -1,7 +1,7 @@
 //! `cargo xtask lean-audit`: audits axioms used across Lean proof modules.
 //!
 //! All classification and verdict decisions live in `fraktory_tool_decision::local_gate::lean_audit`.
-//! This module invokes `env -u CI lake env lean --stdin` (protected by `heavy-queue --kind lean` locally),
+//! This module invokes `env -u CI lake env lean --stdin` (under the Lean lock of `lean_lock`),
 //! parses the structured axiom report, and fails closed on `sorryAx`, compiler-trust axioms, hand-written
 //! `axiom` declarations, unlisted custom axioms, zero checked theorems, or malformed output.
 
@@ -16,7 +16,7 @@ use fraktory_tool_decision::local_gate::lean_audit::{
   classify_axiom, decide, is_axiom_allowed, AxiomKind, LeanAuditInput, LeanAuditOutcome,
 };
 
-use crate::{quint_lean::repository_root, quint_verify};
+use crate::{lean_lock, quint_lean::repository_root};
 
 const USAGE: &str = "使い方: cargo xtask lean-audit [--file <path> | --controls]";
 const LEAN_DIR: &str = "verification/lean";
@@ -94,9 +94,10 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
       return ExitCode::from(2);
     },
   };
-  if let Some(code) = quint_verify::enter_lean_slot("lean-audit", args) {
-    return code;
-  }
+  let _lean_lock = match lean_lock::acquire() {
+    | Ok(lock) => lock,
+    | Err(code) => return code,
+  };
   let root = match repository_root() {
     | Ok(dir) => dir,
     | Err(error) => {

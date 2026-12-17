@@ -5,10 +5,16 @@
 
 use std::{
   env, fs,
+  io::{BufRead, BufReader},
   os::unix::fs::PermissionsExt,
   path::PathBuf,
-  process::{Command, Output},
-  sync::atomic::{AtomicUsize, Ordering},
+  process::{Command, Output, Stdio},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+  },
+  thread,
+  time::Duration,
 };
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -49,7 +55,6 @@ impl TempAuditRepo {
       .current_dir(&self.dir)
       .env("PATH", path)
       .env("GITHUB_ACTIONS", "true")
-      .env_remove("FRAKTORY_HEAVY_QUEUE")
       .output()
       .expect("xtask lean-audit runs")
   }
@@ -155,34 +160,47 @@ fn negative_control_lean_audit_fails_closed_on_zero_theorems_or_truncated_output
 }
 
 #[test]
-fn lean_audit_enters_heavy_queue_kind_lean_locally() {
+fn lean_audit_waits_for_the_lean_lock_locally() {
   let stdout = "THEOREM\tFraktoryVerification.Tooling.Workflow\tok\tpropext\nAUDIT_END\t1\n";
-  let repo = TempAuditRepo::new("hq-slot", stdout);
-  let hq_log = repo.dir.join("hq.log");
-  let hq_stub = repo.dir.join("bin/heavy-queue");
-  fs::write(
-    &hq_stub,
-    format!(
-      "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexport HEAVY_QUEUE_HELD=stub\nwhile [ $# -gt 0 ]; do if [ \"$1\" = -- ]; then shift; break; fi; shift; done\nexec \"$@\"\n",
-      hq_log.display()
-    ),
-  )
-  .expect("write hq stub");
-  fs::set_permissions(&hq_stub, fs::Permissions::from_mode(0o755)).expect("chmod hq");
+  let repo = TempAuditRepo::new("lean-lock", stdout);
+  let lock_path = repo.dir.join("locks/lean.lock");
+  fs::create_dir_all(lock_path.parent().expect("lock dir")).expect("create lock dir");
+  let holder = fs::File::create(&lock_path).expect("create lock file");
+  holder.lock().expect("hold the Lean lock");
 
   let path = format!("{}:{}", repo.dir.join("bin").display(), env::var("PATH").unwrap_or_default());
-  let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+  let mut child = Command::new(env!("CARGO_BIN_EXE_xtask"))
     .args(["lean-audit"])
     .current_dir(&repo.dir)
     .env("PATH", path)
-    .env("FRAKTORY_HEAVY_QUEUE", &hq_stub)
+    .env("FRAKTORY_LEAN_LOCK_FILE", &lock_path)
     .env_remove("CI")
     .env_remove("GITHUB_ACTIONS")
-    .env_remove("HEAVY_QUEUE_HELD")
-    .env_remove("FRAKTORY_LEAN_SLOT")
-    .output()
-    .expect("xtask lean-audit runs");
-  assert!(out.status.success(), "expected pass:\n{}", combined(&out));
-  let log = fs::read_to_string(&hq_log).expect("read hq.log");
-  assert!(log.contains("run --kind lean -- "), "expected --kind lean slot:\n{log}");
+    .env_remove("FRAKTORY_LEAN_LOCK_HELD")
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("xtask lean-audit starts");
+  let stderr = child.stderr.take().expect("stderr is piped");
+  let (sender, receiver) = mpsc::channel();
+  let reader = thread::spawn(move || {
+    let mut seen = String::new();
+    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+      seen.push_str(&line);
+      seen.push('\n');
+      let _ = sender.send(line);
+    }
+    seen
+  });
+  while !receiver
+    .recv_timeout(Duration::from_secs(30))
+    .expect("lean-audit reports that it waits for the lock")
+    .contains("Lean のロック")
+  {}
+  assert!(child.try_wait().expect("poll lean-audit").is_none(), "lean-audit must wait while the lock is held");
+
+  drop(holder);
+  let status = child.wait().expect("lean-audit finishes");
+  let stderr = reader.join().expect("stderr is read");
+  assert!(status.success(), "expected pass after the lock is released:\n{stderr}");
 }

@@ -22,7 +22,8 @@ use quint_lean::Json;
 
 use crate::{
   ci::{exit, output, step_summary},
-  quint_verify::{enter_lean_slot, find_on_path, is_executable},
+  lean_lock,
+  quint_verify::{find_on_path, is_executable},
 };
 
 const CHANGES_USAGE: &str = "使い方: cargo xtask weekly-changes <イベント名> <workflow の ref> <コミット>";
@@ -100,9 +101,10 @@ pub(crate) fn run_veil(args: &[String]) -> ExitCode {
     eprintln!("{VEIL_USAGE}");
     return ExitCode::from(2);
   };
-  if let Some(code) = enter_lean_slot("veil-check", args) {
-    return code;
-  }
+  let _lean_lock = match lean_lock::acquire() {
+    | Ok(lock) => lock,
+    | Err(code) => return code,
+  };
   let Some(elan_bin_dir) = resolve_elan_bin_dir() else {
     eprintln!(
       "Fail Closed: elan が見つかりません（PATH または $HOME/.elan/bin）。Veil 用の Lean v4.35.0 を選択できないため中止します。"

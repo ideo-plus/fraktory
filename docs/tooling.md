@@ -121,7 +121,7 @@ TAKT は `merge` 工程を、ビルドのキャッシュが無い新しい複製
 
 判断のライブラリ、翻訳のライブラリ、xtask は外部の crate に依存しないので、ビルドは数秒で終わります。期限の 300 秒に対して、再評価を待つ最大の 240 秒を足しても余裕があります。このときの PR は CI の途中だったので、結果はどちらも RETRY で、再評価の待ちは含みません。
 
-入口のビルドは heavy-queue で包みません。heavy-queue の待ちは1時間を超えることがあり、工程の期限を確実に超えるためです。ビルドは数秒で、メモリも小さいので、包まないことにしました。
+入口のビルドは数秒で、メモリも小さいので、順番待ちをせずにそのまま流します。
 
 ## マージキューと再評価の待ち（merge-pr、#65、#61）
 
@@ -175,17 +175,13 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 
 入口は xtask をビルドしてから動かすので、タスクが `crates/fraktory-tool-decision` か `xtask` をビルドできない形に壊すと、ゲートは Outcome を返さずに 0 以外で終わり、TAKT の工程は ABORT になります。前の `gate.sh` はビルドに頼らなかったので、これは新しく生まれた止まり方です。merge-pr.sh も同じ形です。
 
-### heavy-queue をどこで包むか
+### 重い処理の流し方
 
-前の `gate.sh` は heavy-queue を呼んでおらず、TAKT の workflow も固定コマンドをそのまま動かしていました。ゲートの中では包まず、呼び出す側で包むことにしました。人やエージェントが手元でゲートを流すときは、`heavy-queue run -- scripts/takt/gate.sh <ゲート>` のように入口ごと包みます（`quint` と `qnt-mutants` は `--kind apalache`、`lean` は `--kind lean`）。理由は次の3つです。
+ゲートの中でも外でも順番待ちはしません。`gate.sh` も TAKT の固定コマンドも、検査をそのまま動かします。
 
-- TAKT の工程の期限は 30〜60 分で、heavy-queue の待ちは1時間を超えることがあります。ゲートの中で包むと、待つだけで期限を超えて ABORT になります。
-- TAKT は固定コマンドに `HEAVY_QUEUE_HELD` を渡しません（渡すのは許可した名前の環境変数だけ）。ゲートの中で包むと、外側で包んでいてもそれを知れずに入れ子になり、止まります。
-- AGENTS.md は cargo、Quint、Lean を包むと定めているので、エージェントは入口ごと包みます。ゲートの中でも包むと入れ子になります。
+`quint verify`（`mise run verify-model` と `mise run mutate-model` が呼ぶ Apalache）は、手元では `cargo xtask verify-model`・`cargo xtask mutate-model` が各 `quint verify` を `timeout 300 quint verify ...` として直列に走らせます（#81）。GitHub Actions では `timeout` を付けず、既定で 3 並列に走らせます。1回あたりの時間上限 300 秒は `PATH` に `timeout` がある環境で効き、既定の `--max-steps 5` や帰納的不変条件の検査が収まりつつ、Apalache が止まったときに走り続けない値として決めています。`QUINT_VERIFY_MAX_STEPS` を上げても自動では変わりません（上限を広げたいときは `QUINT_VERIFY_TIMEOUT_SECS` で秒数を指定します）。時間切れ（終了コード 124）のときは標準エラーに上限と終了コードを出します。
 
-例外として、`quint verify`（`mise run verify-model` と `mise run mutate-model` が呼ぶ Apalache）は、手元の Mac では `cargo xtask verify-model`・`cargo xtask mutate-model` が実行全体で `--kind apalache` の札を1枚だけ取り、中の各 `quint verify` を `timeout 300 quint verify ...` としてその親の枠（`HEAVY_QUEUE_HELD`）の中で走らせます（#81）。1回ずつ並び直さないため、`mutate-model` のように多数の `quint verify` を続けて呼ぶ場面（TAKT の `qnt-mutants` ゲートを含む）でも待ちが積み重なりません。1回あたりの時間上限 300 秒は `PATH` に `timeout` がある環境で効き、既定の `--max-steps 5` や帰納的不変条件の検査が収まりつつ Apalache が止まったときに札を占有し続けない値として決めています。`QUINT_VERIFY_MAX_STEPS` を上げても自動では変わりません（上限を広げたいときは `QUINT_VERIFY_TIMEOUT_SECS` で秒数を指定します）。時間切れ（終了コード 124）のときは標準エラーに上限と終了コードを出します。同じく Lean（`scripts/verify-lean.sh` が担う `verify-lean`・`lean-build` と、`cargo xtask quint-lean` の `itf`・`controls`・`mutants`）も、手元の Mac では入口で実行全体に対して `--kind lean` の札を1枚だけ取ります（`fraktor-rs` と `fraktory` を合わせて Mac 全体で同時1本、ほかの種類の札や通常の札とは上限まで並んで走ります）。CI（`CI` 環境変数があるとき）と `heavy-queue` の無い環境では `quint verify` も Lean もそのまま呼びます。`heavy-queue run --kind <種類>` は、親の札が同じ種類か `--exclusive` のときはそのまま親の枠で動き、通常の枠や別の種類の枠の中からは終了コード 2 で断ります。そのため、手元で `mise run verify-model`・`mise run mutate-model`・`scripts/takt/gate.sh quint`・`scripts/takt/gate.sh qnt-mutants` を外側から包むときは `--kind apalache` を、`mise run verify-lean`・`mise run lean-build`・`mise run quint-lean itf`・`scripts/takt/gate.sh lean` を外側から包むときは `--kind lean` を付けます。`--kind` と `--priority` は併用できません。
-
-入口の xtask のビルドも、merge-pr.sh と同じ理由で包みません。TAKT が動かすゲートのうち、cargo は移行の前と同じく順番待ちの外で走り、`quint`・`qnt-mutants` の Apalache は全体1枚の `--kind apalache` 札で、`lean` の Lean は全体1枚の `--kind lean` 札で直列に走ります。なお、外側の `heavy-queue run` を呼ぶ側の待機込みタイムアウト（2 時間以上、`quint verify` 内側の `timeout 300` とは別）と待ち途中の並び直し禁止の規則は [AGENTS.md](../AGENTS.md) に定めています。
+Lean（`lean` のゲートが呼ぶ `scripts/verify-lean.sh`）は、マシン全体で1本だけの Lean のロックを取ってから走ります。ロックの置き場と取り方は「手元の検査」の節にあります。
 
 ### docs/aeneas-guide.md と違う書き方を選んだところ
 
@@ -208,7 +204,7 @@ TAKT の検査ゲート（`scripts/takt/gate.sh`）の判断を移しました�
 
 TAKT と同じ形の複製（`origin` を外し、base を `refs/takt/base/` に置く）で、同じ変更に main の `gate.sh` と移した `gate.sh` を順に流し、標準出力の語と終了コードを比べました（#54）。変更なし、`fraktory-domain` の本番コードと `.qnt` の変更、整形していない失敗するテストの3つの場面で、6つのゲートのどれも同じ Outcome を返しました（red の SUCCESS と RETRY、rust の SUCCESS と FAIL、quint、qnt-mutants、lean、mutants の SUCCESS と SKIPPED）。手順と結果の表は #64 にあります。
 
-流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、当時は同じマシンの別の Apalache とポート 8822 を取り合っていたことです。現在は手元の `quint verify` を `heavy-queue run --kind apalache` で包み、Apalache を Mac 全体で同時1本に絞っているため、このポート 8822 の取り合いは起きなくなりました（#81）。
+流したゲートが前と後で違う Outcome を返した回は、どれもゲートが動かしたものの結果の違いでした。既存の `req-trace` のテストの競合（#67）と、当時は同じマシンの別の Apalache とポート 8822 を取り合っていたことです。CI ではジョブごとにランナーが別なので、この取り合いは起きません。手元で `verify-model`・`mutate-model` を2本同時に流すと取り合うので、手元では1本ずつ流します。
 
 ## 移行の記録（mutate-model）
 
@@ -426,6 +422,21 @@ mise run check
 
 流す前に、共有の hooks ディレクトリ（`core.hooksPath` があればそちら）の pre-push フックが `.githooks/pre-push` と同じかを確かめ、無いか違えば `mise run install-hooks` を促して終了コード 2 で止まります。変えたところの試験は `cargo test -p <crate> --test <name>` で個別に流します。
 
+### Lean のロック
+
+Charon・Aeneas の抽出と `lake` のビルドは、ほかのリポジトリの分も合わせて、マシン全体で同時に1本だけ流します。Lean のビルドはマシンのメモリの大半を使い、2本が重なるとマシンが止まることがあるためです。
+
+- ロックのファイルは `$HOME/.cache/lean/lean.lock` です。`FRAKTORY_LEAN_LOCK_FILE` で別の場所にでき、ディレクトリが無ければ作ります。ほかのリポジトリと同じファイルを `flock(2)` で取るので、`lockf` や `fcntl` の POSIX ロックは使いません。
+- `scripts/verify-lean.sh`（`mise run verify-lean`・`mise run lean-build`）、`cargo xtask quint-lean` の `itf`・`controls`・`mutants`、`cargo xtask lean-audit`、`cargo xtask veil-check` は、入口で自分でロックを取ります（`xtask/src/lean_lock.rs`）。ほかが持っていれば、空くまで待ちます。
+- ロックは一番外の xtask だけが持ち、子のプロセスには渡しません。子には `FRAKTORY_LEAN_LOCK_HELD=1` を渡し、入れ子の入口は取り直さずに走ります。
+- 途中で止めるときは、Ctrl-C やプロセスグループへの一括送信を使いません。外側の xtask が子孫より先に終了すると、ロックが外れ、待っていた Lean が子孫と同時に走るためです。強制終了が必要なときは、別の端末から次の順で操作します。
+  1. `ps -axo pid,ppid,pgid,stat,command` でロックを持つ外側の xtask を特定し、`kill -STOP <PID>` で一時停止します。ロックは保持したままです。
+  2. `ps` で親の `STAT` が `T` で始まることを確認してから、`PPID` をたどって直接の子を調べます。子も PID ごとに同じように一時停止し、末端まで繰り返します。途中でシェルが起動した `lake` も含め、対象の PID と PGID を控えます。
+  3. 外側の xtask は一時停止したまま、末端から順に子孫だけを `kill -KILL <PID>` で終了します。`ps` で子孫が全て消えたか、終了済み（`STAT` が `Z` で始まる）になったことを確認します。実行中または停止中の子孫が残っている間は、外側の xtask を終了しません。
+  4. 最後に `kill -KILL <外側の xtask の PID>` でロックを解放します。`ps` と各グループの `pgrep -g <PGID>` で対象の PID が残っていないことを確かめます。同じ PGID を共有する別の作業にはシグナルを送りません。
+- `lake` などを直接呼ぶときは、`cargo xtask lean-lock <コマンド> [<引数>...]` で包みます。ビルドを伴わない証明ファイル1つの検査（`lake env lean <ファイル>`）も同じです。
+- GitHub Actions ではジョブごとにランナーが別なので、ロックを取りません。
+
 ## `Lean 対象外` の厳格 4 類と明示 allowlist
 
 本番 Rust（`crates/*/src/**`・`tools/*/src/**`）の変更に対する `formal-evidence` 検査で自己申告できる分類は `concurrency-async`・`ffi-unsafe-io`・`ci-docs-non-decider`・`thin-delegation-only` の 4 類のみです。`aeneas-unsupported` の自己申告は機械拒否され、真のツールチェーン制約は追跡 issue と代替検証付きで [lean-allowlist.tsv](lean-allowlist.tsv) に登録して管理します。
@@ -436,14 +447,14 @@ Ruleset `28901583` は変更せず、既存の必須チェック `Fraktory CI Ga
 
 - **`lean_changes::relevant` の網羅化**: `crates/<any>/src/**`・`crates/<any>/Cargo.toml`・`tools/<any>/src/**`・`tools/<any>/Cargo.toml`・ルート `Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`・`docs/lean-allowlist.tsv` を Lean 再検証対象に含め、新規クレートやツール・依存変更の素通りを封じます。
 - **`check` ジョブでの必須実行**: `check-qnt-reserved`（全イベント）、`formal-evidence`（`pull_request` では `--since` 基準日時以降の PR 本文、`merge_group` では `pull-requests: read` 権限で `merge_group.base_sha..HEAD` の PR 本文を結合し取得失敗や 0 件＋本番 Rust 変更は exit 2 で Fail Closed）、`mise run check-mutant-definitions`（`cargo xtask mutate-model --check-definitions`、Apalache なしで全 `.mutants.json` の整合と変異後 `quint typecheck` を検証）を `workspace_tests` より前で必須実行します。
-- **`lean` ジョブの公理監査と最終番兵ステップ**: `mise run lean-audit`（`cargo xtask lean-audit`、ローカルは `--kind lean` 保護）で全証明モジュールの依存公理を検査し、`sorryAx`・`Lean.ofReduceBool`・`Lean.trustCompiler`・手書き `axiom`・未登録公理を拒否します。`lean` ジョブの出力 `check-result` は `lean-build`・`lean-audit`・`quint-lean itf` の全完了後に置く最終番兵ステップ `lean_gate` の結果へ統合し、いずれの失敗も `Fraktory CI Gate` で捕捉します。
+- **`lean` ジョブの公理監査と最終番兵ステップ**: `mise run lean-audit`（`cargo xtask lean-audit`、手元では Lean のロックを取る）で全証明モジュールの依存公理を検査し、`sorryAx`・`Lean.ofReduceBool`・`Lean.trustCompiler`・手書き `axiom`・未登録公理を拒否します。`lean` ジョブの出力 `check-result` は `lean-build`・`lean-audit`・`quint-lean itf` の全完了後に置く最終番兵ステップ `lean_gate` の結果へ統合し、いずれの失敗も `Fraktory CI Gate` で捕捉します。
 
 ## Apalache 実行の並列化方針（PR #132・#142）
 
 `cargo xtask verify-model` と `cargo xtask mutate-model` の Apalache 並列数は、`crates/fraktory-tool-decision/src/local_gate/mode/parallelism.rs` の `decide_apalache_jobs` で Fail Closed に決定します。
 
 - **GitHub Actions CI 限定（`GITHUB_ACTIONS=true`）**: 既定 3 並列（`DEFAULT_CI_APALACHE_JOBS = 3`、上限 `MAX_CI_APALACHE_JOBS = 3`）で実行します。環境変数 `QUINT_VERIFY_JOBS` で 1〜3 に調整できます。並列実行時は、既存のヒープ指定（`-Xmx` または `-XX:MaxRAMPercentage`）が無い場合に限って既定値 `-Xmx2560m` を付与し、`JVM_ARGS=-Xmx4096m` や `-XX:MaxRAMPercentage` 等の既存設定がある場合はそのまま維持します。
-- **ローカル Mac（`GITHUB_ACTIONS != true`）**: 常に 1 並列固定（`Jobs(1)`）で、`heavy-queue run --kind apalache` の単一スロットで直列実行します。`GITHUB_ACTIONS=true` が未設定のまま `CI=1` や内部ガード環境変数を指定した迂回は終了コード 2 で拒否します。
+- **手元（`GITHUB_ACTIONS != true`）**: 常に 1 並列（`Jobs(1)`）で、直列に流します。手で流したモデル検査が、同じ台のほかの作業を止めないためです。
 
 ## 現行 CI ワークフロー構成と Wave 1〜7 の強化
 

@@ -130,9 +130,6 @@ impl Repo {
       .env("PATH", path)
       .env_remove("CI")
       .env_remove("GITHUB_ACTIONS")
-      .env_remove("FRAKTORY_HEAVY_QUEUE")
-      .env_remove("HEAVY_QUEUE_HELD")
-      .env_remove("FRAKTORY_APALACHE_SLOT")
       .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
       .env_remove("QUINT_VERIFY_JOBS")
       .env_remove("QUINT_HOME")
@@ -258,93 +255,43 @@ fn usage_errors_exit_with_their_codes() {
 }
 
 #[test]
-fn mutate_model_wraps_quint_verify_with_heavy_queue_when_local() {
-  let repo = Repo::new("hq-wrap", SPEC, &definition(&rejected_mutants()));
+fn mutate_model_bounds_quint_verify_with_timeout_when_local() {
+  let repo = Repo::new("timeout-wrap", SPEC, &definition(&rejected_mutants()));
   fs::write(repo.dir.join("def2.json"), definition(&rejected_mutants())).expect("second definition is written");
-  let log = repo.dir.join("hq.log");
-  let hq = repo.dir.join("bin/heavy-queue");
-  fs::write(
-    &hq,
-    "#!/bin/sh\n\
-     if [ -n \"${HEAVY_QUEUE_HELD:-}\" ]; then\n\
-       printf 'held:%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
-     else\n\
-       printf 'new:%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
-       export HEAVY_QUEUE_HELD=\"stub-apalache-ticket\"\n\
-     fi\n\
-     while [ $# -gt 0 ]; do\n\
-       if [ \"$1\" = \"--\" ]; then shift; break; fi\n\
-       shift\n\
-     done\n\
-     exec \"$@\"\n",
-  )
-  .expect("heavy-queue stub is written");
-  fs::set_permissions(&hq, fs::Permissions::from_mode(0o755)).expect("heavy-queue stub is executable");
+  let log = repo.dir.join("timeout.log");
   let timeout_stub = repo.dir.join("bin/timeout");
-  fs::write(&timeout_stub, "#!/bin/sh\nshift\nexec \"$@\"\n").expect("timeout stub is written");
+  fs::write(&timeout_stub, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TIMEOUT_LOG\"\nshift\nexec \"$@\"\n")
+    .expect("timeout stub is written");
   fs::set_permissions(&timeout_stub, fs::Permissions::from_mode(0o755)).expect("timeout stub is executable");
 
-  // Use relative PATH and relative FRAKTORY_HEAVY_QUEUE to verify resolution before current_dir(copy).
+  // A relative PATH entry must resolve before the run moves into the copy of the repository.
   let path = format!("bin:{}", env::var("PATH").unwrap_or_default());
   let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
     .args(["mutate-model", "def.json", "def2.json"])
     .current_dir(&repo.dir)
     .env("PATH", path)
-    .env("FRAKTORY_HEAVY_QUEUE", "bin/heavy-queue")
-    .env("HQ_LOG", &log)
+    .env("TIMEOUT_LOG", &log)
     .env_remove("CI")
     .env_remove("GITHUB_ACTIONS")
-    .env_remove("HEAVY_QUEUE_HELD")
-    .env_remove("FRAKTORY_APALACHE_SLOT")
     .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
     .output()
     .expect("xtask runs");
   assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-  let calls = fs::read_to_string(&log).expect("hq log is written");
-  let new_lines: Vec<&str> = calls.lines().filter(|line| line.starts_with("new:")).collect();
-  let held_lines: Vec<&str> = calls.lines().filter(|line| line.starts_with("held:")).collect();
-  assert_eq!(new_lines.len(), 1, "expected exactly 1 outer apalache ticket:\n{calls}");
-  assert!(new_lines[0].starts_with("new:run --kind apalache -- "), "unexpected outer call: {}", new_lines[0]);
-  assert_eq!(held_lines.len(), 12, "2 definitions x 3 mutants x 2 invariants:\n{calls}");
-  for line in held_lines {
-    assert!(line.starts_with("held:run --kind apalache -- "), "unexpected heavy-queue call: {line}");
-    assert!(line.contains("quint verify --max-steps 5 --invariant "), "missing quint verify: {line}");
+  let calls = fs::read_to_string(&log).expect("timeout log is written");
+  assert_eq!(calls.lines().count(), 12, "2 definitions x 3 mutants x 2 invariants:\n{calls}");
+  for line in calls.lines() {
+    assert!(line.starts_with("300 quint verify --max-steps 5 --invariant "), "unexpected call: {line}");
   }
 }
 
 #[test]
 fn mutate_model_reports_timeout_reason_on_exit_code_124() {
   let repo = Repo::new("timeout-124", SPEC, &definition(&rejected_mutants()));
-  let hq = repo.dir.join("bin/heavy-queue");
-  fs::write(
-    &hq,
-    "#!/bin/sh\n\
-     export HEAVY_QUEUE_HELD=\"stub-apalache-ticket\"\n\
-     while [ $# -gt 0 ]; do\n\
-       if [ \"$1\" = \"--\" ]; then shift; break; fi\n\
-       shift\n\
-     done\n\
-     exec \"$@\"\n",
-  )
-  .expect("heavy-queue stub is written");
-  fs::set_permissions(&hq, fs::Permissions::from_mode(0o755)).expect("heavy-queue stub is executable");
   let timeout_stub = repo.dir.join("bin/timeout");
   fs::write(&timeout_stub, "#!/bin/sh\nexit 124\n").expect("timeout stub is written");
   fs::set_permissions(&timeout_stub, fs::Permissions::from_mode(0o755)).expect("timeout stub is executable");
 
-  let path = format!("{}:{}", repo.dir.join("bin").display(), env::var("PATH").unwrap_or_default());
-  let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
-    .args(["mutate-model", "def.json"])
-    .current_dir(&repo.dir)
-    .env("PATH", path)
-    .env("FRAKTORY_HEAVY_QUEUE", &hq)
-    .env_remove("CI")
-    .env_remove("GITHUB_ACTIONS")
-    .env_remove("HEAVY_QUEUE_HELD")
-    .env_remove("FRAKTORY_APALACHE_SLOT")
-    .env_remove("QUINT_VERIFY_TIMEOUT_SECS")
-    .output()
-    .expect("xtask runs");
+  let output = repo.cmd(&["mutate-model", "def.json"]).output().expect("xtask runs");
   assert_eq!(output.status.code(), Some(1));
   let stderr = text(&output.stderr);
   assert!(stderr.contains("300 秒の上限で時間切れになった（終了コード 124）"), "stderr: {stderr}");
@@ -545,62 +492,31 @@ esac
 }
 
 #[test]
-fn local_environment_stays_serial_and_rejects_spoofed_ci_or_invalid_jobs() {
+fn local_environment_stays_serial_and_rejects_invalid_jobs() {
   let repo = Repo::new("local-serial-and-reject", SPEC, &definition(&rejected_mutants()));
-  let log = repo.dir.join("hq.log");
-  let hq = repo.dir.join("bin/heavy-queue");
-  fs::write(
-    &hq,
-    "#!/bin/sh\n\
-     if [ -n \"${HEAVY_QUEUE_HELD:-}\" ]; then\n\
-       printf 'held:%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
-     else\n\
-       printf 'new:%s\\n' \"$*\" >> \"$HQ_LOG\"\n\
-       export HEAVY_QUEUE_HELD=\"stub-apalache-ticket\"\n\
-     fi\n\
-     while [ $# -gt 0 ]; do\n\
-       if [ \"$1\" = \"--\" ]; then shift; break; fi\n\
-       shift\n\
-     done\n\
-     exec \"$@\"\n",
-  )
-  .expect("heavy-queue stub");
-  fs::set_permissions(&hq, fs::Permissions::from_mode(0o755)).expect("heavy-queue exec");
+  let log = repo.dir.join("timeout.log");
   let timeout_stub = repo.dir.join("bin/timeout");
-  fs::write(&timeout_stub, "#!/bin/sh\nshift\nexec \"$@\"\n").expect("timeout stub");
+  fs::write(&timeout_stub, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$TIMEOUT_LOG\"\nshift\nexec \"$@\"\n")
+    .expect("timeout stub");
   fs::set_permissions(&timeout_stub, fs::Permissions::from_mode(0o755)).expect("timeout exec");
 
-  // 1. Local with QUINT_VERIFY_JOBS=3 must stay serial (1 outer ticket, no --server-endpoint).
+  // 1. A local run stays serial even with QUINT_VERIFY_JOBS=3 and a CI variable set by hand.
   let mut local_cmd = repo.cmd(&["mutate-model", "def.json"]);
-  local_cmd.env("FRAKTORY_HEAVY_QUEUE", &hq).env("HQ_LOG", &log).env("QUINT_VERIFY_JOBS", "3");
+  local_cmd.env("TIMEOUT_LOG", &log).env("CI", "1").env("QUINT_VERIFY_JOBS", "3");
   let local_out = local_cmd.output().expect("xtask runs");
   assert_eq!(local_out.status.code(), Some(0), "stderr: {}", text(&local_out.stderr));
-  let calls = fs::read_to_string(&log).expect("hq log");
-  assert_eq!(calls.lines().filter(|l| l.starts_with("new:")).count(), 1, "log:\n{calls}");
-  assert_eq!(calls.lines().filter(|l| l.starts_with("held:")).count(), 6, "log:\n{calls}");
+  let calls = fs::read_to_string(&log).expect("timeout log");
+  assert_eq!(calls.lines().count(), 6, "log:\n{calls}");
   assert!(!calls.contains("--server-endpoint"), "local serial path must not use parallel endpoints:\n{calls}");
 
-  // 2. Spoofed CI=1 or GITHUB_ACTIONS=false + CI=true must fail closed with exit code 2 without invoking heavy-queue.
-  let _ = fs::remove_file(&log);
-  for (ga, ci) in [(None, "1"), (Some("false"), "true")] {
-    let mut spoof_cmd = repo.cmd(&["mutate-model", "def.json"]);
-    spoof_cmd.env("FRAKTORY_HEAVY_QUEUE", &hq).env("HQ_LOG", &log).env("CI", ci).env("QUINT_VERIFY_JOBS", "3");
-    if let Some(ga_val) = ga {
-      spoof_cmd.env("GITHUB_ACTIONS", ga_val);
-    }
-    let spoof_out = spoof_cmd.output().expect("xtask runs");
-    assert_eq!(spoof_out.status.code(), Some(2), "stderr: {}", text(&spoof_out.stderr));
-    assert!(!log.exists(), "spoofed CI must not invoke heavy-queue");
-  }
-
-  // 3. Invalid QUINT_VERIFY_JOBS fails closed with exit code 2 both locally and in CI.
+  // 2. Invalid QUINT_VERIFY_JOBS fails closed with exit code 2 both locally and in CI.
   for bad in ["0", "-1", "abc"] {
     let mut ci_cmd = repo.cmd(&["mutate-model", "def.json"]);
     ci_cmd.env("GITHUB_ACTIONS", "true").env("QUINT_VERIFY_JOBS", bad);
     assert_eq!(ci_cmd.output().expect("xtask runs").status.code(), Some(2), "bad CI jobs={bad}");
 
     let mut loc_cmd = repo.cmd(&["mutate-model", "def.json"]);
-    loc_cmd.env("FRAKTORY_HEAVY_QUEUE", &hq).env("QUINT_VERIFY_JOBS", bad);
+    loc_cmd.env("QUINT_VERIFY_JOBS", bad);
     assert_eq!(loc_cmd.output().expect("xtask runs").status.code(), Some(2), "bad local jobs={bad}");
   }
 }

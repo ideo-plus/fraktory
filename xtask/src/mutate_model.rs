@@ -121,9 +121,6 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
     return ExitCode::SUCCESS;
   }
-  if let Some(code) = quint_verify::enter_apalache_slot("mutate-model", args) {
-    return code;
-  }
   for definition in args {
     match main(definition) {
       | Ok(true) => {},

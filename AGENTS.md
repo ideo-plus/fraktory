@@ -5,6 +5,7 @@
 - PR を出す前に手元で流すのは `mise run check`（fmt、clippy、Attractor 仕様の節の照合、TAKT の生成物の照合）と、変えたところの試験（`cargo test -p <crate> --test <name>`）だけです。
 - ワークスペース全体のテスト、Quint の検証（`quint verify`・MBT）、変異検査、Lean のビルドと証明、Aislop は PR の CI で確かめます。Draft の PR を開いて CI の結果を見ます。
 - 重い検査を手元で流すと、同じ台で動くほかの作業を止めてしまい、台ごとに道具の揃い方も違うためです。詳しくは [docs/tooling.md](docs/tooling.md) の「手元の検査」にあります。
+- Lean（Charon・Aeneas・`lake`）を手元で流すときは、マシン全体で1本だけの Lean のロック（`$HOME/.cache/lean/lean.lock`）の中で流します。`mise run verify-lean` などの入口は自分で取り、`lake` を直接呼ぶときは `cargo xtask lean-lock <コマンド>` で包みます。決まりは [docs/tooling.md](docs/tooling.md) の「Lean のロック」にあります。
 - 自分で起こした処理は、PID を指定して止めます。パターンで止めると、ほかのエージェントの処理まで止めてしまいます。
 
 ## ロジックは Rust に寄せる

@@ -53,7 +53,7 @@ mise run deny-offline
 mise run deny
 ```
 
-どちらもビルドをしないので、`heavy-queue` で包む必要はありません。`advisories` の結果は advisory DB の中身で変わります。結果を報告するときは、DB を取得した日時を添えます。
+どちらもビルドをしない軽い検査なので、手元でそのまま流せます。`advisories` の結果は advisory DB の中身で変わります。結果を報告するときは、DB を取得した日時を添えます。
 
 ### 落ちたとき
 
