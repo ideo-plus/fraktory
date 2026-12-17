@@ -3808,7 +3808,7 @@ def local_gate.mode.parallelism.decide_apalache_jobs
   else ok 1#u8
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::starts_with]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 12:2-19:1 -/
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 11:2-18:1 -/
 @[rust_loop_body]
 def local_gate.plan.decide.starts_with_loop.body
   (path : Slice Std.U8) (start : Std.Usize) («prefix» : Slice Std.U8)
@@ -3828,7 +3828,7 @@ def local_gate.plan.decide.starts_with_loop.body
   else ok (done true)
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::starts_with]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 12:2-19:1 -/
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 11:2-18:1 -/
 @[rust_loop]
 def local_gate.plan.decide.starts_with_loop
   (path : Slice Std.U8) (start : Std.Usize) («prefix» : Slice Std.U8)
@@ -3841,7 +3841,7 @@ def local_gate.plan.decide.starts_with_loop
     i
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::starts_with]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 7:0-19:1 -/
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 6:0-18:1 -/
 def local_gate.plan.decide.starts_with
   (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   («prefix» : Slice Std.U8) :
@@ -3896,7 +3896,7 @@ def mutate_model.changes.relevant.under
       else ok false
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 35:2-37:3
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 34:2-36:3
     Visibility: public -/
 @[rust_loop_body]
 def local_gate.plan.decide.is_prod_rust_loop0.body
@@ -3913,7 +3913,7 @@ def local_gate.plan.decide.is_prod_rust_loop0.body
   else ok (done slash)
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 35:2-37:3
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 34:2-36:3
     Visibility: public -/
 @[rust_loop]
 def local_gate.plan.decide.is_prod_rust_loop0
@@ -3926,7 +3926,7 @@ def local_gate.plan.decide.is_prod_rust_loop0
     slash
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]: loop body 1:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 35:2-37:3
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 34:2-36:3
     Visibility: public -/
 @[rust_loop_body]
 def local_gate.plan.decide.is_prod_rust_loop1.body
@@ -3943,7 +3943,7 @@ def local_gate.plan.decide.is_prod_rust_loop1.body
   else ok (done slash)
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]: loop 1:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 35:2-37:3
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 34:2-36:3
     Visibility: public -/
 @[rust_loop]
 def local_gate.plan.decide.is_prod_rust_loop1
@@ -3956,7 +3956,7 @@ def local_gate.plan.decide.is_prod_rust_loop1
     slash
 
 /-- [fraktory_tool_decision::local_gate::plan::decide::is_prod_rust]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 23:0-43:1
+    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 22:0-42:1
     Visibility: public -/
 def local_gate.plan.decide.is_prod_rust
   (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -4015,392 +4015,6 @@ def local_gate.plan.decide.is_prod_rust
                   (Array.make 3#usize [ 115#u8, 114#u8, 99#u8 ]))
               mutate_model.changes.relevant.under path after_pkg «end» s2
         else ok false
-
-/-- [fraktory_tool_decision::local_gate::plan::decide::is_quint_relevant]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 47:0-56:1
-    Visibility: public -/
-def local_gate.plan.decide.is_quint_relevant
-  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
-  Result Bool
-  := do
-  if start > «end»
-  then ok false
-  else
-    let i := Slice.len path
-    if «end» > i
-    then ok false
-    else
-      let s ←
-        lift (Array.to_slice
-          (Array.make 6#usize [
-            109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
-            ]))
-      let b ← mutate_model.changes.relevant.under path start «end» s
-      if b
-      then ok true
-      else
-        let b1 ← local_gate.plan.decide.is_prod_rust path start «end»
-        if b1
-        then ok true
-        else
-          let s1 ←
-            lift (Array.to_slice
-              (Array.make 28#usize [
-                99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
-                114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
-                100#u8, 111#u8, 109#u8, 97#u8, 105#u8, 110#u8, 47#u8, 116#u8,
-                101#u8, 115#u8, 116#u8, 115#u8
-                ]))
-          let b2 ← mutate_model.changes.relevant.under path start «end» s1
-          if b2
-          then ok true
-          else
-            let s2 ←
-              lift (Array.to_slice
-                (Array.make 35#usize [
-                  99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
-                  114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
-                  116#u8, 111#u8, 111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
-                  105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8, 116#u8,
-                  101#u8, 115#u8, 116#u8, 115#u8
-                  ]))
-            let b3 ←
-              mutate_model.changes.relevant.under path start «end» s2
-            if b3
-            then ok true
-            else
-              let s3 ←
-                lift (Array.to_slice
-                  (Array.make 9#usize [
-                    109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8, 111#u8,
-                    109#u8, 108#u8
-                    ]))
-              mutate_model.changes.relevant.under path start «end» s3
-
-/-- [fraktory_tool_decision::local_gate::plan::decide::is_lean_relevant]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 60:0-73:1
-    Visibility: public -/
-def local_gate.plan.decide.is_lean_relevant
-  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
-  Result Bool
-  := do
-  if start > «end»
-  then ok false
-  else
-    let i := Slice.len path
-    if «end» > i
-    then ok false
-    else
-      let b ← local_gate.plan.decide.is_prod_rust path start «end»
-      if b
-      then ok true
-      else
-        let s ←
-          lift (Array.to_slice
-            (Array.make 33#usize [
-              99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
-              114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
-              100#u8, 111#u8, 109#u8, 97#u8, 105#u8, 110#u8, 47#u8, 67#u8,
-              97#u8, 114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8, 109#u8,
-              108#u8
-              ]))
-        let b1 ← mutate_model.changes.relevant.under path start «end» s
-        if b1
-        then ok true
-        else
-          let s1 ←
-            lift (Array.to_slice
-              (Array.make 40#usize [
-                99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8, 102#u8,
-                114#u8, 97#u8, 107#u8, 116#u8, 111#u8, 114#u8, 121#u8, 45#u8,
-                116#u8, 111#u8, 111#u8, 108#u8, 45#u8, 100#u8, 101#u8, 99#u8,
-                105#u8, 115#u8, 105#u8, 111#u8, 110#u8, 47#u8, 67#u8, 97#u8,
-                114#u8, 103#u8, 111#u8, 46#u8, 116#u8, 111#u8, 109#u8, 108#u8
-                ]))
-          let b2 ← mutate_model.changes.relevant.under path start «end» s1
-          if b2
-          then ok true
-          else
-            let s2 ←
-              lift (Array.to_slice
-                (Array.make 17#usize [
-                  118#u8, 101#u8, 114#u8, 105#u8, 102#u8, 105#u8, 99#u8, 97#u8,
-                  116#u8, 105#u8, 111#u8, 110#u8, 47#u8, 108#u8, 101#u8, 97#u8,
-                  110#u8
-                  ]))
-            let b3 ←
-              mutate_model.changes.relevant.under path start «end» s2
-            if b3
-            then ok true
-            else
-              let s3 ←
-                lift (Array.to_slice
-                  (Array.make 6#usize [
-                    109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
-                    ]))
-              let b4 ←
-                mutate_model.changes.relevant.under path start «end» s3
-              if b4
-              then ok true
-              else
-                let s4 ←
-                  lift (Array.to_slice
-                    (Array.make 17#usize [
-                      99#u8, 114#u8, 97#u8, 116#u8, 101#u8, 115#u8, 47#u8,
-                      113#u8, 117#u8, 105#u8, 110#u8, 116#u8, 45#u8, 108#u8,
-                      101#u8, 97#u8, 110#u8
-                      ]))
-                let b5 ←
-                  mutate_model.changes.relevant.under path start «end» s4
-                if b5
-                then ok true
-                else
-                  let s5 ←
-                    lift (Array.to_slice
-                      (Array.make 5#usize [
-                        120#u8, 116#u8, 97#u8, 115#u8, 107#u8
-                        ]))
-                  let b6 ←
-                    mutate_model.changes.relevant.under path start «end» s5
-                  if b6
-                  then ok true
-                  else
-                    let s6 ←
-                      lift (Array.to_slice
-                        (Array.make 22#usize [
-                          115#u8, 99#u8, 114#u8, 105#u8, 112#u8, 116#u8,
-                          115#u8, 47#u8, 118#u8, 101#u8, 114#u8, 105#u8,
-                          102#u8, 121#u8, 45#u8, 108#u8, 101#u8, 97#u8, 110#u8,
-                          46#u8, 115#u8, 104#u8
-                          ]))
-                    let b7 ←
-                      mutate_model.changes.relevant.under path start «end» s6
-                    if b7
-                    then ok true
-                    else
-                      let s7 ←
-                        lift (Array.to_slice
-                          (Array.make 9#usize [
-                            109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8,
-                            111#u8, 109#u8, 108#u8
-                            ]))
-                      mutate_model.changes.relevant.under path start «end» s7
-
-/-- [fraktory_tool_decision::local_gate::plan::decide::is_veil_relevant]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 77:0-84:1
-    Visibility: public -/
-def local_gate.plan.decide.is_veil_relevant
-  (path : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
-  Result Bool
-  := do
-  if start > «end»
-  then ok false
-  else
-    let i := Slice.len path
-    if «end» > i
-    then ok false
-    else
-      let s ←
-        lift (Array.to_slice
-          (Array.make 6#usize [
-            109#u8, 111#u8, 100#u8, 101#u8, 108#u8, 115#u8
-            ]))
-      let b ← mutate_model.changes.relevant.under path start «end» s
-      if b
-      then ok true
-      else
-        let s1 ←
-          lift (Array.to_slice
-            (Array.make 22#usize [
-              118#u8, 101#u8, 114#u8, 105#u8, 102#u8, 105#u8, 99#u8, 97#u8,
-              116#u8, 105#u8, 111#u8, 110#u8, 47#u8, 108#u8, 101#u8, 97#u8,
-              110#u8, 45#u8, 118#u8, 101#u8, 105#u8, 108#u8
-              ]))
-        let b1 ← mutate_model.changes.relevant.under path start «end» s1
-        if b1
-        then ok true
-        else
-          let s2 ←
-            lift (Array.to_slice
-              (Array.make 9#usize [
-                109#u8, 105#u8, 115#u8, 101#u8, 46#u8, 116#u8, 111#u8, 109#u8,
-                108#u8
-                ]))
-          mutate_model.changes.relevant.under path start «end» s2
-
-/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
-@[rust_loop_body]
-def mutate_model.changes.relevant.path_end_loop.body
-  (changed : Slice Std.U8) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  let i := Slice.len changed
-  if index < i
-  then
-    let i1 ← Slice.index_usize changed index
-    if i1 = 0#u8
-    then ok (done index)
-    else let index1 ← index + 1#usize
-         ok (cont index1)
-  else let index1 := Slice.len changed
-       ok (done index1)
-
-/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
-@[rust_loop]
-def mutate_model.changes.relevant.path_end_loop
-  (changed : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
-  loop
-    (fun index1 => mutate_model.changes.relevant.path_end_loop.body changed
-      index1)
-    index
-
-/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]:
-    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 58:0-67:1 -/
-@[reducible]
-def mutate_model.changes.relevant.path_end
-  (changed : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
-  mutate_model.changes.relevant.path_end_loop changed start
-
-/-- [fraktory_tool_decision::local_gate::plan::flags::Plan]
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/flags.rs', lines 5:0-22:1
-    Visibility: public -/
-structure local_gate.plan.flags.Plan where
-  rust_fast : Bool
-  quint_check : Bool
-  mbt : Bool
-  quint_verify : Bool
-  lean_check_generated : Bool
-  lean_build : Bool
-  veil : Bool
-  formal_evidence : Bool
-
-/-- [fraktory_tool_decision::local_gate::plan::decide::decide]: loop body 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 95:2-113:3
-    Visibility: public -/
-@[rust_loop_body]
-def local_gate.plan.decide.decide_loop.body
-  (changed : Slice Std.U8) (quint_rel : Bool) (lean_rel : Bool)
-  (veil_rel : Bool) (prod_rust : Bool) (start : Std.Usize) :
-  Result (ControlFlow (Bool × Bool × Bool × Bool × Std.Usize) (Bool × Bool
-    × Bool × Bool))
-  := do
-  let i := Slice.len changed
-  if start < i
-  then
-    let «end» ← mutate_model.changes.relevant.path_end changed start
-    let b ← local_gate.plan.decide.is_quint_relevant changed start «end»
-    let quint_rel1 ← if b
-                       then ok true
-                       else ok quint_rel
-    let b1 ← local_gate.plan.decide.is_lean_relevant changed start «end»
-    let lean_rel1 ← if b1
-                      then ok true
-                      else ok lean_rel
-    let b2 ← local_gate.plan.decide.is_veil_relevant changed start «end»
-    let veil_rel1 ← if b2
-                      then ok true
-                      else ok veil_rel
-    let b3 ← local_gate.plan.decide.is_prod_rust changed start «end»
-    let prod_rust1 ← if b3
-                       then ok true
-                       else ok prod_rust
-    let i1 := Slice.len changed
-    if «end» >= i1
-    then ok (done (quint_rel1, lean_rel1, veil_rel1, prod_rust1))
-    else
-      let start1 ← «end» + 1#usize
-      ok (cont (quint_rel1, lean_rel1, veil_rel1, prod_rust1, start1))
-  else ok (done (quint_rel, lean_rel, veil_rel, prod_rust))
-
-/-- [fraktory_tool_decision::local_gate::plan::decide::decide]: loop 0:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 95:2-113:3
-    Visibility: public -/
-@[rust_loop]
-def local_gate.plan.decide.decide_loop
-  (changed : Slice Std.U8) (quint_rel : Bool) (lean_rel : Bool)
-  (veil_rel : Bool) (prod_rust : Bool) (start : Std.Usize) :
-  Result (Bool × Bool × Bool × Bool)
-  := do
-  loop
-    (fun (quint_rel1, lean_rel1, veil_rel1, prod_rust1, start1) =>
-      local_gate.plan.decide.decide_loop.body changed quint_rel1 lean_rel1
-      veil_rel1 prod_rust1 start1)
-    (quint_rel, lean_rel, veil_rel, prod_rust, start)
-
-/-- [fraktory_tool_decision::local_gate::plan::decide::decide]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/decide.rs', lines 88:0-125:1
-    Visibility: public -/
-def local_gate.plan.decide.decide
-  (changed : Slice Std.U8) (run_all : Bool) (pre_push : Bool) :
-  Result local_gate.plan.flags.Plan
-  := do
-  let (quint_rel, lean_rel, veil_rel, prod_rust) ←
-    local_gate.plan.decide.decide_loop changed false false false false 0#usize
-  let b ← if run_all
-            then ok true
-            else ok quint_rel
-  let b1 ← if pre_push
-             then ok false
-             else ok b
-  let b2 ← if run_all
-             then ok true
-             else ok lean_rel
-  let b3 ← if pre_push
-             then ok false
-             else ok b2
-  let b4 ←
-    if pre_push
-    then ok false
-    else if run_all
-         then ok true
-         else ok veil_rel
-  if run_all
-  then
-    ok
-      {
-        rust_fast := (¬ pre_push),
-        quint_check := b,
-        mbt := b,
-        quint_verify := b1,
-        lean_check_generated := b2,
-        lean_build := b3,
-        veil := b4,
-        formal_evidence := true
-      }
-  else
-    ok
-      {
-        rust_fast := (¬ pre_push),
-        quint_check := b,
-        mbt := b,
-        quint_verify := b1,
-        lean_check_generated := b2,
-        lean_build := b3,
-        veil := b4,
-        formal_evidence := prod_rust
-      }
-
-/-- [fraktory_tool_decision::local_gate::plan::flags::{fraktory_tool_decision::local_gate::plan::flags::Plan}::needs_formal_tools]:
-    Source: 'crates/fraktory-tool-decision/src/local_gate/plan/flags.rs', lines 27:2-29:3
-    Visibility: public -/
-def local_gate.plan.flags.Plan.needs_formal_tools
-  (self : local_gate.plan.flags.Plan) : Result Bool := do
-  if self.quint_check
-  then ok true
-  else
-    if self.mbt
-    then ok true
-    else
-      if self.quint_verify
-      then ok true
-      else
-        if self.lean_check_generated
-        then ok true
-        else if self.lean_build
-             then ok true
-             else ok self.veil
 
 /-- [fraktory_tool_decision::merge_pr::activity_source::ActivitySource]
     Source: 'crates/fraktory-tool-decision/src/merge_pr/activity_source.rs', lines 5:0-12:1
@@ -6190,6 +5804,41 @@ def mutate_model.changes.relevant.relevant
                                                 ]))
                                           mutate_model.changes.relevant.under
                                             path start «end» s17
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop body 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
+@[rust_loop_body]
+def mutate_model.changes.relevant.path_end_loop.body
+  (changed : Slice Std.U8) (index : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len changed
+  if index < i
+  then
+    let i1 ← Slice.index_usize changed index
+    if i1 = 0#u8
+    then ok (done index)
+    else let index1 ← index + 1#usize
+         ok (cont index1)
+  else let index1 := Slice.len changed
+       ok (done index1)
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]: loop 0:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 60:2-67:1 -/
+@[rust_loop]
+def mutate_model.changes.relevant.path_end_loop
+  (changed : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun index1 => mutate_model.changes.relevant.path_end_loop.body changed
+      index1)
+    index
+
+/-- [fraktory_tool_decision::mutate_model::changes::relevant::path_end]:
+    Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 58:0-67:1 -/
+@[reducible]
+def mutate_model.changes.relevant.path_end
+  (changed : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  mutate_model.changes.relevant.path_end_loop changed start
 
 /-- [fraktory_tool_decision::mutate_model::changes::relevant::any_relevant]: loop body 0:
     Source: 'crates/fraktory-tool-decision/src/mutate_model/changes/relevant.rs', lines 44:2-55:1

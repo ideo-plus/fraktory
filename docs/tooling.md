@@ -439,7 +439,7 @@ Charon・Aeneas の抽出と `lake` のビルドは、ほかのリポジトリ�
 
 ## `Lean 対象外` の厳格 4 類と明示 allowlist
 
-本番 Rust（`crates/*/src/**`・`tools/*/src/**`）の変更に対する `formal-evidence` 検査で自己申告できる分類は `concurrency-async`・`ffi-unsafe-io`・`ci-docs-non-decider`・`thin-delegation-only` の 4 類のみです。`aeneas-unsupported` の自己申告は機械拒否され、真のツールチェーン制約は追跡 issue と代替検証付きで [lean-allowlist.tsv](lean-allowlist.tsv) に登録して管理します。
+`formal-evidence` は `local_gate::plan::is_prod_rust` で本番 Rust（`crates/*/src/**`・`tools/*/src/**`）の変更を判定し、削除されたファイルを除いて形式検証の証拠を確認します。検査で自己申告できる分類は `concurrency-async`・`ffi-unsafe-io`・`ci-docs-non-decider`・`thin-delegation-only` の 4 類のみです。`aeneas-unsupported` の自己申告は機械拒否され、真のツールチェーン制約は追跡 issue と代替検証付きで [lean-allowlist.tsv](lean-allowlist.tsv) に登録して管理します。
 
 ## CI 必須化と公理監査（#113 第 2 段）
 

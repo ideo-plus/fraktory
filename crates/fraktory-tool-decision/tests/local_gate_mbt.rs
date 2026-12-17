@@ -4,26 +4,15 @@ use fraktory_tool_decision::local_gate::{
   evidence::{self, EvidenceInput, EvidenceOutcome, ExemptionParse},
   lean_audit::{self, AxiomKind, LeanAuditInput, LeanAuditOutcome},
   mode::decide_apalache_jobs,
-  plan::{self, is_lean_relevant, is_prod_rust, is_quint_relevant, is_veil_relevant},
+  plan::is_prod_rust,
 };
 use quint_connect::{quint_run, switch, Driver, Result, State, Step};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct LocalGateState {
-  plan_quint_relevant: bool,
-  plan_lean_relevant: bool,
-  plan_veil_relevant: bool,
-  plan_prod_rust: bool,
-  plan_rust_fast: bool,
-  plan_quint_check: bool,
-  plan_mbt: bool,
-  plan_quint_verify: bool,
-  plan_lean_check_generated: bool,
-  plan_lean_build: bool,
-  plan_veil: bool,
-  plan_formal_evidence: bool,
   exemption_parse: String,
+  evidence_prod_rust: bool,
   evidence_outcome: String,
   audit_axiom_kind: String,
   audit_axiom_allowed: bool,
@@ -33,19 +22,8 @@ struct LocalGateState {
 
 #[derive(Default)]
 struct LocalGateDriver {
-  plan_quint_relevant: bool,
-  plan_lean_relevant: bool,
-  plan_veil_relevant: bool,
-  plan_prod_rust: bool,
-  plan_rust_fast: bool,
-  plan_quint_check: bool,
-  plan_mbt: bool,
-  plan_quint_verify: bool,
-  plan_lean_check_generated: bool,
-  plan_lean_build: bool,
-  plan_veil: bool,
-  plan_formal_evidence: bool,
   exemption_parse: String,
+  evidence_prod_rust: bool,
   evidence_outcome: String,
   audit_axiom_kind: String,
   audit_axiom_allowed: bool,
@@ -56,19 +34,8 @@ struct LocalGateDriver {
 impl State<LocalGateDriver> for LocalGateState {
   fn from_driver(driver: &LocalGateDriver) -> Result<Self> {
     Ok(Self {
-      plan_quint_relevant: driver.plan_quint_relevant,
-      plan_lean_relevant: driver.plan_lean_relevant,
-      plan_veil_relevant: driver.plan_veil_relevant,
-      plan_prod_rust: driver.plan_prod_rust,
-      plan_rust_fast: driver.plan_rust_fast,
-      plan_quint_check: driver.plan_quint_check,
-      plan_mbt: driver.plan_mbt,
-      plan_quint_verify: driver.plan_quint_verify,
-      plan_lean_check_generated: driver.plan_lean_check_generated,
-      plan_lean_build: driver.plan_lean_build,
-      plan_veil: driver.plan_veil,
-      plan_formal_evidence: driver.plan_formal_evidence,
       exemption_parse: driver.exemption_parse.clone(),
+      evidence_prod_rust: driver.evidence_prod_rust,
       evidence_outcome: driver.evidence_outcome.clone(),
       audit_axiom_kind: driver.audit_axiom_kind.clone(),
       audit_axiom_allowed: driver.audit_axiom_allowed,
@@ -125,22 +92,6 @@ impl Driver for LocalGateDriver {
   fn step(&mut self, step: &Step) -> Result {
     switch!(step {
       init => *self = Self::default(),
-      decidePlan(changed: Vec<String>, run_all: bool, pre_push: bool) => {
-        let listing: Vec<u8> = changed.iter().flat_map(|path| path.bytes().chain([0])).collect();
-        self.plan_quint_relevant = changed.iter().any(|p| is_quint_relevant(p.as_bytes(), 0, p.len()));
-        self.plan_lean_relevant = changed.iter().any(|p| is_lean_relevant(p.as_bytes(), 0, p.len()));
-        self.plan_veil_relevant = changed.iter().any(|p| is_veil_relevant(p.as_bytes(), 0, p.len()));
-        self.plan_prod_rust = changed.iter().any(|p| is_prod_rust(p.as_bytes(), 0, p.len()));
-        let planned = plan::decide(&listing, run_all, pre_push);
-        self.plan_rust_fast = planned.rust_fast;
-        self.plan_quint_check = planned.quint_check;
-        self.plan_mbt = planned.mbt;
-        self.plan_quint_verify = planned.quint_verify;
-        self.plan_lean_check_generated = planned.lean_check_generated;
-        self.plan_lean_build = planned.lean_build;
-        self.plan_veil = planned.veil;
-        self.plan_formal_evidence = planned.formal_evidence;
-      },
       checkExemption(category: String, loc_ok: bool, reason_ok: bool, alt_ok: bool) => {
         let loc = if loc_ok { "`crates/fraktory-domain/src/lib.rs:1`" } else { "`bad-location`" };
         let reason = if reason_ok { "OS I/O boundary" } else { "なし" };
@@ -157,13 +108,14 @@ impl Driver for LocalGateDriver {
         self.exemption_parse = parse_name(evidence::parse_exemption_line(line.as_bytes())).to_owned();
       },
       checkEvidence(
-        prod_rust_changed: bool,
+        changed: Vec<String>,
         covered_by_verification: bool,
         has_valid_exemption: bool,
         has_invalid_exemption: bool
       ) => {
+        self.evidence_prod_rust = changed.iter().any(|p| is_prod_rust(p.as_bytes(), 0, p.len()));
         let input = EvidenceInput {
-          prod_rust_changed,
+          prod_rust_changed: self.evidence_prod_rust,
           covered_by_verification,
           has_valid_exemption,
           has_invalid_exemption,
