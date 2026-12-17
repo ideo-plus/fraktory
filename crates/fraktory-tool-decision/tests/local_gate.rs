@@ -5,10 +5,7 @@ use fraktory_tool_decision::local_gate::{
     self, has_reserved_val_invariant, parse_exemption_line, EvidenceInput, EvidenceOutcome, ExemptionKind,
     ExemptionParse, ExemptionRecord,
   },
-  mode::{
-    self, decide_apalache_jobs, ExecutionMode, ModeInput, ParallelismDecision, RejectReason, DEFAULT_CI_APALACHE_JOBS,
-    MAX_CI_APALACHE_JOBS,
-  },
+  mode::{decide_apalache_jobs, DEFAULT_CI_APALACHE_JOBS, MAX_CI_APALACHE_JOBS},
   plan::{self, is_prod_rust},
 };
 use proptest::prelude::*;
@@ -97,32 +94,6 @@ fn detects_reserved_val_invariant_and_ignores_comments_and_other_names() {
 
 proptest! {
   #[test]
-  fn spoofed_ci_is_always_rejected_when_not_github_actions(
-    guard_env_spoofed in any::<bool>(),
-    hqrc_local in any::<bool>(),
-    phase1_only in any::<bool>(),
-    heavy_queue_held in any::<bool>(),
-    has_remote_check in any::<bool>(),
-    has_heavy_queue in any::<bool>(),
-    needs_formal_tools in any::<bool>(),
-    has_required_tools in any::<bool>(),
-  ) {
-    let input = ModeInput {
-      github_actions: false,
-      ci_env_set: true,
-      guard_env_spoofed,
-      hqrc_local,
-      phase1_only,
-      heavy_queue_held,
-      has_remote_check,
-      has_heavy_queue,
-      needs_formal_tools,
-      has_required_tools,
-    };
-    prop_assert_eq!(mode::decide(&input), ExecutionMode::Reject(RejectReason::SpoofedCi));
-  }
-
-  #[test]
   fn pre_push_never_enables_heavy_phases(changed in prop::collection::vec("[a-z0-9_./-]{1,40}", 0..8), run_all in any::<bool>()) {
     let listing: Vec<u8> = changed.iter().flat_map(|p| p.bytes().chain([0])).collect();
     let planned = plan::decide(&listing, run_all, true);
@@ -207,59 +178,9 @@ fn decide_apalache_jobs_enforces_local_serial_and_ci_bounds() {
   assert_eq!(DEFAULT_CI_APALACHE_JOBS, 3);
   assert_eq!(MAX_CI_APALACHE_JOBS, 3);
 
-  // Local runs never parallelize, even when requested_jobs > 1.
-  for req in [0u8, 1, 2, 3, 4, 255] {
-    assert_eq!(decide_apalache_jobs(false, false, false, req), ParallelismDecision::Jobs(1));
-    assert_eq!(decide_apalache_jobs(false, true, false, req), ParallelismDecision::Reject(RejectReason::SpoofedCi));
-    assert_eq!(decide_apalache_jobs(false, true, true, req), ParallelismDecision::Reject(RejectReason::SpoofedCi));
-    assert_eq!(
-      decide_apalache_jobs(false, false, true, req),
-      ParallelismDecision::Reject(RejectReason::SpoofedGuardEnv)
-    );
-  }
-
-  // Genuine GitHub Actions defaults to 3 and clamps to 1..=3.
-  assert_eq!(decide_apalache_jobs(true, true, false, 0), ParallelismDecision::Jobs(3));
-  assert_eq!(decide_apalache_jobs(true, false, false, 1), ParallelismDecision::Jobs(1));
-  assert_eq!(decide_apalache_jobs(true, true, true, 2), ParallelismDecision::Jobs(2));
-  assert_eq!(decide_apalache_jobs(true, true, false, 3), ParallelismDecision::Jobs(3));
-  assert_eq!(decide_apalache_jobs(true, true, false, 4), ParallelismDecision::Jobs(3));
-  assert_eq!(decide_apalache_jobs(true, true, false, 255), ParallelismDecision::Jobs(3));
-}
-
-proptest! {
-  #[test]
-  fn local_apalache_jobs_never_exceeds_one(
-    ci_env_set in any::<bool>(),
-    guard_env_spoofed in any::<bool>(),
-    requested_jobs in any::<u8>(),
-  ) {
-    match decide_apalache_jobs(false, ci_env_set, guard_env_spoofed, requested_jobs) {
-      | ParallelismDecision::Jobs(jobs) => {
-        prop_assert_eq!(jobs, 1);
-        prop_assert!(!ci_env_set);
-        prop_assert!(!guard_env_spoofed);
-      },
-      | ParallelismDecision::Reject(RejectReason::SpoofedCi) => prop_assert!(ci_env_set),
-      | ParallelismDecision::Reject(RejectReason::SpoofedGuardEnv) => {
-        prop_assert!(!ci_env_set);
-        prop_assert!(guard_env_spoofed);
-      },
-      | other => prop_assert!(false, "unexpected decision: {other:?}"),
-    }
-  }
-
-  #[test]
-  fn ci_apalache_jobs_always_within_bounds(
-    ci_env_set in any::<bool>(),
-    guard_env_spoofed in any::<bool>(),
-    requested_jobs in any::<u8>(),
-  ) {
-    match decide_apalache_jobs(true, ci_env_set, guard_env_spoofed, requested_jobs) {
-      | ParallelismDecision::Jobs(jobs) => {
-        prop_assert!((1..=MAX_CI_APALACHE_JOBS).contains(&jobs));
-      },
-      | other => prop_assert!(false, "CI should always yield bounded Jobs, got {other:?}"),
-    }
+  for req in 0..=u8::MAX {
+    assert_eq!(decide_apalache_jobs(false, req), 1);
+    let expected = if req == 0 { DEFAULT_CI_APALACHE_JOBS } else { req.min(MAX_CI_APALACHE_JOBS) };
+    assert_eq!(decide_apalache_jobs(true, req), expected);
   }
 }

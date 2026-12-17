@@ -19,7 +19,7 @@ use std::{
   thread,
 };
 
-use fraktory_tool_decision::local_gate::mode::{decide_apalache_jobs, ParallelismDecision};
+use fraktory_tool_decision::local_gate::mode::decide_apalache_jobs;
 
 use crate::{evidence, quint_lean};
 
@@ -58,7 +58,7 @@ pub(crate) fn is_github_actions() -> bool {
 }
 
 /// Resolves the allowed Apalache parallelism for `verify-model` / `mutate-model`.
-pub(crate) fn resolve_apalache_jobs(subcommand: &str) -> Result<u8, ExitCode> {
+pub(crate) fn resolve_apalache_jobs() -> Result<u8, ExitCode> {
   let requested_jobs = match parse_requested_jobs(env::var_os(JOBS_ENV).as_deref()) {
     | Ok(jobs) => jobs,
     | Err(message) => {
@@ -66,13 +66,7 @@ pub(crate) fn resolve_apalache_jobs(subcommand: &str) -> Result<u8, ExitCode> {
       return Err(ExitCode::from(2));
     },
   };
-  match decide_apalache_jobs(is_github_actions(), false, false, requested_jobs) {
-    | ParallelismDecision::Jobs(jobs) => Ok(jobs),
-    | ParallelismDecision::Reject(reason) => {
-      eprintln!("Fail Closed: {subcommand} の実行が拒否されました（{reason:?}）。");
-      Err(ExitCode::from(2))
-    },
-  }
+  Ok(decide_apalache_jobs(is_github_actions(), requested_jobs))
 }
 
 /// Process-level settings resolved once before dispatching parallel `quint verify` workers.
@@ -94,11 +88,10 @@ impl ParallelVerifyEnv {
 
 /// Runs all `verify-model` checks, serially on local machines or in parallel (up to 3 workers) on GitHub Actions.
 pub(crate) fn run_verify_model() -> ExitCode {
-  let decided_jobs = match resolve_apalache_jobs("verify-model") {
+  let decided_jobs = match resolve_apalache_jobs() {
     | Ok(jobs) => jobs,
     | Err(code) => return code,
   };
-  let github_actions = is_github_actions();
   if let Ok(root) = quint_lean::repository_root() {
     if let Err(message) = evidence::check_reserved_in_dir(&root.join("models")) {
       eprintln!("{message}");
@@ -148,7 +141,7 @@ pub(crate) fn run_verify_model() -> ExitCode {
     single_step("reqTraceInvariant", "models/tooling/req_trace.qnt"),
     single_step("quintLeanInvariant", "models/tooling/quint_lean.qnt"),
   ];
-  if github_actions && decided_jobs > 1 {
+  if decided_jobs > 1 {
     return run_verify_model_parallel(&checks, decided_jobs);
   }
   for args in &checks {

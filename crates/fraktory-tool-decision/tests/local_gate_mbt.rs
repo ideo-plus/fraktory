@@ -1,10 +1,9 @@
-//! Checks the rules of the reference model `models/tooling/local_gate.qnt` against `local_gate::plan`,
-//! `local_gate::mode`, and `local_gate::evidence`.
+//! Checks the local gate decisions against `models/tooling/local_gate.qnt`.
 
 use fraktory_tool_decision::local_gate::{
   evidence::{self, EvidenceInput, EvidenceOutcome, ExemptionParse},
   lean_audit::{self, AxiomKind, LeanAuditInput, LeanAuditOutcome},
-  mode::{self, ExecutionMode, ModeInput, ParallelismDecision, RejectReason},
+  mode::decide_apalache_jobs,
   plan::{self, is_lean_relevant, is_prod_rust, is_quint_relevant, is_veil_relevant},
 };
 use quint_connect::{quint_run, switch, Driver, Result, State, Step};
@@ -24,13 +23,11 @@ struct LocalGateState {
   plan_lean_build: bool,
   plan_veil: bool,
   plan_formal_evidence: bool,
-  mode_result: String,
   exemption_parse: String,
   evidence_outcome: String,
   audit_axiom_kind: String,
   audit_axiom_allowed: bool,
   audit_outcome: String,
-  parallel_result: String,
   parallel_jobs: i64,
 }
 
@@ -48,13 +45,11 @@ struct LocalGateDriver {
   plan_lean_build: bool,
   plan_veil: bool,
   plan_formal_evidence: bool,
-  mode_result: String,
   exemption_parse: String,
   evidence_outcome: String,
   audit_axiom_kind: String,
   audit_axiom_allowed: bool,
   audit_outcome: String,
-  parallel_result: String,
   parallel_jobs: i64,
 }
 
@@ -73,30 +68,13 @@ impl State<LocalGateDriver> for LocalGateState {
       plan_lean_build: driver.plan_lean_build,
       plan_veil: driver.plan_veil,
       plan_formal_evidence: driver.plan_formal_evidence,
-      mode_result: driver.mode_result.clone(),
       exemption_parse: driver.exemption_parse.clone(),
       evidence_outcome: driver.evidence_outcome.clone(),
       audit_axiom_kind: driver.audit_axiom_kind.clone(),
       audit_axiom_allowed: driver.audit_axiom_allowed,
       audit_outcome: driver.audit_outcome.clone(),
-      parallel_result: driver.parallel_result.clone(),
       parallel_jobs: driver.parallel_jobs,
     })
-  }
-}
-
-const fn mode_name(mode: ExecutionMode) -> &'static str {
-  match mode {
-    | ExecutionMode::DirectCi => "DirectCi",
-    | ExecutionMode::Phase1Direct => "Phase1Direct",
-    | ExecutionMode::Phase1HeavyQueue => "Phase1HeavyQueue",
-    | ExecutionMode::HostOrchestrateSpark => "HostOrchestrateSpark",
-    | ExecutionMode::HostOrchestrateLocal => "HostOrchestrateLocal",
-    | ExecutionMode::Reject(RejectReason::SpoofedCi) => "Reject:SpoofedCi",
-    | ExecutionMode::Reject(RejectReason::SpoofedGuardEnv) => "Reject:SpoofedGuardEnv",
-    | ExecutionMode::Reject(RejectReason::NestedHeavyQueue) => "Reject:NestedHeavyQueue",
-    | ExecutionMode::Reject(RejectReason::MissingHeavyQueue) => "Reject:MissingHeavyQueue",
-    | ExecutionMode::Reject(RejectReason::MissingFormalTools) => "Reject:MissingFormalTools",
   }
 }
 
@@ -141,17 +119,6 @@ const fn audit_outcome_name(outcome: LeanAuditOutcome) -> &'static str {
   }
 }
 
-const fn parallelism_result_name(decision: ParallelismDecision) -> (&'static str, i64) {
-  match decision {
-    | ParallelismDecision::Jobs(jobs) => ("Jobs", jobs as i64),
-    | ParallelismDecision::Reject(RejectReason::SpoofedCi) => ("Reject:SpoofedCi", 0),
-    | ParallelismDecision::Reject(RejectReason::SpoofedGuardEnv) => ("Reject:SpoofedGuardEnv", 0),
-    | ParallelismDecision::Reject(RejectReason::NestedHeavyQueue) => ("Reject:NestedHeavyQueue", 0),
-    | ParallelismDecision::Reject(RejectReason::MissingHeavyQueue) => ("Reject:MissingHeavyQueue", 0),
-    | ParallelismDecision::Reject(RejectReason::MissingFormalTools) => ("Reject:MissingFormalTools", 0),
-  }
-}
-
 impl Driver for LocalGateDriver {
   type State = LocalGateState;
 
@@ -173,32 +140,6 @@ impl Driver for LocalGateDriver {
         self.plan_lean_build = planned.lean_build;
         self.plan_veil = planned.veil;
         self.plan_formal_evidence = planned.formal_evidence;
-      },
-      checkMode(
-        github_actions: bool,
-        ci_env_set: bool,
-        guard_env_spoofed: bool,
-        hqrc_local: bool,
-        phase1_only: bool,
-        heavy_queue_held: bool,
-        has_remote_check: bool,
-        has_heavy_queue: bool,
-        needs_formal_tools: bool,
-        has_required_tools: bool
-      ) => {
-        let input = ModeInput {
-          github_actions,
-          ci_env_set,
-          guard_env_spoofed,
-          hqrc_local,
-          phase1_only,
-          heavy_queue_held,
-          has_remote_check,
-          has_heavy_queue,
-          needs_formal_tools,
-          has_required_tools,
-        };
-        self.mode_result = mode_name(mode::decide(&input)).to_owned();
       },
       checkExemption(category: String, loc_ok: bool, reason_ok: bool, alt_ok: bool) => {
         let loc = if loc_ok { "`crates/fraktory-domain/src/lib.rs:1`" } else { "`bad-location`" };
@@ -252,21 +193,13 @@ impl Driver for LocalGateDriver {
         };
         self.audit_outcome = audit_outcome_name(lean_audit::decide(&input)).to_owned();
       },
-      checkApalacheParallelism(
-        github_actions: bool,
-        ci_env_set: bool,
-        guard_env_spoofed: bool,
-        requested_jobs: i64
-      ) => {
+      checkApalacheParallelism(github_actions: bool, requested_jobs: i64) => {
         let req = u8::try_from(requested_jobs).map_err(|error| {
           anyhow::anyhow!(
             "driver parse failed: action=checkApalacheParallelism requested_jobs={requested_jobs}: {error}"
           )
         })?;
-        let decision = mode::decide_apalache_jobs(github_actions, ci_env_set, guard_env_spoofed, req);
-        let (result, jobs) = parallelism_result_name(decision);
-        self.parallel_result = result.to_owned();
-        self.parallel_jobs = jobs;
+        self.parallel_jobs = i64::from(decide_apalache_jobs(github_actions, req));
       },
     })
   }

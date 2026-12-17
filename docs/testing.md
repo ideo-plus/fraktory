@@ -247,7 +247,7 @@ workflow 系の全 62 不変条件は、Apalache の SMT 負荷を削減する�
 
 ### ローカル形式検証ゲートの判断
 
-`models/tooling/local_gate.qnt` は、`cargo xtask check` と `.githooks/pre-push` のフェーズ選択（`local_gate::plan`）、Fail Closed 実行モードと Apalache 並列数判定（`local_gate::mode`）、`Lean 対象外` の厳格 4 類と証拠判定（`local_gate::evidence`）の参照モデルです。21 の不変条件の論理積 `localGateInvariant` を `cargo xtask verify-model` の `--max-steps 1` で Apalache 検査し、`crates/fraktory-tool-decision/tests/local_gate_mbt.rs` で Quint Connect による MBT（`local_gate_matches_model`）を、`xtask/tests/local_gate.rs` で負の対照（`Lean 対象外` 不正宣言と `aeneas-unsupported` 自己申告拒否、`val invariant` 予約語衝突）を検査します。Lean の証明は `verification/lean/FraktoryVerification/Tooling/LocalGate.lean` にあります。
+`models/tooling/local_gate.qnt` は、検査のフェーズ選択（`local_gate::plan`）、Apalache の並列数（`local_gate::mode`）、`Lean 対象外` の厳格 4 類と証拠判定（`local_gate::evidence`）、Lean の公理監査（`local_gate::lean_audit`）の参照モデルです。15 の不変条件の論理積 `localGateInvariant` を `cargo xtask verify-model` の `--max-steps 1` で Apalache 検査し、`crates/fraktory-tool-decision/tests/local_gate_mbt.rs` で Quint Connect による MBT（`local_gate_matches_model`）を、`xtask/tests/local_gate.rs` で負の対照（`Lean 対象外` 不正宣言と `aeneas-unsupported` 自己申告拒否、`val invariant` 予約語衝突）を検査します。Lean の証明は `verification/lean/FraktoryVerification/Tooling/LocalGate.lean` にあります。
 
 なお、Quint 0.35.0 の Veil `--proofs` で構文衝突を起こす `val invariant` 宣言は、`cargo xtask check-qnt-reserved` および `cargo xtask verify-model` で機械的に拒否します。
 

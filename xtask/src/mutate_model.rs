@@ -99,11 +99,11 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
     return ExitCode::SUCCESS;
   }
-  let decided_jobs = match quint_verify::resolve_apalache_jobs("mutate-model") {
+  let decided_jobs = match quint_verify::resolve_apalache_jobs() {
     | Ok(jobs) => jobs,
     | Err(code) => return code,
   };
-  if quint_verify::is_github_actions() && decided_jobs > 1 {
+  if decided_jobs > 1 {
     let mut verify_env = quint_verify::ParallelVerifyEnv::from_process_env();
     for definition in args {
       match parallel::run_definition(definition, decided_jobs, &mut verify_env) {
